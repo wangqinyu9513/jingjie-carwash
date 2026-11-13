@@ -211,7 +211,98 @@ const q = store.takeQueueNumber('u_q1')
 assert(/^A\d{3}$/.test(q.no), '排队号码格式正确', { no: q.no })
 expectThrow(() => store.takeQueueNumber('u_q1'), 'QUEUE_EXISTS', '重复取号被拒绝')
 
-console.log('\n【10】数据持久化与重置')
+console.log('\n【10】门店管理端 · 工位与看板')
+store.reset()
+
+const sum0 = store.adminSummary()
+assertEqual(sum0.today.revenue, 12, '今日营业额只算未取消订单（12 元）')
+assertEqual(sum0.today.orderCount, 1, '今日订单 1 单')
+assertEqual(sum0.bays.total, 4, '工位总数 4')
+assertEqual(sum0.bays.busy, 2, '使用中工位 2 个')
+assertEqual(sum0.trend.length, 7, '趋势数据 7 天')
+
+const bays0 = store.adminBays()
+assertEqual(bays0.length, 4, '工位列表返回 4 条')
+const bay2 = bays0.find((b) => b.id === 'bay_2')
+assert(!!bay2.order && bay2.order.carNo === '苏A·8D6K2', '占用工位带出当前订单车牌')
+
+const toggled = store.toggleBay('bay_1')
+assertEqual(toggled.status, 'disabled', '空闲工位可停用')
+assertEqual(store.toggleBay('bay_1').status, 'idle', '停用后可恢复启用')
+expectThrow(() => store.toggleBay('bay_2'), 'BAY_BUSY', '使用中的工位不允许直接停用')
+
+console.log('\n【11】门店管理端 · 强制释放与退款')
+// bay_2 上挂着 JJDEMO0001（in_progress，12 元，储值支付）
+store.releaseBay('bay_2', '设备故障')
+assertEqual(store.getOrder('JJDEMO0001').status, 'cancelled', '强制释放连带取消未完成订单')
+assertEqual(store.getBalance('u_demo_001'), 180.5, '储值支付原路退回（168.5 + 12）')
+assertEqual(store.adminBays().find((b) => b.id === 'bay_2').status, 'idle', '工位已释放为空闲')
+
+// 已完成订单退款：状态保留 done，只标记 refunded
+const r1 = store.refundOrder('JJDEMO0002', '重复支付')
+assertEqual(r1.refunded, true, '已完成订单可退款并标记 refunded')
+assertEqual(store.getOrder('JJDEMO0002').status, 'done', '退款不改变已完成状态（财务口径一致）')
+assertEqual(store.getBalance('u_demo_001'), 219.5, '退款金额回到余额（180.5 + 39）')
+expectThrow(() => store.refundOrder('JJDEMO0002', '再退一次'), 'ORDER_REFUNDED', '重复退款被拒绝')
+
+console.log('\n【12】门店管理端 · 排号叫号')
+const q0 = store.adminQueue()
+assertEqual(q0.waiting.length, 2, '等待队列 2 位')
+assert(q0.idleBays.length > 0, '返回空闲工位供选择')
+
+store.callQueue('q1', 'bay_1')
+const q1 = store.adminQueue()
+assertEqual(q1.called.length, 1, '叫号后进入「已叫号」')
+assertEqual(q1.waiting.length, 1, '等待队列减少 1 位')
+assertEqual(q1.called[0].bayName, '1 号自助工位', '叫号带出指定工位名')
+expectThrow(() => store.callQueue('q1', 'bay_1'), 'QUEUE_STATUS_INVALID', '重复叫号被拒绝')
+
+store.startQueueService('q1')
+assertEqual(store.adminQueue().serving.length, 1, '开始服务后进入「服务中」')
+assertEqual(store.adminBays().find((b) => b.id === 'bay_1').status, 'busy', '开始服务占用工位')
+
+store.finishQueueService('q1')
+assertEqual(store.adminQueue().serving.length, 0, '完成后离开服务中')
+assertEqual(store.adminBays().find((b) => b.id === 'bay_1').status, 'idle', '完成后释放工位')
+
+store.callQueue('q2', '')
+store.skipQueue('q2', '超时未到')
+assertEqual(store.adminQueue().called.length, 0, '过号后不再停在已叫号')
+expectThrow(() => store.startQueueService('q2'), 'QUEUE_STATUS_INVALID', '过号后不能开始服务')
+
+// 用户被叫号后不能再取新号
+store.upsertUser({ id: 'u_q2' })
+const qq = store.takeQueueNumber('u_q2')
+store.callQueue(qq.id, '')
+expectThrow(() => store.takeQueueNumber('u_q2'), 'QUEUE_EXISTS', '已叫号状态下不可重复取号')
+
+console.log('\n【13】门店管理端 · 订单查询与会员')
+const found = store.adminOrders({ keyword: 'JJDEMO0003' })
+assertEqual(found.list.length, 1, '按订单号搜索命中 1 条')
+assertEqual(found.stats.amount, 89, '搜索结果金额合计正确')
+
+const byStatus = store.adminOrders({ status: 'done' })
+assert(byStatus.list.every((o) => o.status === 'done'), '按状态筛选只返回已完成订单')
+
+const members = store.searchMembers('8D6K2')
+assertEqual(members.length, 1, '按车牌搜索命中会员')
+assertEqual(members[0].orderCount >= 1, true, '会员带出消费次数')
+
+const adj = store.adjustBalance('u_demo_001', 10.5, '服务补偿')
+assertEqual(adj.balance, 230, '余额增加正确（219.5 + 10.5）')
+assertEqual(store.adjustBalance('u_demo_001', -0.5, '抹零').balance, 229.5, '余额扣减正确')
+expectThrow(() => store.adjustBalance('u_demo_001', 0, '零元'), 'AMOUNT_INVALID', '调整金额为 0 被拒绝')
+expectThrow(() => store.adjustBalance('u_demo_001', 10, ''), 'REASON_REQUIRED', '未填原因被拒绝')
+expectThrow(() => store.adjustBalance('u_demo_001', -10000, '扣爆'), 'BALANCE_NOT_ENOUGH', '扣成负数被拒绝')
+
+const logs = store.adminLogs()
+assert(logs.length > 0, '管理操作已写入日志')
+assert(logs.some((l) => l.action === 'order.refund'), '退款操作留痕')
+
+store.reset()
+assertEqual(store.getBalance('u_demo_001'), 168.5, '管理端测试后重置，数据可恢复')
+
+console.log('\n【14】数据持久化与重置')
 const reloaded = store.read()
 assert(reloaded.orders.length > 0, '数据已持久化到 storage')
 store.reset()

@@ -1,0 +1,125 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 搜索 -->
+  <view class="search">
+    <input
+      class="search__input"
+      value="{{keyword}}"
+      placeholder="手机号 / 昵称 / 车牌"
+      confirm-type="search"
+      bindinput="onKeywordInput"
+      bindconfirm="onSearch"
+    />
+    <view class="search__btn" bindtap="onSearch">查询</view>
+    <view class="search__clear" wx:if="{{keyword}}" bindtap="onClear">×</view>
+  </view>
+
+  <!-- 汇总 -->
+  <view class="member-sum">
+    <view class="member-sum__item">
+      <view class="member-sum__num">{{members.length}}</view>
+      <view class="member-sum__label">位会员</view>
+    </view>
+    <view class="member-sum__item">
+      <view class="member-sum__num member-sum__num--accent">¥{{totalBalance}}</view>
+      <view class="member-sum__label">储值余额合计</view>
+    </view>
+  </view>
+
+  <!-- 会员列表 -->
+  <view class="card member-card" wx:for="{{members}}" wx:key="id" data-index="{{index}}" bindtap="onOpen">
+    <view class="row row--between">
+      <view class="row">
+        <view class="member-avatar">{{item.avatarText}}</view>
+        <view class="ml16">
+          <view class="member-name">{{item.nickName}}</view>
+          <view class="t-tiny mt8">{{item.contactText}}</view>
+        </view>
+      </view>
+      <view class="member-balance">
+        <view class="member-balance__num">¥{{item.balanceText}}</view>
+        <view class="member-balance__label">余额</view>
+      </view>
+    </view>
+
+    <view class="member-stats">
+      <text>消费 {{item.orderCount}} 次</text>
+      <text class="dot">·</text>
+      <text>累计 ¥{{item.spentText}}</text>
+      <text class="dot">·</text>
+      <text>{{item.lastText}}</text>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{members.length === 0}}">
+    <text class="empty__icon">👤</text>
+    <view>{{keyword ? '没有匹配的会员' : '还没有会员数据'}}</view>
+    <view class="t-tiny mt16">用户首次登录后会自动建档</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 会员详情弹层 -->
+<view class="mask" wx:if="{{current}}" bindtap="closeSheet"></view>
+<view class="sheet" wx:if="{{current}}" catchtouchmove="noop">
+  <view class="sheet__bar"></view>
+
+  <view class="sheet__head">
+    <view class="flex1">
+      <view class="sheet__name">{{current.nickName}}</view>
+      <view class="t-tiny mt8">{{current.contactText}} · {{current.carText}}</view>
+    </view>
+    <view class="sheet__close" bindtap="closeSheet">×</view>
+  </view>
+
+  <view class="sheet__balance">
+    <view class="sheet__balance-label">当前储值余额</view>
+    <view class="sheet__balance-num">¥{{current.balanceText}}</view>
+    <view class="sheet__balance-sub">累计消费 ¥{{current.spentText}} · 共 {{current.orderCount}} 单</view>
+  </view>
+
+  <!-- 余额调整 -->
+  <view class="adj">
+    <view class="adj__tabs">
+      <view class="adj__tab {{adjMode === 'add' ? 'is-active' : ''}}" data-mode="add" bindtap="onMode">增加</view>
+      <view class="adj__tab adj__tab--danger {{adjMode === 'sub' ? 'is-active' : ''}}" data-mode="sub" bindtap="onMode">扣减</view>
+    </view>
+    <input
+      class="adj__input"
+      type="digit"
+      value="{{adjAmount}}"
+      placeholder="金额（元）"
+      bindinput="onAdjAmount"
+    />
+    <input
+      class="adj__input"
+      value="{{adjReason}}"
+      placeholder="调整原因（必填，会记入流水）"
+      bindinput="onAdjReason"
+    />
+    <view class="btn-primary {{submitting ? 'is-disabled' : ''}}" bindtap="onSubmitAdjust">
+      {{submitting ? '提交中…' : adjSubmitText}}
+    </view>
+  </view>
+
+  <!-- 流水 -->
+  <view class="sheet__logs-title">最近流水</view>
+  <view class="sheet__logs">
+    <view class="log-row" wx:for="{{logs}}" wx:key="id">
+      <view class="flex1">
+        <view class="log-row__title">{{item.title}}</view>
+        <view class="t-tiny mt8">{{item.timeText}} · 余额 ¥{{item.balanceText}}</view>
+      </view>
+      <view class="log-row__amount {{item.positive ? 'is-in' : 'is-out'}}">
+        {{item.positive ? '+' : ''}}{{item.amountText}}
+      </view>
+    </view>
+    <view class="t-muted center-pad" wx:if="{{logs.length === 0}}">暂无流水</view>
+  </view>
+
+  <view class="sheet__safe"></view>
+</view>

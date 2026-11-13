@@ -1,0 +1,85 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 状态条 -->
+  <view class="stat-bar">
+    <view class="stat-bar__item">
+      <view class="stat-bar__num stat-bar__num--ok">{{stats.idle}}</view>
+      <view class="stat-bar__label">空闲</view>
+    </view>
+    <view class="stat-bar__item">
+      <view class="stat-bar__num stat-bar__num--accent">{{stats.busy}}</view>
+      <view class="stat-bar__label">使用中</view>
+    </view>
+    <view class="stat-bar__item">
+      <view class="stat-bar__num stat-bar__num--muted">{{stats.disabled}}</view>
+      <view class="stat-bar__label">已停用</view>
+    </view>
+  </view>
+
+  <!-- 工位列表 -->
+  <view class="bay-card bay-card--{{item.statusClass}}" wx:for="{{bays}}" wx:key="id">
+    <view class="row row--between">
+      <view class="row">
+        <view class="bay-dot bay-dot--{{item.statusClass}}"></view>
+        <text class="bay-name">{{item.name}}</text>
+        <text class="tag tag--gray bay-type">{{item.typeText}}</text>
+      </view>
+      <text class="tag tag--{{item.tagClass}}">{{item.statusText}}</text>
+    </view>
+
+    <!-- 当前占用 -->
+    <view class="bay-order" wx:if="{{item.order}}">
+      <view class="row row--between">
+        <text class="bay-order__car">{{item.order.carNo || '未填车牌'}}</text>
+        <text class="bay-order__price">{{item.order.serviceName}}</text>
+      </view>
+      <view class="bay-order__meta">
+        已使用 {{item.usedMin}} 分钟
+        <text class="bay-order__warn" wx:if="{{item.overtime}}">· 已超时，建议提醒用户</text>
+      </view>
+    </view>
+
+    <view class="bay-idle" wx:elif="{{item.status === 'idle'}}">当前空闲，可接待下一位</view>
+    <view class="bay-idle" wx:else>已停用，用户端不可选该工位</view>
+
+    <!-- 操作 -->
+    <view class="bay-actions">
+      <view
+        class="mini-btn"
+        wx:if="{{item.status !== 'busy'}}"
+        data-id="{{item.id}}"
+        data-status="{{item.status}}"
+        data-name="{{item.name}}"
+        bindtap="onToggle"
+      >{{item.status === 'disabled' ? '恢复启用' : '停用保养'}}</view>
+
+      <view
+        class="mini-btn mini-btn--danger"
+        wx:if="{{item.status === 'busy'}}"
+        data-id="{{item.id}}"
+        data-name="{{item.name}}"
+        data-order="{{item.order ? item.order.id : ''}}"
+        bindtap="onRelease"
+      >强制释放</view>
+
+      <view
+        class="mini-btn mini-btn--primary"
+        wx:if="{{item.status === 'idle'}}"
+        data-id="{{item.id}}"
+        bindtap="onQueueHere"
+      >从队列叫号</view>
+    </view>
+  </view>
+
+  <view class="card card--tight tips">
+    <view class="tips__title">关于强制释放</view>
+    <view class="tips__item">· 工位被异常占用（用户忘记结束、设备故障）时使用</view>
+    <view class="tips__item">· 若该工位有未完成订单，会一并取消并原路退回储值金额</view>
+    <view class="tips__item">· 每次操作都会记入操作日志，可在看板底部查看</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

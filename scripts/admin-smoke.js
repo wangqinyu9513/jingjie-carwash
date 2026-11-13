@@ -1,0 +1,252 @@
+/**
+ * 管理端页面冒烟测试
+ *
+ * 目的：在 Node 里真实加载 5 个管理端页面，执行 onLoad + load()，
+ * 验证页面逻辑不会在运行时抛错、setData 的数据结构符合模板预期。
+ *
+ * 这比静态检查更接近真实：能抓到「方法名拼错」「字段取不到」
+ * 「异步流程里 this 丢失」这类只有跑起来才暴露的问题。
+ *
+ * 用法：node scripts/admin-smoke.js
+ */
+
+const path = require('path')
+
+/* ------------------ 1. 模拟小程序运行环境 ------------------ */
+const storage = new Map()
+
+global.wx = {
+  setStorageSync(k, v) {
+    storage.set(k, JSON.parse(JSON.stringify(v)))
+  },
+  getStorageSync(k) {
+    return storage.has(k) ? JSON.parse(JSON.stringify(storage.get(k))) : ''
+  },
+  removeStorageSync(k) {
+    storage.delete(k)
+  },
+  showToast() {},
+  hideToast() {},
+  showModal(opts) {
+    // 默认点「取消」，避免测试里误触发写操作
+    if (opts && opts.success) opts.success({ confirm: false, cancel: true, content: '' })
+    if (opts && opts.complete) opts.complete()
+  },
+  showLoading() {},
+  hideLoading() {},
+  showActionSheet(opts) {
+    if (opts && opts.fail) opts.fail({ errMsg: 'cancel' })
+  },
+  navigateTo() {},
+  navigateBack() {},
+  switchTab() {},
+  stopPullDownRefresh() {},
+  vibrateShort() {},
+  setNavigationBarTitle() {},
+  makePhoneCall() {},
+  openLocation() {},
+}
+
+// 必须是同一个对象引用：代码里会读 getApp().globalData.dataSource 判断数据源，
+// 每次返回新对象会导致测试里改了状态却读不到
+const APP = {
+  globalData: {
+    dataSource: 'local',
+    userId: 'u_demo_001',
+    shopName: '净界自助洗车 · 城东旗舰店',
+  },
+}
+global.getApp = () => APP
+
+global.getCurrentPages = () => [{ route: 'pages/admin/index/index' }]
+
+/* ------------------ 2. 简易 setData（支持 a.b 路径） ------------------ */
+function setPath(obj, key, val) {
+  if (key.indexOf('.') < 0) {
+    obj[key] = val
+    return
+  }
+  const parts = key.split('.')
+  let cur = obj
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (typeof cur[parts[i]] !== 'object' || cur[parts[i]] === null) cur[parts[i]] = {}
+    cur = cur[parts[i]]
+  }
+  cur[parts[parts.length - 1]] = val
+}
+
+function instantiate(conf) {
+  const inst = Object.assign({}, conf)
+  inst.data = JSON.parse(JSON.stringify(conf.data || {}))
+  inst.setData = function (patch, cb) {
+    Object.keys(patch || {}).forEach((k) => setPath(inst.data, k, patch[k]))
+    if (typeof cb === 'function') cb()
+  }
+  return inst
+}
+
+/* ------------------ 3. 加载页面 ------------------ */
+let currentPageConf = null
+global.Page = (conf) => {
+  currentPageConf = conf
+}
+
+function loadPage(rel) {
+  const abs = path.resolve(__dirname, '../miniprogram/pages/admin', rel)
+  delete require.cache[require.resolve(abs)]
+  currentPageConf = null
+  require(abs)
+  if (!currentPageConf) throw new Error(`${rel} 未调用 Page()`)
+  return instantiate(currentPageConf)
+}
+
+/* ------------------ 4. 断言 ------------------ */
+let pass = 0
+let fail = 0
+const failures = []
+
+function check(cond, name, extra) {
+  if (cond) {
+    pass++
+    console.log(`  ✓ ${name}`)
+  } else {
+    fail++
+    failures.push(name)
+    console.log(`  ✕ ${name}${extra ? ' — ' + JSON.stringify(extra).slice(0, 200) : ''}`)
+  }
+}
+
+/* ------------------ 5. 逐页执行 ------------------ */
+async function run() {
+  console.log('\n【1】经营看板 pages/admin/index')
+  {
+    const p = loadPage('index/index.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.ready === true, '权限校验通过，页面进入可渲染状态')
+    check(typeof p.data.today.revenueText === 'string', '今日营业额已格式化为字符串')
+    check(p.data.trend.length === 7, '近 7 日趋势 7 条')
+    check(p.data.bays.total === 4, '工位统计为 4 个')
+    check(Array.isArray(p.data.logs), '操作日志为数组')
+    check(typeof p.data.today.avgTicket === 'string', '客单价已计算')
+    // 模拟下拉刷新
+    await p.load(true)
+    check(true, '二次刷新（静默）不抛错')
+    p.onUnload()
+    check(p.pollTimer === null || p.pollTimer === undefined, 'onUnload 清理了轮询定时器')
+  }
+
+  console.log('\n【2】排号叫号 pages/admin/queue')
+  {
+    const p = loadPage('queue/queue.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.waiting.length === 2, '等待队列 2 位（演示数据）')
+    check(Array.isArray(p.data.called), '已叫号列表存在')
+    check(Array.isArray(p.data.serving), '服务中列表存在')
+    check(p.data.idleBays.length > 0, '返回空闲工位供叫号选择')
+    p.onUnload()
+    check(p.pollTimer === null || p.pollTimer === undefined, 'onUnload 清理了轮询定时器')
+  }
+
+  console.log('\n【3】工位管理 pages/admin/bays')
+  {
+    const p = loadPage('bays/bays.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.bays.length === 4, '工位列表 4 条')
+    const busy = p.data.bays.filter((b) => b.status === 'busy')
+    check(busy.length === 2, '使用中工位 2 个')
+    check(
+      p.data.bays.every((b) => !!b.statusText && !!b.tagClass && !!b.typeText),
+      '每个工位都补齐了展示字段'
+    )
+    check(p.data.stats.idle + p.data.stats.busy + p.data.stats.disabled === 4, '状态统计自洽')
+  }
+
+  console.log('\n【4】订单核销 pages/admin/orders')
+  {
+    const p = loadPage('orders/orders.js')
+    await p.onLoad({ status: 'all' })
+    await p.load()
+    check(p.data.list.length > 0, '订单列表非空')
+    check(
+      p.data.list.every((o) => !!o.statusText && !!o.priceText && !!o.timeText && !!o.payText),
+      '订单展示字段齐全'
+    )
+    check(typeof p.data.stats.amountText === 'string', '金额合计已格式化')
+
+    // 切换状态筛选
+    p.onTab({ currentTarget: { dataset: { value: 'done' } } })
+    await new Promise((r) => setTimeout(r, 10))
+    check(true, '切换状态筛选不抛错')
+
+    // 关键词搜索（无结果也不该崩）
+    p.setData({ keyword: '不存在的车牌' })
+    await p.load()
+    check(p.data.list.length === 0, '无匹配时列表为空而非报错')
+    check(p.data.stats.count === 0, '无匹配时统计归零')
+  }
+
+  console.log('\n【5】会员管理 pages/admin/members')
+  {
+    const p = loadPage('members/members.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.members.length > 0, '会员列表非空')
+    check(typeof p.data.totalBalance === 'string', '余额合计已格式化')
+    const m = p.data.members[0]
+    check(!!m.balanceText && !!m.contactText && !!m.carText, '会员展示字段齐全')
+
+    // 打开详情弹层
+    await p.onOpen({ currentTarget: { dataset: { index: 0 } } })
+    check(!!p.data.current, '点击会员可打开详情弹层')
+    check(Array.isArray(p.data.logs), '详情内加载了余额流水')
+
+    // 余额调整：金额为空时应被拦下，不写库
+    const before = p.data.current.balance
+    p.setData({ adjAmount: '', adjReason: '测试' })
+    await p.onSubmitAdjust()
+    check(p.data.current.balance === before, '金额为空时不写库')
+    p.closeSheet()
+    check(p.data.current === null, '关闭弹层正常')
+  }
+
+  console.log('\n【6】权限拦截')
+  {
+    // 模拟云端模式且角色为空 —— 应当直接拒绝进入
+    const app = APP
+    app.globalData.dataSource = 'cloud'
+    const staff = require(path.resolve(__dirname, '../miniprogram/utils/staff.js'))
+    staff.clearRole()
+    check(staff.isStaff() === false, '云端模式未授予角色时 isStaff 为 false')
+
+    let modalShown = false
+    global.wx.showModal = (opts) => {
+      modalShown = true
+      if (opts.complete) opts.complete()
+    }
+    const allowed = await staff.guard()
+    check(allowed === false, '非店员调用 guard 被拒绝')
+    check(modalShown === true, '拒绝时给出明确提示')
+    app.globalData.dataSource = 'local'
+    staff.saveRole('owner')
+  }
+
+  /* ------------------ 汇总 ------------------ */
+  console.log('\n' + '='.repeat(52))
+  console.log(`通过 ${pass} 项，失败 ${fail} 项`)
+  if (fail) {
+    console.log('\n失败用例：')
+    failures.forEach((f, i) => console.log(`  ${i + 1}. ${f}`))
+    console.log('='.repeat(52) + '\n')
+    process.exit(1)
+  }
+  console.log('✓ 管理端页面冒烟测试全部通过')
+  console.log('='.repeat(52) + '\n')
+}
+
+run().catch((e) => {
+  console.error('\n✕ 冒烟测试异常终止：', e)
+  process.exit(1)
+})

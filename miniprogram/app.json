@@ -56,6 +56,31 @@
       "desc": "用于展示门店位置并为你规划到店路线"
     }
   },
-  "requiredPrivateInfos": ["getLocation", "chooseLocation", "openLocation"],
-  "__usePrivacyCheck__": true
+  "requiredPrivateInfos": [
+    "getLocation",
+    "chooseLocation",
+    "openLocation"
+  ],
+  "__usePrivacyCheck__": true,
+  "subPackages": [
+    {
+      "root": "pages/admin",
+      "name": "admin",
+      "pages": [
+        "index/index",
+        "queue/queue",
+        "bays/bays",
+        "orders/orders",
+        "members/members"
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/profile/profile": {
+      "network": "all",
+      "packages": [
+        "admin"
+      ]
+    }
+  }
 }

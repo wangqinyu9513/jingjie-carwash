@@ -37,6 +37,7 @@ const C = {
   DOOR_LOGS: 'door_logs',
   PHOTOS: 'photos',
   SETTINGS: 'settings',
+  ADMIN_LOGS: 'admin_logs',
 }
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -511,11 +512,21 @@ async function bookingCancel(payload, user) {
 /* ------------------------------ 排队 ------------------------------ */
 
 async function queueList() {
-  const [waiting, serving] = await Promise.all([
+  const [waiting, called, serving] = await Promise.all([
     db.collection(C.QUEUE).where({ status: 'waiting' }).orderBy('createdAt', 'asc').limit(50).get(),
-    db.collection(C.QUEUE).where({ status: 'serving' }).limit(1).get(),
+    db.collection(C.QUEUE).where({ status: 'called' }).orderBy('createdAt', 'asc').limit(20).get(),
+    db.collection(C.QUEUE).where({ status: 'serving' }).limit(20).get(),
   ])
-  return ok({ waiting: waiting.data, current: serving.data[0] || null })
+  // 云数据库用 _id/_openid，前端统一按 id/userId 取，这里做一次映射，
+  // 保证 local 与 cloud 两种数据源返回结构一致
+  const map = (q) => Object.assign({}, q, { id: q._id, userId: q._openid })
+  const servingList = (serving.data || []).map(map)
+  return ok({
+    waiting: (waiting.data || []).map(map),
+    called: (called.data || []).map(map),
+    serving: servingList,
+    current: servingList[0] || null,
+  })
 }
 
 async function queueTake(payload, user) {
@@ -663,6 +674,601 @@ async function photoList() {
   return ok(res.data)
 }
 
+/* ------------------------------ 门店管理端 ------------------------------ */
+
+/**
+ * 角色说明：users 表的 role 字段
+ *   owner —— 店主（可退款、可调余额）
+ *   staff —— 店员（可叫号、核销、开工位）
+ *
+ * ⚠️ 首个店主必须在云开发控制台手动设置：users 集合里找到自己的记录，
+ *    把 role 改成 owner。绝不提供「第一个调用者自动成为店主」的逻辑，
+ *    否则任何人都能在你配置之前抢占管理员权限。
+ */
+
+function startOfDay(offset) {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  if (offset) d.setDate(d.getDate() + offset)
+  return d.getTime()
+}
+
+function sumPrice(list) {
+  return Math.round(list.reduce((s, o) => s + Number(o.price || 0), 0) * 100) / 100
+}
+
+function denyStaff(user) {
+  if (!user) return fail(403, '未获取到身份')
+  if (user.role !== 'owner' && user.role !== 'staff') return fail(403, '无门店管理权限')
+  return null
+}
+
+function denyOwner(user) {
+  if (!user) return fail(403, '未获取到身份')
+  if (user.role !== 'owner') return fail(403, '该操作仅店主可执行')
+  return null
+}
+
+/** 管理操作留痕，出问题能查到是谁在什么时候改的 */
+async function audit(user, action, detail) {
+  try {
+    await db.collection(C.ADMIN_LOGS).add({
+      data: {
+        action,
+        detail: detail || '',
+        operatorId: user ? user._id : '',
+        operatorName: (user && (user.nickName || user.nickName)) || 'staff',
+        openid: user ? user._openid : '',
+        time: now(),
+      },
+    })
+  } catch (e) {
+    // 日志失败不阻断业务，但要留痕到云函数日志
+    console.warn('[audit] 写入失败', e)
+  }
+}
+
+async function staffWhoAmI(payload, user) {
+  const r = user.role || ''
+  return ok({ role: r, isStaff: r === 'owner' || r === 'staff', nickName: user.nickName || '' })
+}
+
+async function adminSummary(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const t0 = startOfDay()
+  const from = startOfDay(-6)
+
+  const [orderRes, bayRes, queueRes, userRes] = await Promise.all([
+    db.collection(C.ORDERS).where({ createdAt: _.gte(from) }).limit(1000).get(),
+    db.collection(C.BAYS).limit(50).get(),
+    db.collection(C.QUEUE).where({ status: _.in(['waiting', 'called', 'serving']) }).limit(200).get(),
+    db.collection(C.USERS).limit(1000).get(),
+  ])
+
+  const orders = orderRes.data || []
+  const bays = bayRes.data || []
+  const queue = queueRes.data || []
+  const users = userRes.data || []
+
+  const todayAll = orders.filter((o) => o.createdAt >= t0)
+  const todayValid = todayAll.filter((o) => o.status !== 'cancelled')
+
+  const trend = []
+  let maxAmount = 0
+  for (let i = 6; i >= 0; i--) {
+    const s = startOfDay(-i)
+    const e = s + 86400000
+    const list = orders.filter((o) => o.createdAt >= s && o.createdAt < e && o.status !== 'cancelled')
+    const amount = sumPrice(list)
+    if (amount > maxAmount) maxAmount = amount
+    const d = new Date(s)
+    trend.push({
+      label: i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`,
+      amount,
+      count: list.length,
+    })
+  }
+  trend.forEach((t) => {
+    t.percent = maxAmount > 0 ? Math.max(4, Math.round((t.amount / maxAmount) * 100)) : 4
+  })
+
+  const recent = orders
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 6)
+    .map((o) => {
+      const u = users.find((x) => x._id === o.userId) || {}
+      return Object.assign({}, o, {
+        id: o._id,
+        nickName: u.nickName || '车主',
+        phone: u.phone || '',
+        canRefund: ['paid', 'in_progress', 'done'].indexOf(o.status) >= 0 && !o.refunded,
+      })
+    })
+
+  return ok({
+    today: {
+      revenue: sumPrice(todayValid),
+      orderCount: todayValid.length,
+      doneCount: todayValid.filter((o) => o.status === 'done').length,
+      pendingCount: todayValid.filter((o) => o.status === 'paid').length,
+      runningCount: todayValid.filter((o) => o.status === 'in_progress').length,
+      cancelledCount: todayAll.filter((o) => o.status === 'cancelled').length,
+    },
+    bays: {
+      total: bays.length,
+      idle: bays.filter((b) => b.status === 'idle').length,
+      busy: bays.filter((b) => b.status === 'busy').length,
+      disabled: bays.filter((b) => b.status === 'disabled').length,
+    },
+    queue: {
+      waiting: queue.filter((q) => q.status === 'waiting').length,
+      called: queue.filter((q) => q.status === 'called').length,
+      serving: queue.filter((q) => q.status === 'serving').length,
+    },
+    members: {
+      total: users.length,
+      balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
+    },
+    trend,
+    recent,
+  })
+}
+
+/* ---------- 工位 ---------- */
+
+async function adminBays(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const bayRes = await db.collection(C.BAYS).limit(50).get()
+  const bays = bayRes.data || []
+  const ids = bays.map((b) => b.orderId).filter(Boolean)
+
+  let orders = []
+  let users = []
+  if (ids.length) {
+    const [or, ur] = await Promise.all([
+      db.collection(C.ORDERS).where({ _id: _.in(ids) }).get(),
+      db.collection(C.USERS).limit(1000).get(),
+    ])
+    orders = or.data || []
+    users = ur.data || []
+  }
+
+  return ok(
+    bays.map((b) => {
+      const order = b.orderId ? orders.find((o) => o._id === b.orderId) : null
+      const u = order ? users.find((x) => x._id === order.userId) || {} : {}
+      const usedMin = order && order.startedAt ? Math.max(0, Math.floor((now() - order.startedAt) / 60000)) : 0
+      return Object.assign({}, b, {
+        id: b._id,
+        order: order
+          ? {
+              id: order._id,
+              carNo: order.carNo || u.carNo || '',
+              serviceName: order.serviceName,
+              status: order.status,
+            }
+          : null,
+        usedMin,
+        overtime: order && order.duration ? usedMin > order.duration * 1.5 : false,
+      })
+    })
+  )
+}
+
+async function adminBayToggle(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { bayId } = payload
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  if (res.data.status === 'busy') return fail(409, '该工位正在使用中，请先强制释放')
+
+  const next = res.data.status === 'disabled' ? 'idle' : 'disabled'
+  await db.collection(C.BAYS).doc(bayId).update({ data: { status: next } })
+  await audit(user, 'bay.toggle', `${res.data.name} → ${next === 'disabled' ? '停用' : '启用'}`)
+  return ok({ bayId, status: next })
+}
+
+async function adminBayRelease(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { bayId, reason } = payload
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+
+  const bay = res.data
+  const orderId = bay.orderId
+
+  if (orderId) {
+    const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+    const order = or && or.data
+    if (order && ['paid', 'in_progress'].indexOf(order.status) >= 0) {
+      await db.collection(C.ORDERS).doc(orderId).update({
+        data: { status: 'cancelled', cancelReason: reason || '门店强制释放工位', cancelledAt: now() },
+      })
+      if (order.payMethod === 'balance') {
+        await db.collection(C.USERS).doc(order.userId).update({ data: { balance: _.inc(order.price) } })
+        await db.collection(C.BALANCE_LOGS).add({
+          data: {
+            _openid: order._openid,
+            userId: order.userId,
+            type: 'refund',
+            amount: order.price,
+            title: `门店释放工位退款 · ${order.serviceName}`,
+            orderId,
+            time: now(),
+          },
+        })
+      }
+    }
+  }
+
+  await db.collection(C.BAYS).doc(bayId).update({
+    data: { status: bay.status === 'disabled' ? 'disabled' : 'idle', orderId: null },
+  })
+  await audit(user, 'bay.release', `${bay.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
+  return ok({ bayId, released: true })
+}
+
+/* ---------- 排号 ---------- */
+
+async function adminQueue(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const [qRes, bayRes] = await Promise.all([
+    db
+      .collection(C.QUEUE)
+      .where({ status: _.in(['waiting', 'called', 'serving']) })
+      .orderBy('createdAt', 'asc')
+      .limit(200)
+      .get(),
+    db.collection(C.BAYS).where({ status: 'idle' }).limit(50).get(),
+  ])
+
+  const items = qRes.data || []
+  const openids = []
+  items.forEach((q) => {
+    if (q._openid && openids.indexOf(q._openid) < 0) openids.push(q._openid)
+  })
+
+  let users = []
+  if (openids.length) {
+    const ur = await db.collection(C.USERS).where({ _openid: _.in(openids) }).limit(100).get()
+    users = ur.data || []
+  }
+
+  const bays = bayRes.data || []
+  const decorate = (q) => {
+    const u = users.find((x) => x._openid === q._openid) || {}
+    const bay = q.bayId ? bays.find((b) => b._id === q.bayId) : null
+    return Object.assign({}, q, {
+      id: q._id,
+      userId: q._openid,
+      nickName: u.nickName || '车主',
+      phone: u.phone || '',
+      waitMin: Math.max(0, Math.floor((now() - q.createdAt) / 60000)),
+      bayName: bay ? bay.name : '',
+    })
+  }
+
+  return ok({
+    waiting: items.filter((q) => q.status === 'waiting').map(decorate),
+    called: items.filter((q) => q.status === 'called').map(decorate),
+    serving: items.filter((q) => q.status === 'serving').map(decorate),
+    idleBays: bays.map((b) => ({ id: b._id, name: b.name })),
+  })
+}
+
+async function adminQueueCall(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { queueId, bayId } = payload
+  const q = await db.collection(C.QUEUE).doc(queueId).get().catch(() => null)
+  if (!q || !q.data) return fail(404, '排队记录不存在')
+  if (q.data.status !== 'waiting') return fail(409, '该号码当前不是等待状态')
+
+  if (bayId) {
+    const b = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+    if (!b || !b.data) return fail(404, '工位不存在')
+    if (b.data.status === 'disabled') return fail(409, '该工位已停用')
+    if (b.data.status === 'busy') return fail(409, '该工位正在使用中')
+  }
+
+  await db.collection(C.QUEUE).doc(queueId).update({
+    data: { status: 'called', calledAt: now(), bayId: bayId || '' },
+  })
+  await audit(user, 'queue.call', `叫号 ${q.data.no}`)
+  return ok({ queueId, status: 'called' })
+}
+
+async function adminQueueSkip(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { queueId, reason } = payload
+  const q = await db.collection(C.QUEUE).doc(queueId).get().catch(() => null)
+  if (!q || !q.data) return fail(404, '排队记录不存在')
+  if (q.data.status === 'done') return fail(409, '该号码已完成服务')
+
+  await db.collection(C.QUEUE).doc(queueId).update({
+    data: { status: 'skipped', skippedAt: now(), skipReason: reason || '超时未到' },
+  })
+  await audit(user, 'queue.skip', `过号 ${q.data.no}（${reason || '超时未到'}）`)
+  return ok({ queueId, status: 'skipped' })
+}
+
+async function adminQueueStart(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { queueId } = payload
+  const q = await db.collection(C.QUEUE).doc(queueId).get().catch(() => null)
+  if (!q || !q.data) return fail(404, '排队记录不存在')
+  if (q.data.status !== 'called') return fail(409, '请先叫号再开始服务')
+
+  if (q.data.bayId) {
+    // 条件更新抢占工位，避免两个队列同时占用同一工位
+    const lock = await db
+      .collection(C.BAYS)
+      .where({ _id: q.data.bayId, status: 'idle' })
+      .update({ data: { status: 'busy', orderId: '' } })
+    if (!lock.stats || lock.stats.updated === 0) {
+      return fail(409, '该工位已被占用，请重新指定')
+    }
+  }
+
+  await db.collection(C.QUEUE).doc(queueId).update({
+    data: { status: 'serving', startedAt: now() },
+  })
+  await audit(user, 'queue.start', `${q.data.no} 开始服务`)
+  return ok({ queueId, status: 'serving' })
+}
+
+async function adminQueueFinish(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { queueId } = payload
+  const q = await db.collection(C.QUEUE).doc(queueId).get().catch(() => null)
+  if (!q || !q.data) return fail(404, '排队记录不存在')
+  if (q.data.status !== 'serving') return fail(409, '该号码不在服务中')
+
+  await db.collection(C.QUEUE).doc(queueId).update({
+    data: { status: 'done', finishedAt: now() },
+  })
+
+  // 只释放「本队列占用」的工位（orderId 为空），不动正在洗车的付费订单
+  if (q.data.bayId) {
+    await db
+      .collection(C.BAYS)
+      .where({ _id: q.data.bayId, status: 'busy', orderId: '' })
+      .update({ data: { status: 'idle' } })
+  }
+  await audit(user, 'queue.finish', `${q.data.no} 完成服务`)
+  return ok({ queueId, status: 'done' })
+}
+
+/* ---------- 订单 ---------- */
+
+async function adminOrders(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const { status = 'all', keyword = '' } = payload
+  const base = db.collection(C.ORDERS)
+  const query = status && status !== 'all' ? base.where({ status }) : base
+  const res = await query.orderBy('createdAt', 'desc').limit(100).get()
+
+  let list = res.data || []
+  const kw = String(keyword || '').trim().toUpperCase()
+  if (kw) {
+    list = list.filter((o) => {
+      const hay = [o._id, o.carNo, o.serviceName].join(' ').toUpperCase()
+      return hay.indexOf(kw) >= 0
+    })
+  }
+
+  const userIds = []
+  list.forEach((o) => {
+    if (o.userId && userIds.indexOf(o.userId) < 0) userIds.push(o.userId)
+  })
+  let users = []
+  if (userIds.length) {
+    const ur = await db.collection(C.USERS).where({ _id: _.in(userIds) }).limit(1000).get()
+    users = ur.data || []
+  }
+
+  const valid = list.filter((o) => o.status !== 'cancelled')
+
+  return ok({
+    list: list.map((o) => {
+      const u = users.find((x) => x._id === o.userId) || {}
+      return Object.assign({}, o, {
+        id: o._id,
+        nickName: u.nickName || '车主',
+        phone: u.phone || '',
+        canRefund: ['paid', 'in_progress', 'done'].indexOf(o.status) >= 0 && !o.refunded,
+      })
+    }),
+    stats: { count: list.length, amount: sumPrice(valid) },
+  })
+}
+
+async function adminOrderRefund(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+
+  const { orderId, reason } = payload
+  const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '订单不存在')
+
+  const order = res.data
+  if (order.refunded) return fail(409, '该订单已退款，请勿重复操作')
+  if (['paid', 'in_progress', 'done'].indexOf(order.status) < 0) {
+    return fail(400, '该订单当前状态不可退款')
+  }
+
+  const isBalance = order.payMethod === 'balance'
+  const wasDone = order.status === 'done'
+
+  if (wasDone) {
+    // 已完成的订单保留完成状态，只标记退款，避免财务口径里「完成的单消失」
+    await db.collection(C.ORDERS).doc(orderId).update({
+      data: { refunded: true, refundAt: now(), refundReason: reason || '门店退款' },
+    })
+  } else {
+    await db.collection(C.ORDERS).doc(orderId).update({
+      data: { status: 'cancelled', cancelReason: reason || '门店退款', cancelledAt: now() },
+    })
+    await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null } })
+  }
+
+  if (isBalance) {
+    await db.collection(C.USERS).doc(order.userId).update({ data: { balance: _.inc(order.price) } })
+    await db.collection(C.BALANCE_LOGS).add({
+      data: {
+        _openid: order._openid,
+        userId: order.userId,
+        type: 'refund',
+        amount: order.price,
+        title: `门店退款 · ${order.serviceName}`,
+        orderId,
+        time: now(),
+      },
+    })
+  }
+
+  await audit(user, 'order.refund', `退款 ${orderId}（¥${order.price}，${reason || '未填原因'}）`)
+  return ok({
+    orderId,
+    refunded: true,
+    refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
+  })
+}
+
+/* ---------- 会员 ---------- */
+
+async function adminMembers(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const kw = String(payload.keyword || '').trim()
+  let users = []
+
+  if (kw) {
+    const reg = db.RegExp({ regexp: kw, options: 'i' })
+    const ur = await db
+      .collection(C.USERS)
+      .where(_.or([{ phone: reg }, { nickName: reg }, { carNo: reg }]))
+      .limit(50)
+      .get()
+    users = ur.data || []
+
+    // 兜底：用户档案没绑车牌时，用历史订单里的车牌找人
+    const or = await db.collection(C.ORDERS).where({ carNo: reg }).limit(100).get()
+    const extra = []
+    ;(or.data || []).forEach((o) => {
+      if (o.userId && !users.some((u) => u._id === o.userId) && extra.indexOf(o.userId) < 0) {
+        extra.push(o.userId)
+      }
+    })
+    if (extra.length) {
+      const er = await db.collection(C.USERS).where({ _id: _.in(extra) }).limit(50).get()
+      users = users.concat(er.data || [])
+    }
+  } else {
+    const res = await db.collection(C.USERS).orderBy('createdAt', 'desc').limit(50).get()
+    users = res.data || []
+  }
+
+  let orders = []
+  if (users.length) {
+    const ids = users.map((u) => u._id)
+    const or = await db.collection(C.ORDERS).where({ userId: _.in(ids) }).limit(1000).get()
+    orders = or.data || []
+  }
+
+  return ok(
+    users.map((u) => {
+      const mine = orders.filter((o) => o.userId === u._id && o.status !== 'cancelled')
+      return Object.assign({}, u, {
+        id: u._id,
+        orderCount: mine.length,
+        totalSpent: sumPrice(mine),
+        lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
+      })
+    })
+  )
+}
+
+async function adminMemberAdjust(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+
+  const { userId, amount, reason } = payload
+  const val = Math.round(Number(amount) * 100) / 100
+  if (!val) return fail(400, '调整金额不能为 0')
+  const why = String(reason || '').trim()
+  if (why.length < 2) return fail(400, '请填写调整原因')
+
+  const res = await db.collection(C.USERS).doc(userId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '会员不存在')
+
+  const next = Math.round((Number(res.data.balance || 0) + val) * 100) / 100
+  if (next < 0) return fail(402, '调整后余额不能为负数')
+
+  await db.collection(C.USERS).doc(userId).update({ data: { balance: _.inc(val) } })
+  await db.collection(C.BALANCE_LOGS).add({
+    data: {
+      _openid: res.data._openid,
+      userId,
+      type: 'adjust',
+      amount: val,
+      balance: next,
+      title: `门店调整：${why}`,
+      orderId: '',
+      time: now(),
+    },
+  })
+  await audit(user, 'member.adjust', `${res.data.nickName || userId} 余额 ${val > 0 ? '+' : ''}${val}（${why}）`)
+  return ok({ balance: next, amount: val })
+}
+
+async function adminMemberLogs(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const res = await db
+    .collection(C.BALANCE_LOGS)
+    .where({ userId: payload.userId })
+    .orderBy('time', 'desc')
+    .limit(30)
+    .get()
+  return ok(res.data || [])
+}
+
+async function adminLogs(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const res = await db
+    .collection(C.ADMIN_LOGS)
+    .orderBy('time', 'desc')
+    .limit(Number(payload.limit) || 30)
+    .get()
+    .catch(() => ({ data: [] }))
+  return ok(res.data || [])
+}
+
 /* ------------------------------ 路由表 ------------------------------ */
 
 const ROUTES = {
@@ -687,6 +1293,24 @@ const ROUTES = {
   'message.list': auth(messageList),
   'message.read': auth(messageRead),
   'photo.list': photoList,
+
+  // 门店管理端
+  'staff.whoami': auth(staffWhoAmI),
+  'admin.summary': auth(adminSummary),
+  'admin.bays': auth(adminBays),
+  'admin.bay.toggle': auth(adminBayToggle),
+  'admin.bay.release': auth(adminBayRelease),
+  'admin.queue': auth(adminQueue),
+  'admin.queue.call': auth(adminQueueCall),
+  'admin.queue.skip': auth(adminQueueSkip),
+  'admin.queue.start': auth(adminQueueStart),
+  'admin.queue.finish': auth(adminQueueFinish),
+  'admin.orders': auth(adminOrders),
+  'admin.order.refund': auth(adminOrderRefund),
+  'admin.members': auth(adminMembers),
+  'admin.member.adjust': auth(adminMemberAdjust),
+  'admin.member.logs': auth(adminMemberLogs),
+  'admin.logs': auth(adminLogs),
 }
 
 exports.main = async (event = {}) => {

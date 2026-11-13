@@ -9,15 +9,27 @@
     <view class="queue-hero__sub" wx:else>取号后可先去休息区等候</view>
   </view>
 
+  <!-- 叫到你了：最强提示，必须在首屏可见 -->
+  <view class="called-banner" wx:if="{{myCalled}}">
+    <view class="called-banner__no">{{myCalled.no}}</view>
+    <view class="flex1">
+      <view class="called-banner__title">叫到你了，请前往工位</view>
+      <view class="called-banner__sub">
+        {{myCalled.bayName || '请听从店员指引'}} · 3 分钟内未到将过号
+      </view>
+    </view>
+  </view>
+
   <!-- 当前叫号 -->
   <view class="card now">
     <view class="row row--between">
       <view>
-        <view class="t-muted">当前叫号</view>
-        <view class="now__no">{{current ? current.no : '暂无'}}</view>
+        <view class="t-muted">{{nowLabel}}</view>
+        <view class="now__no">{{nowNo}}</view>
       </view>
-      <view class="now__info" wx:if="{{current}}">
-        <view class="t-tiny">{{current.carNo || '车主'}}</view>
+      <view class="now__info" wx:if="{{nowCar || nowBay}}">
+        <view class="t-tiny">{{nowBay}}</view>
+        <view class="t-tiny">{{nowCar || '车主'}}</view>
       </view>
     </view>
   </view>

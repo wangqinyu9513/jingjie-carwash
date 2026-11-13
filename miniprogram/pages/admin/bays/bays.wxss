@@ -1,0 +1,68 @@
+.stat-bar {
+  display: flex;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 24rpx;
+  padding: 26rpx 8rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.stat-bar__item { flex: 1; text-align: center; position: relative; }
+.stat-bar__item + .stat-bar__item::before {
+  content: '';
+  position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
+  width: 1rpx; background: #EEF2F6;
+}
+.stat-bar__num { font-size: 42rpx; font-weight: 700; line-height: 1.2; }
+.stat-bar__num--ok { color: #16A34A; }
+.stat-bar__num--accent { color: #FF7A45; }
+.stat-bar__num--muted { color: #8A94A6; }
+.stat-bar__label { font-size: 22rpx; color: #8A94A6; margin-top: 6rpx; }
+
+/* 工位卡 */
+.bay-card {
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 24rpx;
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.bay-card--busy { border-left: 6rpx solid #FF7A45; }
+.bay-card--disabled { background: #FAFBFC; }
+
+.bay-dot { width: 14rpx; height: 14rpx; border-radius: 7rpx; margin-right: 14rpx; flex-shrink: 0; }
+.bay-dot--idle { background: #16A34A; }
+.bay-dot--busy { background: #FF7A45; }
+.bay-dot--disabled { background: #C0C9D2; }
+
+.bay-name { font-size: 30rpx; font-weight: 700; }
+.bay-type { margin-left: 12rpx; }
+
+.bay-order {
+  margin-top: 20rpx;
+  background: #FBFCFD;
+  border: 1rpx solid #EEF2F6;
+  border-radius: 16rpx;
+  padding: 20rpx;
+}
+.bay-order__car { font-size: 28rpx; font-weight: 600; }
+.bay-order__price { font-size: 24rpx; color: #4A5A6A; }
+.bay-order__meta { font-size: 22rpx; color: #8A94A6; margin-top: 8rpx; }
+.bay-order__warn { color: #DC2626; }
+
+.bay-idle { margin-top: 18rpx; font-size: 24rpx; color: #8A94A6; }
+
+.bay-actions { display: flex; margin-top: 22rpx; }
+.mini-btn {
+  padding: 12rpx 26rpx; border-radius: 12rpx;
+  border: 1rpx solid #D6E2EA; color: #4A5A6A;
+  font-size: 24rpx; margin-right: 16rpx;
+}
+.mini-btn--primary { background: #0B6E8F; color: #FFFFFF; border-color: #0B6E8F; font-weight: 600; }
+.mini-btn--danger { background: #FDECEC; color: #DC2626; border-color: #F7C9C9; font-weight: 600; }
+
+.tips__title { font-size: 26rpx; font-weight: 600; color: #4A5A6A; margin-bottom: 12rpx; }
+.tips__item { font-size: 22rpx; color: #8A94A6; line-height: 1.9; }
+
+.loading { padding: 200rpx 0; text-align: center; color: #8A94A6; font-size: 26rpx; }

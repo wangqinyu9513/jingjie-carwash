@@ -1,10 +1,17 @@
 const db = require('../../utils/db')
 const util = require('../../utils/util')
+const staff = require('../../utils/staff')
 
 Page({
   data: {
     code: '',
     result: null,
+  },
+
+  async onLoad() {
+    // 核销属于门店操作，非店员直接退回（错误对照：前端隐藏入口不等于权限控制，
+    // 云函数 staff.verify 里同样有角色校验）
+    await staff.guard()
   },
 
   onInput(e) {

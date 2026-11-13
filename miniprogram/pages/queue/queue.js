@@ -10,6 +10,12 @@ Page({
     waitMin: 0,
     current: null,
     waiting: [],
+    calledList: [],
+    myCalled: null,
+    nowLabel: '当前叫号',
+    nowNo: '暂无',
+    nowCar: '',
+    nowBay: '',
   },
 
   onShow() {
@@ -33,17 +39,45 @@ Page({
         ...q,
         waitText: util.fromNow(q.createdAt),
       }))
+      const calledList = (queue.called || []).map((q) => ({
+        ...q,
+        waitText: util.fromNow(q.calledAt || q.createdAt),
+      }))
+
       const mine = waiting.find((q) => q.userId === myUserId)
+      // 已叫号的号码优先展示——这是用户最需要看到的状态
+      const myCalled = calledList.find((q) => q.userId === myUserId) || null
       const aheadCount = mine ? waiting.findIndex((q) => q.id === mine.id) : 0
+
+      // 顶部「当前叫号」优先显示正在叫号（等待入场）的号码
+      let nowLabel = '当前叫号'
+      let nowNo = '暂无'
+      let nowCar = ''
+      let nowBay = ''
+      if (calledList.length > 0) {
+        nowLabel = '正在叫号'
+        nowNo = calledList[0].no
+        nowCar = calledList[0].carNo || ''
+        nowBay = calledList[0].bayName || ''
+      } else if (queue.current) {
+        nowNo = queue.current.no
+        nowCar = queue.current.carNo || ''
+      }
 
       this.setData({
         myUserId,
         waiting,
+        calledList,
+        myCalled,
         current: queue.current || null,
-        myNo: mine ? mine.no : '',
+        myNo: myCalled ? myCalled.no : mine ? mine.no : '',
         aheadCount,
         // 一个工位约 15 分钟，粗略估算
         waitMin: aheadCount * 15,
+        nowLabel,
+        nowNo,
+        nowCar,
+        nowBay,
       })
     } catch (e) {
       util.toast(e.message || '加载失败')

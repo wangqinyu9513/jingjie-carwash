@@ -1,0 +1,89 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 搜索 -->
+  <view class="search">
+    <input
+      class="search__input"
+      value="{{keyword}}"
+      placeholder="订单号 / 车牌 / 服务名"
+      confirm-type="search"
+      bindinput="onKeywordInput"
+      bindconfirm="onSearch"
+    />
+    <view class="search__btn" bindtap="onSearch">查询</view>
+    <view class="search__clear" wx:if="{{keyword}}" bindtap="onClear">×</view>
+  </view>
+
+  <!-- 状态筛选 -->
+  <scroll-view class="tabs" scroll-x enable-flex>
+    <view
+      class="tab {{status === item.value ? 'is-active' : ''}}"
+      wx:for="{{tabs}}"
+      wx:key="value"
+      data-value="{{item.value}}"
+      bindtap="onTab"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <!-- 汇总 -->
+  <view class="sum">
+    <text>共 {{stats.count}} 单</text>
+    <text class="sum__amount">合计 ¥{{stats.amountText}}</text>
+  </view>
+
+  <!-- 订单列表 -->
+  <view class="card order-card" wx:for="{{list}}" wx:key="id">
+    <view class="row row--between">
+      <view class="row">
+        <text class="order-card__car">{{item.carNo || '未填车牌'}}</text>
+        <text class="tag tag--{{item.tagClass}} order-card__tag">{{item.statusText}}</text>
+      </view>
+      <text class="order-card__price">¥{{item.priceText}}</text>
+    </view>
+
+    <view class="order-card__service">{{item.serviceName}} · {{item.bayName}}</view>
+
+    <view class="order-card__meta">
+      <text>{{item.timeText}}</text>
+      <text class="order-card__dot">·</text>
+      <text>{{item.nickName}}</text>
+      <text class="order-card__dot">·</text>
+      <text>{{item.payText}}</text>
+    </view>
+
+    <view class="order-card__id">单号 {{item.id}}</view>
+
+    <view class="order-card__actions">
+      <view
+        class="mini-btn"
+        wx:if="{{item.status === 'paid' || item.status === 'in_progress'}}"
+        data-id="{{item.id}}"
+        data-car="{{item.carNo}}"
+        bindtap="onFinish"
+      >完成洗车</view>
+
+      <view
+        class="mini-btn mini-btn--danger"
+        wx:if="{{item.canRefund}}"
+        data-id="{{item.id}}"
+        data-car="{{item.carNo}}"
+        data-price="{{item.priceText}}"
+        data-status="{{item.status}}"
+        bindtap="onRefund"
+      >退款</view>
+
+      <view class="mini-btn mini-btn--ghost" data-id="{{item.id}}" bindtap="onDetail">查看详情</view>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">🔍</text>
+    <view>没有符合条件的订单</view>
+    <view class="t-tiny mt16">试试换关键词，或切到「全部」</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

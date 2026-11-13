@@ -48,6 +48,16 @@ App({
       }
     }
 
+    // cloud 模式预取门店角色：「我的」页据此决定是否展示管理入口。
+    // 未配置店员时返回空角色，入口不显示——权限只在服务端授予。
+    if (this.globalData.dataSource === 'cloud') {
+      try {
+        require('./utils/staff').fetchRole().catch(() => {})
+      } catch (e) {
+        console.warn('[净界] 预取门店角色失败', e)
+      }
+    }
+
     // 恢复登录态。cloud 模式下这里应改为向服务端校验 token 是否仍有效
     const session = auth.current()
     if (session && session.userId) {

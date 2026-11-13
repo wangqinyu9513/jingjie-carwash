@@ -1,6 +1,7 @@
 const db = require('../../utils/db')
 const auth = require('../../utils/auth')
 const store = require('../../utils/store')
+const staff = require('../../utils/staff')
 const util = require('../../utils/util')
 
 const CURRENT_USER = 'u_demo_001'
@@ -18,6 +19,8 @@ Page({
     shop: {},
     showDebug: false,
     dataSourceText: '本机演示数据',
+    isStaff: false,
+    roleText: '',
   },
 
   onShow() {
@@ -25,6 +28,11 @@ Page({
   },
 
   async load() {
+    // 云端首次进入时角色缓存为空，拉一次再渲染，避免管理入口时隐时现
+    if (staff.isCloud() && !staff.role()) {
+      await staff.fetchRole().catch(() => '')
+    }
+
     const app = getApp()
     const isCloud = app.globalData.dataSource === 'cloud'
     const userId = auth.userId() || CURRENT_USER
@@ -50,6 +58,8 @@ Page({
         shop: summary.notices ? store.getShop() : {},
         showDebug: !isCloud,
         dataSourceText: isCloud ? '云端数据' : '本机演示数据',
+        isStaff: staff.isStaff(),
+        roleText: staff.roleLabel(),
       })
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -74,6 +84,11 @@ Page({
 
   goStaff() {
     wx.navigateTo({ url: '/pages/staff/staff' })
+  },
+
+  /** 门店管理后台（独立分包，首次进入会自动下载） */
+  goAdmin() {
+    wx.navigateTo({ url: '/pages/admin/index/index' })
   },
 
   /** 绑定/修改车牌 */

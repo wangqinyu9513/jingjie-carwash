@@ -56,10 +56,20 @@
       <text class="tag tag--warn" wx:if="{{unreadCount > 0}}">{{unreadCount}}</text>
       <text class="menu__arrow">›</text>
     </view>
+  </view>
+
+  <!-- 门店管理：仅店员/店主可见 -->
+  <view class="card card--tight menu admin-entry" wx:if="{{isStaff}}">
+    <view class="menu__item" bindtap="goAdmin">
+      <text class="menu__icon">🏪</text>
+      <text class="flex1">门店管理后台</text>
+      <text class="tag tag--ok">{{roleText}}</text>
+      <text class="menu__arrow">›</text>
+    </view>
     <view class="menu__item" bindtap="goStaff">
       <text class="menu__icon">🛠</text>
-      <text class="flex1">员工核销</text>
-      <text class="t-muted">门店人员入口</text>
+      <text class="flex1">取车码核销</text>
+      <text class="t-muted">4 位口令</text>
       <text class="menu__arrow">›</text>
     </view>
   </view>

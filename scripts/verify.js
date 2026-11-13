@@ -69,7 +69,17 @@ const appJson = readJSON(appJsonPath)
 
 /* ------------------------- 2. 页面完整性 ------------------------- */
 console.log('[2/6] 校验页面四件套完整性')
-for (const page of appJson.pages) {
+// 分包页面不在 app.json 的 pages 里，必须单独展开，否则漏检
+const subPackages = appJson.subPackages || appJson.subpackages || []
+const allPages = appJson.pages.slice()
+for (const sp of subPackages) {
+  if (!sp.root) errors.push('分包缺少 root')
+  for (const p of sp.pages || []) allPages.push(`${sp.root}/${p}`)
+}
+const dupPage = allPages.filter((p, i) => allPages.indexOf(p) !== i)
+if (dupPage.length) errors.push(`页面路径重复注册：${dupPage.join(', ')}`)
+
+for (const page of allPages) {
   for (const ext of ['wxml', 'js', 'wxss', 'json']) {
     const f = path.join(MP, `${page}.${ext}`)
     if (!fs.existsSync(f)) {
@@ -134,10 +144,34 @@ function dirSize(dir) {
   return total
 }
 const totalBytes = dirSize(MP)
-const kb = (totalBytes / 1024).toFixed(1)
-console.log(`      主包总体积：${kb} KB（上限 2 MB / 2048 KB）`)
-if (totalBytes > 2 * 1024 * 1024) {
-  errors.push(`包体积 ${kb}KB 超出 2MB 限制，必须分包（错误对照 E-01）`)
+
+// 主包体积 = 总大小 - 各分包目录大小。分包不计入主包 2MB 限制，
+// 但每个分包自身也有 2MB 上限，所以两个都得看（错误对照 E-01）
+const subBytes = {}
+let subTotal = 0
+for (const sp of subPackages) {
+  const dir = path.join(MP, sp.root)
+  if (!fs.existsSync(dir)) {
+    errors.push(`分包目录不存在：${sp.root}`)
+    continue
+  }
+  const size = dirSize(dir)
+  subBytes[sp.root] = size
+  subTotal += size
+}
+const mainBytes = totalBytes - subTotal
+const kb = (mainBytes / 1024).toFixed(1)
+console.log(`      主包：${kb} KB（上限 2 MB / 2048 KB）`)
+for (const [root, size] of Object.entries(subBytes)) {
+  console.log(`      分包 ${root}：${(size / 1024).toFixed(1)} KB`)
+}
+if (mainBytes > 2 * 1024 * 1024) {
+  errors.push(`主包 ${kb}KB 超出 2MB 限制，必须继续拆分（错误对照 E-01）`)
+}
+for (const [root, size] of Object.entries(subBytes)) {
+  if (size > 2 * 1024 * 1024) {
+    errors.push(`分包 ${root} 体积 ${(size / 1024).toFixed(1)}KB 超出 2MB 限制`)
+  }
 }
 
 /* ------------------------- 6. 云函数 ------------------------- */

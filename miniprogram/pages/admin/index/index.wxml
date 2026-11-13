@@ -1,0 +1,149 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 顶部 -->
+  <view class="topbar">
+    <view class="flex1">
+      <view class="topbar__title">门店管理</view>
+      <view class="topbar__sub">{{shopName}} · {{roleText}}</view>
+    </view>
+    <view class="topbar__badge" wx:if="{{isDemo}}">演示模式</view>
+  </view>
+
+  <view class="notice-strip" wx:if="{{isDemo}}">
+    当前为本机演示数据，所有操作只影响这台设备
+  </view>
+
+  <!-- 今日营业额 -->
+  <view class="hero">
+    <view class="hero__label">今日营业额</view>
+    <view class="hero__value">
+      <text class="hero__symbol">¥</text>{{today.revenueText}}
+    </view>
+    <view class="hero__sub">{{today.orderCount}} 单 · 客单价 ¥{{today.avgTicket}}</view>
+  </view>
+
+  <!-- 今日指标 -->
+  <view class="metric-row">
+    <view class="metric" data-status="paid" bindtap="goOrders">
+      <view class="metric__num metric__num--warn">{{today.pendingCount}}</view>
+      <view class="metric__label">待开始</view>
+    </view>
+    <view class="metric" data-status="in_progress" bindtap="goOrders">
+      <view class="metric__num metric__num--accent">{{today.runningCount}}</view>
+      <view class="metric__label">洗车中</view>
+    </view>
+    <view class="metric" data-status="done" bindtap="goOrders">
+      <view class="metric__num metric__num--ok">{{today.doneCount}}</view>
+      <view class="metric__label">已完成</view>
+    </view>
+    <view class="metric" data-status="cancelled" bindtap="goOrders">
+      <view class="metric__num metric__num--muted">{{today.cancelledCount}}</view>
+      <view class="metric__label">已取消</view>
+    </view>
+  </view>
+
+  <!-- 实时状态 -->
+  <view class="card live">
+    <view class="live__item" data-url="/pages/admin/bays/bays" bindtap="go">
+      <view class="live__label">工位</view>
+      <view class="live__value">
+        <text class="live__strong">{{bays.idle}}</text>
+        <text class="live__weak">/ {{bays.total}} 空闲</text>
+      </view>
+      <view class="live__bar">
+        <view class="live__bar-idle" style="width:{{bays.idlePercent}}%"></view>
+        <view class="live__bar-busy" style="width:{{bays.busyPercent}}%"></view>
+      </view>
+      <view class="live__hint">{{bays.hint}}</view>
+    </view>
+
+    <view class="live__line"></view>
+
+    <view class="live__item" data-url="/pages/admin/queue/queue" bindtap="go">
+      <view class="live__label">排队</view>
+      <view class="live__value">
+        <text class="live__strong">{{queue.waiting}}</text>
+        <text class="live__weak">人等待</text>
+      </view>
+      <view class="live__hint">{{queue.hint}}</view>
+    </view>
+  </view>
+
+  <!-- 快捷入口 -->
+  <view class="grid">
+    <view class="grid__item" data-url="/pages/admin/queue/queue" bindtap="go">
+      <view class="grid__icon grid__icon--brand">号</view>
+      <view class="grid__text">排号叫号</view>
+      <view class="grid__badge" wx:if="{{queue.waiting > 0}}">{{queue.waiting}}</view>
+    </view>
+    <view class="grid__item" data-url="/pages/admin/bays/bays" bindtap="go">
+      <view class="grid__icon grid__icon--ok">位</view>
+      <view class="grid__text">工位管理</view>
+    </view>
+    <view class="grid__item" data-url="/pages/admin/orders/orders" bindtap="go">
+      <view class="grid__icon grid__icon--accent">单</view>
+      <view class="grid__text">订单核销</view>
+      <view class="grid__badge" wx:if="{{today.pendingCount > 0}}">{{today.pendingCount}}</view>
+    </view>
+    <view class="grid__item" data-url="/pages/admin/members/members" bindtap="go">
+      <view class="grid__icon grid__icon--gray">会</view>
+      <view class="grid__text">会员管理</view>
+    </view>
+  </view>
+
+  <!-- 近 7 日 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">近 7 日营业额</text>
+      <text class="section-more">合计 ¥{{weekTotal}}</text>
+    </view>
+    <view class="chart">
+      <view class="chart__col" wx:for="{{trend}}" wx:key="label">
+        <view class="chart__amount">{{item.amount}}</view>
+        <view class="chart__track">
+          <view class="chart__bar {{index === 6 ? 'is-today' : ''}}" style="height:{{item.percent}}%"></view>
+        </view>
+        <view class="chart__label">{{item.label}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 最近订单 -->
+  <view class="section-head">
+    <text class="section-title">最近订单</text>
+    <text class="section-more" data-url="/pages/admin/orders/orders" bindtap="go">全部 ›</text>
+  </view>
+  <view class="card card--tight" wx:if="{{recent.length > 0}}">
+    <view class="order-row" wx:for="{{recent}}" wx:key="id" data-id="{{item.id}}" bindtap="goOrder">
+      <view class="flex1">
+        <view class="row">
+          <text class="order-row__car">{{item.carNo || '未填车牌'}}</text>
+          <text class="tag tag--{{item.tagClass}} order-row__tag">{{item.statusText}}</text>
+        </view>
+        <view class="t-tiny mt8">{{item.serviceName}} · {{item.timeText}}</view>
+      </view>
+      <view class="order-row__price">¥{{item.priceText}}</view>
+    </view>
+  </view>
+  <view class="card empty" wx:else>
+    <text class="empty__icon">🗒</text>
+    <view>今天还没有订单</view>
+  </view>
+
+  <view class="admin-logs">
+    <view class="admin-logs__head">
+      <text>操作日志</text>
+      <text class="t-tiny">{{logs.length}} 条</text>
+    </view>
+    <view class="admin-logs__item" wx:for="{{logs}}" wx:key="id">
+      <text class="t-tiny">{{item.timeText}}</text>
+      <text class="admin-logs__text">{{item.action}} · {{item.detail}}</text>
+    </view>
+    <view class="t-tiny" wx:if="{{logs.length === 0}}">暂无操作记录</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

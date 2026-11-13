@@ -511,15 +511,23 @@ function cancelBooking(bookingId) {
 
 function getQueue() {
   const db = read()
+  const serving = db.queue.filter((q) => q.status === 'serving')
   return clone({
     waiting: db.queue.filter((q) => q.status === 'waiting'),
-    current: db.queue.find((q) => q.status === 'serving') || null,
+    // 已叫号的号码：用户端要能看到「叫到你了」
+    called: db.queue.filter((q) => q.status === 'called'),
+    serving,
+    // 兼容旧字段：当前正在服务的号码
+    current: serving[0] || null,
   })
 }
 
 function takeQueueNumber(userId) {
   const db = read()
-  const exist = db.queue.find((q) => q.userId === userId && q.status === 'waiting')
+  // 等待中、已叫号、服务中都算「已在队列」，避免一人同时占多个号
+  const exist = db.queue.find(
+    (q) => q.userId === userId && ['waiting', 'called', 'serving'].indexOf(q.status) >= 0
+  )
   if (exist) fail('QUEUE_EXISTS', `你已在队列中，号码 ${exist.no}`)
 
   db.queueSeq = (db.queueSeq || 0) + 1
@@ -621,6 +629,458 @@ function getPhotos() {
   return clone(read().photos || [])
 }
 
+/* ---------------------------- 门店管理端 ---------------------------- */
+
+/**
+ * 管理端所有写操作都会经过这里，统一留痕。
+ * 真实场景应记录操作人 openid；本地模式只有一台设备，用 staff 占位。
+ */
+function logAdmin(db, action, detail) {
+  if (!db.adminLogs) db.adminLogs = []
+  db.adminLogs.unshift({
+    id: 'al' + now() + Math.floor(Math.random() * 1000),
+    action,
+    detail: detail || '',
+    operator: 'staff',
+    time: now(),
+  })
+  if (db.adminLogs.length > 200) db.adminLogs = db.adminLogs.slice(0, 200)
+}
+
+/** 今天 00:00 的时间戳 */
+function startOfDay(offset) {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  if (offset) d.setDate(d.getDate() + offset)
+  return d.getTime()
+}
+
+/** 某用户在某个时间段的消费合计（不含取消） */
+function sumAmount(list) {
+  return Math.round(list.reduce((s, o) => s + Number(o.price || 0), 0) * 100) / 100
+}
+
+/**
+ * 经营看板
+ * 只统计「未取消」订单，取消单不计入营业额——这点和财务口径必须一致，
+ * 否则店员看到的数字和后台对不上。
+ */
+function adminSummary() {
+  const db = read()
+  const t0 = startOfDay()
+  const todayAll = db.orders.filter((o) => o.createdAt >= t0)
+  const todayValid = todayAll.filter((o) => o.status !== 'cancelled')
+
+  const bays = db.bays || []
+  const queue = db.queue || []
+  const users = Object.keys(db.users || {}).map((k) => db.users[k])
+
+  // 近 7 天趋势：用于看板的最小柱状图，不引图表库
+  const trend = []
+  let maxAmount = 0
+  for (let i = 6; i >= 0; i--) {
+    const s = startOfDay(-i)
+    const e = s + 86400000
+    const list = db.orders.filter((o) => o.createdAt >= s && o.createdAt < e && o.status !== 'cancelled')
+    const amount = sumAmount(list)
+    if (amount > maxAmount) maxAmount = amount
+    const d = new Date(s)
+    trend.push({
+      label: i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`,
+      amount,
+      count: list.length,
+    })
+  }
+  trend.forEach((t) => {
+    t.percent = maxAmount > 0 ? Math.max(4, Math.round((t.amount / maxAmount) * 100)) : 4
+  })
+
+  return {
+    today: {
+      revenue: sumAmount(todayValid),
+      orderCount: todayValid.length,
+      doneCount: todayValid.filter((o) => o.status === 'done').length,
+      pendingCount: todayValid.filter((o) => o.status === 'paid').length,
+      runningCount: todayValid.filter((o) => o.status === 'in_progress').length,
+      cancelledCount: todayAll.filter((o) => o.status === 'cancelled').length,
+    },
+    bays: {
+      total: bays.length,
+      idle: bays.filter((b) => b.status === 'idle').length,
+      busy: bays.filter((b) => b.status === 'busy').length,
+      disabled: bays.filter((b) => b.status === 'disabled').length,
+    },
+    queue: {
+      waiting: queue.filter((q) => q.status === 'waiting').length,
+      called: queue.filter((q) => q.status === 'called').length,
+      serving: queue.filter((q) => q.status === 'serving').length,
+    },
+    members: {
+      total: users.length,
+      balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
+    },
+    trend,
+    recent: db.orders
+      .slice()
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 6)
+      .map((o) => decorateOrder(db, o)),
+  }
+}
+
+/** 给订单补上展示字段，避免页面各自拼装 */
+function decorateOrder(db, o) {
+  const u = (db.users && db.users[o.userId]) || {}
+  return clone(
+    Object.assign({}, o, {
+      nickName: u.nickName || '车主',
+      phone: u.phone || '',
+      // 是否可退款：已支付/洗车中/已完成且未退过
+      canRefund: ['paid', 'in_progress', 'done'].indexOf(o.status) >= 0 && !o.refunded,
+    })
+  )
+}
+
+/* ---------- 工位 ---------- */
+
+/** 工位列表（带当前订单摘要） */
+function adminBays() {
+  const db = read()
+  return clone(
+    db.bays.map((b) => {
+      const order = b.orderId ? db.orders.find((o) => o.id === b.orderId) : null
+      const u = order ? (db.users[order.userId] || {}) : {}
+      let usedMin = 0
+      if (order && order.startedAt) {
+        usedMin = Math.max(0, Math.floor((now() - order.startedAt) / 60000))
+      }
+      return Object.assign({}, b, {
+        order: order
+          ? {
+              id: order.id,
+              carNo: order.carNo || (u.carNo || ''),
+              serviceName: order.serviceName,
+              status: order.status,
+            }
+          : null,
+        usedMin,
+        // 超时提醒：自助 15 分钟、人工按时长，超过 1.5 倍就标黄
+        overtime: order && order.duration ? usedMin > order.duration * 1.5 : false,
+      })
+    })
+  )
+}
+
+/** 启用 / 停用（巡检、保养时用）。使用中的工位必须先释放，避免用户被莫名中断 */
+function toggleBay(bayId) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+  if (bay.status === 'busy') fail('BAY_BUSY', '该工位正在使用中，请先强制释放')
+
+  bay.status = bay.status === 'disabled' ? 'idle' : 'disabled'
+  logAdmin(db, 'bay.toggle', `${bay.name} → ${bay.status === 'disabled' ? '停用' : '启用'}`)
+  write(db)
+  return clone(bay)
+}
+
+/**
+ * 强制释放工位。
+ * 有进行中订单时会连带取消该订单，储值支付的自动原路退回——
+ * 这是「设备故障导致洗不了」时店员唯一的止损手段。
+ */
+function releaseBay(bayId, reason) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+
+  const orderId = bay.orderId
+  if (orderId) {
+    const order = db.orders.find((o) => o.id === orderId)
+    if (order && order.status !== 'done' && order.status !== 'cancelled') {
+      cancelOrder(orderId, reason || '门店强制释放工位')
+    } else if (order) {
+      // 已完成的订单只是占着工位没释放
+      order.bayReleased = true
+    }
+  }
+
+  const db2 = read()
+  const bay2 = db2.bays.find((b) => b.id === bayId)
+  bay2.status = bay2.status === 'disabled' ? 'disabled' : 'idle'
+  bay2.orderId = null
+  logAdmin(db2, 'bay.release', `${bay2.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
+  write(db2)
+  return clone(bay2)
+}
+
+/* ---------- 排号叫号 ---------- */
+
+/** 队列全量视图：等待 / 已叫号 / 服务中 */
+function adminQueue() {
+  const db = read()
+  const decorate = (q) => {
+    const u = db.users[q.userId] || {}
+    const bay = q.bayId ? db.bays.find((b) => b.id === q.bayId) : null
+    return clone(
+      Object.assign({}, q, {
+        nickName: u.nickName || '车主',
+        phone: u.phone || '',
+        waitMin: Math.max(0, Math.floor((now() - q.createdAt) / 60000)),
+        bayName: bay ? bay.name : '',
+      })
+    )
+  }
+  const byTime = (a, b) => a.createdAt - b.createdAt
+  return {
+    waiting: db.queue.filter((q) => q.status === 'waiting').sort(byTime).map(decorate),
+    called: db.queue.filter((q) => q.status === 'called').sort(byTime).map(decorate),
+    serving: db.queue.filter((q) => q.status === 'serving').sort(byTime).map(decorate),
+    idleBays: db.bays.filter((b) => b.status === 'idle').map((b) => ({ id: b.id, name: b.name })),
+  }
+}
+
+/** 叫号：等待 → 已叫号，可指定工位 */
+function callQueue(queueId, bayId) {
+  const db = read()
+  const q = db.queue.find((x) => x.id === queueId)
+  if (!q) fail('QUEUE_NOT_FOUND', '排队记录不存在')
+  if (q.status !== 'waiting') fail('QUEUE_STATUS_INVALID', '该号码当前不是等待状态')
+
+  if (bayId) {
+    const bay = db.bays.find((b) => b.id === bayId)
+    if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+    if (bay.status === 'disabled') fail('BAY_DISABLED', '该工位已停用')
+    if (bay.status === 'busy') fail('BAY_BUSY', '该工位正在使用中')
+  }
+
+  q.status = 'called'
+  q.calledAt = now()
+  q.bayId = bayId || ''
+  logAdmin(db, 'queue.call', `叫号 ${q.no}`)
+  write(db)
+  return clone(q)
+}
+
+/** 过号：等待/已叫号 → 已过号。叫号 3 分钟未到，由店员手动处理 */
+function skipQueue(queueId, reason) {
+  const db = read()
+  const q = db.queue.find((x) => x.id === queueId)
+  if (!q) fail('QUEUE_NOT_FOUND', '排队记录不存在')
+  if (q.status === 'done') fail('QUEUE_DONE', '该号码已完成服务')
+  if (q.status === 'skipped') return clone(q)
+
+  q.status = 'skipped'
+  q.skippedAt = now()
+  q.skipReason = reason || '超时未到'
+  logAdmin(db, 'queue.skip', `过号 ${q.no}（${q.skipReason}）`)
+  write(db)
+  return clone(q)
+}
+
+/** 开始服务：已叫号 → 服务中，并把工位置为占用 */
+function startQueueService(queueId) {
+  const db = read()
+  const q = db.queue.find((x) => x.id === queueId)
+  if (!q) fail('QUEUE_NOT_FOUND', '排队记录不存在')
+  if (q.status !== 'called') fail('QUEUE_STATUS_INVALID', '请先叫号再开始服务')
+
+  q.status = 'serving'
+  q.startedAt = now()
+
+  if (q.bayId) {
+    const bay = db.bays.find((b) => b.id === q.bayId)
+    if (bay) {
+      if (bay.status === 'busy' && bay.orderId) fail('BAY_BUSY', '该工位刚被占用，请换一个')
+      bay.status = 'busy'
+      bay.orderId = ''
+    }
+  }
+  logAdmin(db, 'queue.start', `${q.no} 开始服务${q.bayId ? '（' + q.bayId + '）' : ''}`)
+  write(db)
+  return clone(q)
+}
+
+/** 完成服务：服务中 → 已完成，释放工位 */
+function finishQueueService(queueId) {
+  const db = read()
+  const q = db.queue.find((x) => x.id === queueId)
+  if (!q) fail('QUEUE_NOT_FOUND', '排队记录不存在')
+  if (q.status !== 'serving') fail('QUEUE_STATUS_INVALID', '该号码不在服务中')
+
+  q.status = 'done'
+  q.finishedAt = now()
+
+  if (q.bayId) {
+    const bay = db.bays.find((b) => b.id === q.bayId)
+    // 只释放「本队列占用」的工位，避免误放正在洗车的付费订单工位
+    if (bay && bay.status === 'busy' && !bay.orderId) {
+      bay.status = 'idle'
+    }
+  }
+  logAdmin(db, 'queue.finish', `${q.no} 完成服务`)
+  write(db)
+  return clone(q)
+}
+
+/* ---------- 订单 ---------- */
+
+/**
+ * 订单查询（全量，不限用户）
+ * @param {object} p { status, keyword }
+ */
+function adminOrders(p) {
+  const db = read()
+  const status = (p && p.status) || 'all'
+  const kw = ((p && p.keyword) || '').trim().toUpperCase()
+
+  let list = db.orders.slice().sort((a, b) => b.createdAt - a.createdAt)
+  if (status !== 'all') list = list.filter((o) => o.status === status)
+  if (kw) {
+    list = list.filter((o) => {
+      const hay = [o.id, o.carNo, o.serviceName].join(' ').toUpperCase()
+      return hay.indexOf(kw) >= 0
+    })
+  }
+
+  // 口径统计：只算未取消
+  const valid = list.filter((o) => o.status !== 'cancelled')
+  return {
+    list: list.map((o) => decorateOrder(db, o)),
+    stats: {
+      count: list.length,
+      amount: sumAmount(valid),
+    },
+  }
+}
+
+/**
+ * 门店退款。
+ * - 未完成订单：走取消流程，工位释放 + 余额原路退回
+ * - 已完成订单：订单不能取消（已提供服务），只标记 refunded 并退款
+ * - 微信支付订单：需调商户退款接口，这里标记待退款，由 pay-notify 或人工处理
+ */
+function refundOrder(orderId, reason) {
+  const db = read()
+  const order = db.orders.find((o) => o.id === orderId)
+  if (!order) fail('ORDER_NOT_FOUND', '订单不存在')
+  if (order.refunded) fail('ORDER_REFUNDED', '该订单已退款，请勿重复操作')
+  if (['paid', 'in_progress', 'done'].indexOf(order.status) < 0) {
+    fail('ORDER_STATUS_INVALID', '该订单当前状态不可退款')
+  }
+
+  const isBalance = order.payMethod === 'balance'
+  const wasDone = order.status === 'done'
+
+  if (wasDone) {
+    // 已完成的订单保留状态，避免财务口径里「完成的单消失」
+    order.refunded = true
+    order.refundAt = now()
+    order.refundReason = reason || '门店退款'
+    logAdmin(db, 'order.refund', `已完成订单退款 ${order.id}（¥${order.price}）`)
+    write(db)
+    if (isBalance) {
+      changeBalance(order.userId, Number(order.price), `门店退款 · ${order.serviceName}`, order.id)
+    }
+  } else {
+    // 未完成：走标准取消流程，内部会释放工位并退回余额
+    logAdmin(db, 'order.refund', `取消并退款 ${order.id}（¥${order.price}，${reason || '未填原因'}）`)
+    write(db)
+    cancelOrder(order.id, reason || '门店退款')
+  }
+
+  return clone(
+    Object.assign({}, getOrder(orderId), {
+      refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
+    })
+  )
+}
+
+/* ---------- 会员 ---------- */
+
+/**
+ * 会员查询
+ * @param {string} keyword 手机号 / 昵称 / 车牌，留空返回最近注册的 20 位
+ */
+function searchMembers(keyword) {
+  const db = read()
+  const kw = (keyword || '').trim().toUpperCase()
+  let users = Object.keys(db.users || {}).map((k) => db.users[k])
+
+  if (kw) {
+    const hit = {}
+    users.forEach((u) => {
+      const hay = [u.phone, u.nickName, u.carNo].join(' ').toUpperCase()
+      if (hay.indexOf(kw) >= 0) hit[u.id] = true
+    })
+    // 兜底：用户档案没绑车牌时，用历史订单里的车牌找——
+    // 店员最常用的搜索方式就是「按车牌找人」，搜不到等于功能失效
+    db.orders.forEach((o) => {
+      if (o.carNo && String(o.carNo).toUpperCase().indexOf(kw) >= 0) hit[o.userId] = true
+    })
+    users = users.filter((u) => hit[u.id])
+  }
+
+  users.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+
+  return users.slice(0, 30).map((u) => {
+    const mine = db.orders.filter((o) => o.userId === u.id && o.status !== 'cancelled')
+    const logs = db.balanceLogs.filter((l) => l.userId === u.id)
+    return clone(
+      Object.assign({}, u, {
+        orderCount: mine.length,
+        totalSpent: sumAmount(mine),
+        lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
+        logCount: logs.length,
+      })
+    )
+  })
+}
+
+/**
+ * 店员调整余额（补偿、赠送、纠错）。
+ * 强制要求填写原因，且金额不能为 0——避免变成「随手改余额」的后门。
+ */
+function adjustBalance(userId, amount, reason) {
+  const db = read()
+  const user = db.users[userId]
+  if (!user) fail('USER_NOT_FOUND', '会员不存在')
+
+  const val = Math.round(Number(amount) * 100) / 100
+  if (!val) fail('AMOUNT_INVALID', '调整金额不能为 0')
+  if (!reason || String(reason).trim().length < 2) fail('REASON_REQUIRED', '请填写调整原因')
+
+  const next = Math.round((Number(user.balance || 0) + val) * 100) / 100
+  if (next < 0) fail('BALANCE_NOT_ENOUGH', '调整后余额不能为负数')
+
+  user.balance = next
+  db.balanceLogs.unshift({
+    id: 'bl' + now() + Math.floor(Math.random() * 1000),
+    userId,
+    type: 'adjust',
+    amount: val,
+    balance: next,
+    title: `门店调整：${reason.trim()}`,
+    time: now(),
+    orderId: '',
+  })
+  logAdmin(db, 'member.adjust', `${user.nickName || userId} 余额 ${val > 0 ? '+' : ''}${val}（${reason.trim()}）`)
+  write(db)
+  return { balance: next, amount: val }
+}
+
+/** 会员余额流水（管理端用，与用户端 getBalanceLogs 一致但带操作留痕） */
+function memberLogs(userId) {
+  const db = read()
+  return clone(db.balanceLogs.filter((l) => l.userId === userId).slice(0, 30))
+}
+
+/** 管理操作日志，用于事后追溯 */
+function adminLogs(limit) {
+  const db = read()
+  return clone((db.adminLogs || []).slice(0, limit || 30))
+}
+
 /* ---------------------------- 调试工具 ---------------------------- */
 
 /** 一键重置演示数据（「我的 - 设置」里可调用） */
@@ -659,4 +1119,21 @@ module.exports = {
   getMessages,
   markMessagesRead,
   getPhotos,
+
+  // 门店管理端
+  adminSummary,
+  adminBays,
+  toggleBay,
+  releaseBay,
+  adminQueue,
+  callQueue,
+  skipQueue,
+  startQueueService,
+  finishQueueService,
+  adminOrders,
+  refundOrder,
+  searchMembers,
+  adjustBalance,
+  memberLogs,
+  adminLogs,
 }

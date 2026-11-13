@@ -1,0 +1,107 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 队列概览 -->
+  <view class="qstats">
+    <view class="qstats__item">
+      <view class="qstats__num">{{waiting.length}}</view>
+      <view class="qstats__label">等待中</view>
+    </view>
+    <view class="qstats__item qstats__item--accent">
+      <view class="qstats__num">{{called.length}}</view>
+      <view class="qstats__label">已叫号</view>
+    </view>
+    <view class="qstats__item qstats__item--ok">
+      <view class="qstats__num">{{serving.length}}</view>
+      <view class="qstats__label">服务中</view>
+    </view>
+    <view class="qstats__item">
+      <view class="qstats__num">{{idleBays.length}}</view>
+      <view class="qstats__label">空闲工位</view>
+    </view>
+  </view>
+
+  <!-- 已叫号，待入场 -->
+  <block wx:if="{{called.length > 0}}">
+    <view class="section-head">
+      <text class="section-title">已叫号 · 等待入场</text>
+      <text class="section-more">3 分钟未到请过号</text>
+    </view>
+    <view class="card card--called" wx:for="{{called}}" wx:key="id">
+      <view class="row row--between">
+        <view class="row">
+          <view class="qno qno--accent">{{item.no}}</view>
+          <view class="ml16">
+            <view class="t-title">{{item.carNo || '未填车牌'}}</view>
+            <view class="t-tiny mt8">{{item.nickName}} · 已等待 {{item.waitMin}} 分钟</view>
+          </view>
+        </view>
+        <text class="tag tag--warn">{{item.bayName || '未指定工位'}}</text>
+      </view>
+      <view class="row mt24">
+        <view class="btn-ghost flex1" data-id="{{item.id}}" data-no="{{item.no}}" bindtap="onSkip">过号</view>
+        <view class="btn-primary flex1" data-id="{{item.id}}" bindtap="onStart">开始服务</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 服务中 -->
+  <block wx:if="{{serving.length > 0}}">
+    <view class="section-head">
+      <text class="section-title">服务中</text>
+      <text class="section-more">{{serving.length}} 位</text>
+    </view>
+    <view class="card card--tight">
+      <view class="srv-row" wx:for="{{serving}}" wx:key="id">
+        <view class="flex1">
+          <view class="row">
+            <text class="srv-row__no">{{item.no}}</text>
+            <text class="t-sub ml16">{{item.carNo || '未填车牌'}}</text>
+          </view>
+          <view class="t-tiny mt8">{{item.bayName || '未指定工位'}} · 已服务 {{item.serveMin}} 分钟</view>
+        </view>
+        <view class="srv-row__btn" data-id="{{item.id}}" bindtap="onFinish">完成</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 等待队列 -->
+  <view class="section-head">
+    <text class="section-title">等待中</text>
+    <text class="section-more">共 {{waiting.length}} 位</text>
+  </view>
+
+  <view class="card card--tight" wx:if="{{waiting.length > 0}}">
+    <view class="wait-row" wx:for="{{waiting}}" wx:key="id">
+      <view class="qno {{item.waitMin > 20 ? 'qno--danger' : ''}}">{{item.no}}</view>
+      <view class="flex1 ml16">
+        <view class="t-title">{{item.carNo || '未填车牌'}}</view>
+        <view class="t-tiny mt8">
+          {{item.nickName}} · 等待 {{item.waitMin}} 分钟
+          <text class="wait-row__warn" wx:if="{{item.waitMin > 20}}">（偏久）</text>
+        </view>
+      </view>
+      <view class="wait-row__actions">
+        <view class="mini-btn" data-id="{{item.id}}" data-no="{{item.no}}" bindtap="onSkip">过号</view>
+        <view class="mini-btn mini-btn--primary" data-id="{{item.id}}" data-no="{{item.no}}" bindtap="onCall">叫号</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card empty" wx:else>
+    <text class="empty__icon">🎫</text>
+    <view>当前无人排队</view>
+    <view class="t-tiny mt16">用户在小程序「排队取号」页取号后会出现在这里</view>
+  </view>
+
+  <view class="card card--tight tips">
+    <view class="tips__title">叫号规则</view>
+    <view class="tips__item">· 叫号时可指定空闲工位，不指定则由现场安排</view>
+    <view class="tips__item">· 叫号后 3 分钟未入场，建议过号让下一位先洗</view>
+    <view class="tips__item">· 过号的号码不可恢复，用户需重新取号</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

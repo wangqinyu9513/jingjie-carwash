@@ -92,3 +92,38 @@
   text-align: center;
   padding: 40rpx 0;
 }
+
+/* 叫号提示：整页最醒目的元素，用户扫一眼就知道该走了 */
+.called-banner {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(135deg, #ff7a45 0%, #f05a22 100%);
+  border-radius: 24rpx;
+  padding: 28rpx;
+  color: #ffffff;
+  margin-bottom: 24rpx;
+  box-shadow: 0 10rpx 28rpx rgba(240, 90, 34, 0.24);
+}
+.called-banner__no {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 24rpx;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 34rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 24rpx;
+  flex-shrink: 0;
+  letter-spacing: -1rpx;
+}
+.called-banner__title {
+  font-size: 32rpx;
+  font-weight: 700;
+}
+.called-banner__sub {
+  font-size: 23rpx;
+  opacity: 0.9;
+  margin-top: 8rpx;
+}

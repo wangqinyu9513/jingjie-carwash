@@ -1,0 +1,68 @@
+/* 队列概览 */
+.qstats {
+  display: flex;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 24rpx;
+  padding: 26rpx 8rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.qstats__item { flex: 1; text-align: center; position: relative; }
+.qstats__item + .qstats__item::before {
+  content: '';
+  position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
+  width: 1rpx; background: #EEF2F6;
+}
+.qstats__num { font-size: 42rpx; font-weight: 700; line-height: 1.2; }
+.qstats__label { font-size: 22rpx; color: #8A94A6; margin-top: 6rpx; }
+.qstats__item--accent .qstats__num { color: #FF7A45; }
+.qstats__item--ok .qstats__num { color: #16A34A; }
+
+/* 号码牌 */
+.qno {
+  width: 96rpx; height: 96rpx; flex-shrink: 0;
+  border-radius: 20rpx;
+  background: #E7F3F7; color: #0B6E8F;
+  font-size: 28rpx; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  letter-spacing: -1rpx;
+}
+.qno--accent { background: #FFF1E9; color: #D9602B; }
+.qno--danger { background: #FDECEC; color: #DC2626; }
+
+.ml16 { margin-left: 16rpx; }
+.mt8 { margin-top: 8rpx; }
+
+/* 已叫号卡片：左侧橙色条强调「该处理了」 */
+.card--called { border-left: 6rpx solid #FF7A45; }
+
+/* 服务中 */
+.srv-row { display: flex; align-items: center; padding: 22rpx 0; }
+.srv-row + .srv-row { border-top: 1rpx solid #F2F5F8; }
+.srv-row__no { font-size: 30rpx; font-weight: 700; color: #0B6E8F; }
+.srv-row__btn {
+  padding: 10rpx 26rpx; border-radius: 12rpx;
+  background: #E8F7EE; color: #12813C;
+  font-size: 24rpx; font-weight: 600;
+}
+
+/* 等待行 */
+.wait-row { display: flex; align-items: center; padding: 22rpx 0; }
+.wait-row + .wait-row { border-top: 1rpx solid #F2F5F8; }
+.wait-row__warn { color: #DC2626; }
+.wait-row__actions { display: flex; align-items: center; }
+.mini-btn {
+  padding: 10rpx 22rpx; border-radius: 12rpx;
+  border: 1rpx solid #D6E2EA; color: #4A5A6A;
+  font-size: 24rpx; margin-left: 12rpx;
+}
+.mini-btn--primary {
+  background: #0B6E8F; color: #FFFFFF; border-color: #0B6E8F; font-weight: 600;
+}
+
+/* 说明 */
+.tips__title { font-size: 26rpx; font-weight: 600; color: #4A5A6A; margin-bottom: 12rpx; }
+.tips__item { font-size: 22rpx; color: #8A94A6; line-height: 1.9; }
+
+.loading { padding: 200rpx 0; text-align: center; color: #8A94A6; font-size: 26rpx; }

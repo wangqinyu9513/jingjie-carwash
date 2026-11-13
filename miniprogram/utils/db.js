@@ -271,6 +271,142 @@ async function markMessagesRead(userId) {
   return store.markMessagesRead(userId)
 }
 
+/* ------------------------------------------------------------------ *
+ * 门店管理端
+ *
+ * 这一组接口只有店员/店主可用。前端通过 utils/staff.js 隐藏入口，
+ * 真正的权限判定在云函数里（每个 admin.* action 都过 requireStaff）。
+ * ------------------------------------------------------------------ */
+
+/** 当前登录者的门店角色：owner / staff / '' */
+async function staffWhoAmI() {
+  if (isCloud()) {
+    return call('api', { action: 'staff.whoami' })
+  }
+  // 本地演示：默认给店主权限，方便零配置体验管理端
+  return { role: 'owner', isDemo: true }
+}
+
+/** 经营看板：今日营收、工位、排队、会员、近 7 日趋势 */
+async function adminSummary() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.summary' })
+  }
+  return store.adminSummary()
+}
+
+/** 工位列表（带当前订单） */
+async function adminBays() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bays' })
+  }
+  return store.adminBays()
+}
+
+/** 启用/停用工位 */
+async function toggleBay(bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bay.toggle', payload: { bayId } })
+  }
+  return store.toggleBay(bayId)
+}
+
+/** 强制释放工位（连带取消未完成订单并退款） */
+async function releaseBay(bayId, reason) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bay.release', payload: { bayId, reason } })
+  }
+  return store.releaseBay(bayId, reason)
+}
+
+/** 排队看板：等待 / 已叫号 / 服务中 + 空闲工位 */
+async function adminQueue() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.queue' })
+  }
+  return store.adminQueue()
+}
+
+/** 叫号 */
+async function callQueue(queueId, bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.queue.call', payload: { queueId, bayId } })
+  }
+  return store.callQueue(queueId, bayId)
+}
+
+/** 过号 */
+async function skipQueue(queueId, reason) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.queue.skip', payload: { queueId, reason } })
+  }
+  return store.skipQueue(queueId, reason)
+}
+
+/** 开始服务 */
+async function startQueueService(queueId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.queue.start', payload: { queueId } })
+  }
+  return store.startQueueService(queueId)
+}
+
+/** 完成服务 */
+async function finishQueueService(queueId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.queue.finish', payload: { queueId } })
+  }
+  return store.finishQueueService(queueId)
+}
+
+/** 订单查询（全量，支持状态与关键词） */
+async function adminOrders(p) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.orders', payload: p || {} })
+  }
+  return store.adminOrders(p || {})
+}
+
+/** 门店退款 */
+async function refundOrder(orderId, reason) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.order.refund', payload: { orderId, reason } })
+  }
+  return store.refundOrder(orderId, reason)
+}
+
+/** 会员查询 */
+async function searchMembers(keyword) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.members', payload: { keyword } })
+  }
+  return store.searchMembers(keyword)
+}
+
+/** 调整余额（必须带原因） */
+async function adjustBalance(userId, amount, reason) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.member.adjust', payload: { userId, amount, reason } })
+  }
+  return store.adjustBalance(userId, amount, reason)
+}
+
+/** 会员余额流水 */
+async function memberLogs(userId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.member.logs', payload: { userId } })
+  }
+  return store.memberLogs(userId)
+}
+
+/** 管理操作日志 */
+async function adminLogs(limit) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.logs', payload: { limit } })
+  }
+  return store.adminLogs(limit)
+}
+
 module.exports = {
   COLLECTIONS,
   isCloud,
@@ -296,4 +432,22 @@ module.exports = {
   verifyPickupCode,
   uploadPhotos,
   markMessagesRead,
+
+  // 门店管理端
+  staffWhoAmI,
+  adminSummary,
+  adminBays,
+  toggleBay,
+  releaseBay,
+  adminQueue,
+  callQueue,
+  skipQueue,
+  startQueueService,
+  finishQueueService,
+  adminOrders,
+  refundOrder,
+  searchMembers,
+  adjustBalance,
+  memberLogs,
+  adminLogs,
 }

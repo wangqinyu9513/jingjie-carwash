@@ -27,6 +27,8 @@ const COLLECTIONS = [
   'door_logs',
   'photos',
   'settings',
+  // 门店管理操作日志（谁在什么时候改了工位/订单/余额）
+  'admin_logs',
 ]
 
 const SHOP = {
