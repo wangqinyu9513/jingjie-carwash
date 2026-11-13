@@ -1,0 +1,54 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <view class="detail-hero">
+    <view class="detail-hero__tag" wx:if="{{service.tags[0]}}">{{service.tags[0]}}</view>
+    <view class="detail-hero__name">{{service.name}}</view>
+    <view class="detail-hero__desc">{{service.desc}}</view>
+    <view class="detail-hero__price">
+      <text class="detail-hero__symbol">¥</text>
+      <text class="detail-hero__num">{{service.price}}</text>
+      <text class="detail-hero__unit">/ {{service.unit}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">包含项目</text>
+    </view>
+    <view class="feature-row" wx:for="{{service.features}}" wx:key="*this">
+      <text class="feature-row__check">✓</text>
+      <text class="t-sub">{{item}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">服务说明</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">预计时长</text>
+      <text class="t-sub">{{service.duration}} 分钟</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">工位类型</text>
+      <text class="t-sub">{{service.category === 'self' ? '自助工位' : '人工工位'}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">计费方式</text>
+      <text class="t-sub">按次计费，超时不额外收费</text>
+    </view>
+  </view>
+
+  <view class="card card--tight tips">
+    <view class="tips__title">注意事项</view>
+    <view class="tips__item">· 请勿在工位内吸烟或使用明火</view>
+    <view class="tips__item">· 车辆改装、贴膜未固化 7 天内不建议高压冲洗</view>
+    <view class="tips__item">· 洗车过程中造成设备损坏，需按门店规定赔偿</view>
+  </view>
+
+</view>
+
+<view class="bar">
+  <view class="btn-ghost flex1" bindtap="goBooking">预约到店</view>
+  <view class="btn-primary flex1" bindtap="goCheckout">立即下单</view>
+</view>

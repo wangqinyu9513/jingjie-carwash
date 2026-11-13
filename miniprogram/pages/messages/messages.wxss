@@ -1,0 +1,35 @@
+.msg {
+  position: relative;
+}
+.msg.is-unread {
+  border-left: 6rpx solid var(--brand);
+}
+.msg__dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: var(--danger);
+  flex-shrink: 0;
+}
+.msg__time {
+  font-size: 22rpx;
+  color: var(--muted);
+  margin-top: 10rpx;
+}
+.msg__body {
+  font-size: 26rpx;
+  color: var(--sub);
+  line-height: 1.7;
+  margin-top: 12rpx;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.msg__body.is-open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.ml12 {
+  margin-left: 12rpx;
+}

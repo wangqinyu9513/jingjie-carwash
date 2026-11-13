@@ -1,0 +1,75 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 选服务 -->
+  <view class="section-head">
+    <text class="section-title">预约项目</text>
+  </view>
+  <view class="card card--tight">
+    <view class="option" wx:for="{{services}}" wx:key="id" data-id="{{item.id}}" bindtap="onService">
+      <view class="radio {{serviceId === item.id ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="t-title">{{item.name}}</view>
+        <view class="t-muted mt8">{{item.duration}} 分钟 · ¥{{item.price}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 选日期 -->
+  <view class="section-head">
+    <text class="section-title">到店日期</text>
+  </view>
+  <scroll-view scroll-x class="date-scroll" enable-flex>
+    <view
+      class="date {{dateValue === item.value ? 'is-active' : ''}}"
+      wx:for="{{days}}"
+      wx:key="value"
+      data-value="{{item.value}}"
+      bindtap="onDate"
+    >
+      <view class="date__label">{{item.label}}</view>
+      <view class="date__sub">{{item.sub}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- 选时段 -->
+  <view class="section-head">
+    <text class="section-title">到店时段</text>
+    <text class="section-more">营业 08:00 - 21:00</text>
+  </view>
+  <view class="slot-grid">
+    <view
+      class="slot {{timeValue === item ? 'is-active' : ''}}"
+      wx:for="{{slots}}"
+      wx:key="*this"
+      data-value="{{item}}"
+      bindtap="onTime"
+    >{{item}}</view>
+  </view>
+
+  <!-- 车牌与备注 -->
+  <view class="section-head">
+    <text class="section-title">车辆信息</text>
+  </view>
+  <view class="card">
+    <view class="field">
+      <text class="field__label">车牌号</text>
+      <input class="field__input" placeholder="请输入车牌号" value="{{carNo}}" maxlength="10" bindinput="onCarNo" />
+    </view>
+    <view class="field" style="margin-bottom: 0">
+      <text class="field__label">备注（选填）</text>
+      <textarea
+        class="field__textarea"
+        placeholder="例如：车内比较脏，麻烦多吸一下"
+        value="{{remark}}"
+        maxlength="100"
+        bindinput="onRemark"
+      />
+    </view>
+  </view>
+
+  <view class="t-tiny policy">预约免费，到店后按实际服务项目结算；迟到超过 20 分钟预约自动释放</view>
+</view>
+
+<view class="bar">
+  <view class="btn-primary flex1 {{canSubmit ? '' : 'is-disabled'}}" bindtap="onSubmit">提交预约</view>
+</view>

@@ -1,0 +1,230 @@
+/**
+ * 业务逻辑自测
+ *
+ * 目的：把 miniprogram/utils 里的核心逻辑（数据层、金额、状态流转）在 Node 里真实跑一遍，
+ * 验证下单扣款、余额不足拦截、取消退款、开门、排队、核销这些关键路径是否真的正确。
+ *
+ * 做法：用一个极简的 wx 全局对象模拟 wx.setStorageSync / wx.getStorageSync，
+ * 这样不用进小程序也能验证业务代码。
+ *
+ * 用法：node scripts/logic-test.js
+ */
+
+const path = require('path')
+const Module = require('module')
+
+/* ------------------ 1. 模拟 wx 运行环境 ------------------ */
+const storage = new Map()
+global.wx = {
+  setStorageSync(k, v) {
+    storage.set(k, JSON.parse(JSON.stringify(v)))
+  },
+  getStorageSync(k) {
+    return storage.has(k) ? JSON.parse(JSON.stringify(storage.get(k))) : ''
+  },
+  removeStorageSync(k) {
+    storage.delete(k)
+  },
+  showToast() {},
+  showModal() {},
+  vibrateShort() {},
+}
+global.getApp = () => ({ globalData: { dataSource: 'local', userId: 'u_demo_001' } })
+
+/* ------------------ 2. 加载被测模块 ------------------ */
+const utilsDir = path.resolve(__dirname, '../miniprogram/utils')
+const store = require(path.join(utilsDir, 'store.js'))
+const util = require(path.join(utilsDir, 'util.js'))
+
+/* ------------------ 3. 极简断言 ------------------ */
+let pass = 0
+let fail = 0
+const failures = []
+
+function assert(cond, name, extra) {
+  if (cond) {
+    pass++
+    console.log(`  ✓ ${name}`)
+  } else {
+    fail++
+    failures.push(name)
+    console.log(`  ✕ ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`)
+  }
+}
+
+function assertEqual(actual, expect, name) {
+  assert(actual === expect, name, { actual, expect })
+}
+
+function expectThrow(fn, codeOrMsg, name) {
+  try {
+    fn()
+    assert(false, name, '预期抛错但没有抛')
+  } catch (e) {
+    assert(
+      e.code === codeOrMsg || (e.message && e.message.includes(codeOrMsg)),
+      name,
+      { code: e.code, message: e.message }
+    )
+  }
+}
+
+/* ------------------ 4. 测试用例 ------------------ */
+console.log('\n【1】工具函数')
+assertEqual(util.money(12), '12.00', '金额格式化 12 → 12.00')
+assertEqual(util.money(12.5), '12.50', '金额格式化 12.5 → 12.50')
+assertEqual(util.formatClock(65), '01:05', '倒计时 65 秒 → 01:05')
+assertEqual(util.formatClock(3725), '01:02:05', '倒计时 3725 秒 → 01:02:05')
+assertEqual(util.formatClock(-5), '00:00', '负秒数归零')
+assertEqual(util.orderStatus('in_progress').label, '洗车中', '订单状态文案')
+assertEqual(util.maskCarNo('苏A·8D6K2'), '苏A·8**K2', '车牌脱敏')
+assert(util.nextDays(7).length === 7, '生成未来 7 天')
+assert(util.timeSlots().length === 27, '营业时段 08:00-21:00 共 27 档', { actual: util.timeSlots().length })
+
+console.log('\n【2】数据初始化')
+const db = store.read()
+assert(db.version === 1, '数据库版本号正确')
+assert(db.services.length === 5, '服务项目 5 个')
+assert(db.bays.length === 4, '工位 4 个')
+assertEqual(store.getBalance('u_demo_001'), 168.5, '初始余额 168.5')
+assert(store.getServices().every((s) => s.status === 'on'), '只返回上架服务')
+
+console.log('\n【3】下单与扣款')
+const before = store.getBalance('u_demo_001')
+const order = store.createOrder({
+  userId: 'u_demo_001',
+  serviceId: 'svc_self',
+  bayId: 'bay_1',
+  carNo: '苏A·TEST1',
+  payMethod: 'balance',
+})
+assert(!!order.id, '下单成功返回订单号')
+assertEqual(order.status, 'paid', '储值支付后状态为 paid')
+assertEqual(store.getBalance('u_demo_001'), before - 12, '余额扣除 12 元')
+assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'busy', '工位被占用')
+
+console.log('\n【4】异常拦截')
+expectThrow(
+  () =>
+    store.createOrder({
+      userId: 'u_demo_001',
+      serviceId: 'svc_self',
+      bayId: 'bay_2',
+      carNo: '苏A·TEST1',
+      payMethod: 'balance',
+    }),
+  'BAY_BUSY',
+  '占用中的工位拒绝下单'
+)
+expectThrow(
+  () =>
+    store.createOrder({
+      userId: 'u_demo_001',
+      serviceId: 'svc_not_exist',
+      bayId: 'bay_3',
+      carNo: '苏A·TEST1',
+    }),
+  'SERVICE_NOT_FOUND',
+  '不存在的服务被拒绝'
+)
+
+// 余额不足
+store.upsertUser({ id: 'u_poor', balance: 5 })
+expectThrow(
+  () =>
+    store.createOrder({
+      userId: 'u_poor',
+      serviceId: 'svc_manual_wax',
+      bayId: 'bay_3',
+      carNo: '苏A·POOR1',
+      payMethod: 'balance',
+    }),
+  'BALANCE_NOT_ENOUGH',
+  '余额不足拒绝下单'
+)
+assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '失败下单不占用工位')
+
+console.log('\n【5】开门')
+const door = store.openDoor({ orderId: order.id })
+assert(/^\d{4}$/.test(door.code), '开门口令为 4 位数字', { code: door.code })
+assertEqual(door.expiresIn, 30, '口令有效期 30 秒')
+assertEqual(store.getOrder(order.id).status, 'in_progress', '开门后状态变为洗车中')
+assert(!!store.getOrder(order.id).startedAt, '记录开始时间')
+
+console.log('\n【6】核销')
+const verified = store.verifyPickupCode(door.code)
+assertEqual(verified.ok, true, '正确口令核销成功')
+assertEqual(store.verifyPickupCode('0000').ok, false, '错误口令核销失败')
+
+console.log('\n【7】完成与取消')
+store.finishOrder(order.id)
+assertEqual(store.getOrder(order.id).status, 'done', '完成洗车状态为 done')
+assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '完成后释放工位')
+
+const balBeforeCancel = store.getBalance('u_demo_001')
+const order2 = store.createOrder({
+  userId: 'u_demo_001',
+  serviceId: 'svc_manual_basic',
+  bayId: 'bay_3',
+  carNo: '苏A·TEST1',
+})
+assertEqual(store.getBalance('u_demo_001'), balBeforeCancel - 39, '第二单扣款 39')
+store.cancelOrder(order2.id, '测试取消')
+assertEqual(store.getBalance('u_demo_001'), balBeforeCancel, '取消后金额原路退回')
+assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '取消后释放工位')
+
+console.log('\n【8】充值')
+const giftCases = [
+  [100, 0],
+  [500, 80],
+  [1000, 200],
+  [2000, 500],
+]
+giftCases.forEach(([amt, gift]) => {
+  assertEqual(store.getGift(amt), gift, `充值 ${amt} 赠送 ${gift}`)
+})
+const balBeforeRecharge = store.getBalance('u_demo_001')
+const rc = store.recharge({ userId: 'u_demo_001', amount: 500 })
+assertEqual(rc.gift, 80, '充值 500 送 80')
+assertEqual(store.getBalance('u_demo_001'), balBeforeRecharge + 580, '到账 580')
+expectThrow(() => store.recharge({ userId: 'u_demo_001', amount: -10 }), 'AMOUNT_INVALID', '负数充值被拒绝')
+
+console.log('\n【9】预约与排队')
+const booking = store.createBooking({
+  userId: 'u_demo_001',
+  serviceId: 'svc_manual_basic',
+  date: '明天',
+  time: '10:00',
+  carNo: '苏A·TEST1',
+})
+assert(!!booking.id, '预约创建成功')
+assertEqual(store.getBookings('u_demo_001').length, 2, '预约列表 2 条（含演示数据）')
+store.cancelBooking(booking.id)
+assertEqual(
+  store.getBookings('u_demo_001').find((b) => b.id === booking.id).status,
+  'cancelled',
+  '预约取消成功'
+)
+
+store.upsertUser({ id: 'u_q1' })
+const q = store.takeQueueNumber('u_q1')
+assert(/^A\d{3}$/.test(q.no), '排队号码格式正确', { no: q.no })
+expectThrow(() => store.takeQueueNumber('u_q1'), 'QUEUE_EXISTS', '重复取号被拒绝')
+
+console.log('\n【10】数据持久化与重置')
+const reloaded = store.read()
+assert(reloaded.orders.length > 0, '数据已持久化到 storage')
+store.reset()
+assertEqual(store.getBalance('u_demo_001'), 168.5, '重置后余额恢复初始值')
+
+/* ------------------ 5. 汇总 ------------------ */
+console.log('\n' + '='.repeat(52))
+console.log(`通过 ${pass} 项，失败 ${fail} 项`)
+if (fail) {
+  console.log('\n失败用例：')
+  failures.forEach((f, i) => console.log(`  ${i + 1}. ${f}`))
+  console.log('='.repeat(52) + '\n')
+  process.exit(1)
+}
+console.log('✓ 全部业务逻辑测试通过')
+console.log('='.repeat(52) + '\n')

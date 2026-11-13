@@ -1,0 +1,75 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 余额 -->
+  <view class="recharge-hero">
+    <view class="recharge-hero__label">当前余额</view>
+    <view class="recharge-hero__num">
+      <text class="recharge-hero__symbol">¥</text>{{balanceText}}
+    </view>
+  </view>
+
+  <!-- 金额档位 -->
+  <view class="section-head">
+    <text class="section-title">选择充值金额</text>
+  </view>
+  <view class="amount-grid">
+    <view
+      class="amount {{amount === item.value ? 'is-active' : ''}}"
+      wx:for="{{amounts}}"
+      wx:key="value"
+      data-value="{{item.value}}"
+      bindtap="onAmount"
+    >
+      <view class="amount__num">¥{{item.value}}</view>
+      <view class="amount__gift" wx:if="{{item.gift > 0}}">送 ¥{{item.gift}}</view>
+      <view class="amount__gift is-none" wx:else>无赠送</view>
+    </view>
+  </view>
+
+  <!-- 自定义金额 -->
+  <view class="card card--tight">
+    <view class="row row--between">
+      <text class="t-sub">自定义金额</text>
+      <input
+        class="custom-input"
+        type="digit"
+        placeholder="最低 10 元"
+        value="{{customAmount}}"
+        bindinput="onCustom"
+      />
+    </view>
+  </view>
+
+  <!-- 结算明细 -->
+  <view class="card card--tight">
+    <view class="row row--between">
+      <text class="t-sub">充值金额</text>
+      <text class="t-sub">¥{{payText}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-sub">赠送金额</text>
+      <text class="t-sub is-gift">+¥{{giftText}}</text>
+    </view>
+    <view class="divider"></view>
+    <view class="row row--between">
+      <text class="t-title">到账合计</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{totalText}}</text></text>
+    </view>
+  </view>
+
+  <!-- 规则 -->
+  <view class="card card--tight rules">
+    <view class="rules__title">充值说明</view>
+    <view class="rules__item">· 储值为预付消费，赠送金额不可提现、不可开发票</view>
+    <view class="rules__item">· 余额可用于全部服务项目，不设使用期限</view>
+    <view class="rules__item">· 如需退还未消费余额，请联系门店按实付金额办理</view>
+    <view class="rules__item">· 充值前请确认门店经营状态，理性消费</view>
+  </view>
+
+</view>
+
+<view class="bar">
+  <view class="btn-primary flex1 {{canSubmit ? '' : 'is-disabled'}}" bindtap="onRecharge">
+    确认充值 ¥{{payText}}
+  </view>
+</view>

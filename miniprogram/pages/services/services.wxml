@@ -1,0 +1,50 @@
+<view class="page-wrap">
+
+  <!-- 分类筛选 -->
+  <scroll-view class="filter" scroll-x enable-flex>
+    <view
+      class="filter__item {{current === item.value ? 'is-active' : ''}}"
+      wx:for="{{categories}}"
+      wx:key="value"
+      data-value="{{item.value}}"
+      bindtap="onCategory"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <!-- 服务卡片 -->
+  <view
+    class="card service"
+    wx:for="{{list}}"
+    wx:key="id"
+    data-id="{{item.id}}"
+    bindtap="goDetail"
+  >
+    <view class="row row--between">
+      <view class="flex1">
+        <view class="row">
+          <text class="t-title">{{item.name}}</text>
+          <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
+        </view>
+        <view class="t-sub mt8">{{item.desc}}</view>
+        <view class="feature-list">
+          <text class="tag tag--gray feature" wx:for="{{item.features}}" wx:for-item="f" wx:key="*this">{{f}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="divider"></view>
+    <view class="row row--between">
+      <view class="row">
+        <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{item.price}}</text></text>
+        <text class="t-muted ml12">/ {{item.unit}}</text>
+      </view>
+      <view class="btn-primary btn-card" catchtap="goDetail" data-id="{{item.id}}">去洗车</view>
+    </view>
+  </view>
+
+  <view class="empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">🫧</text>
+    <text>该分类下暂无服务</text>
+  </view>
+
+  <view class="t-tiny footer-note">价格与项目以门店当日公示为准</view>
+</view>

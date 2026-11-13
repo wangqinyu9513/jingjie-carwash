@@ -1,0 +1,90 @@
+<view class="page-wrap" wx:if="{{order}}">
+
+  <!-- 状态头 -->
+  <view class="status-hero status--{{order.status}}">
+    <view class="status-hero__label">{{statusLabel}}</view>
+    <view class="status-hero__desc">{{statusDesc}}</view>
+  </view>
+
+  <!-- 订单信息 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">{{order.serviceName}}</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{priceText}}</text></text>
+    </view>
+
+    <view class="info-row">
+      <text class="t-muted">订单编号</text>
+      <text class="t-sub">{{order.id}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">工位</text>
+      <text class="t-sub">{{order.bayName}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">车牌号</text>
+      <text class="t-sub">{{order.carNo || '未填写'}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">支付方式</text>
+      <text class="t-sub">{{order.payMethod === 'balance' ? '储值余额' : '微信支付'}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">下单时间</text>
+      <text class="t-sub">{{createdAtText}}</text>
+    </view>
+    <view class="info-row" wx:if="{{order.startedAt}}">
+      <text class="t-muted">开始时间</text>
+      <text class="t-sub">{{startedAtText}}</text>
+    </view>
+    <view class="info-row" wx:if="{{order.finishedAt}}">
+      <text class="t-muted">结束时间</text>
+      <text class="t-sub">{{finishedAtText}}</text>
+    </view>
+    <view class="info-row" wx:if="{{order.cancelReason}}">
+      <text class="t-muted">取消原因</text>
+      <text class="t-sub">{{order.cancelReason}}</text>
+    </view>
+  </view>
+
+  <!-- 照片 -->
+  <view class="card" wx:if="{{order.photos.length > 0}}">
+    <view class="section-head">
+      <text class="section-title">洗车照片</text>
+      <text class="section-more">{{order.photos.length}} 张</text>
+    </view>
+    <view class="photo-grid">
+      <image
+        class="photo-item"
+        wx:for="{{order.photos}}"
+        wx:key="fileID"
+        src="{{item.tempUrl || item.fileID}}"
+        mode="aspectFill"
+        data-index="{{index}}"
+        bindtap="previewPhoto"
+        lazy-load
+      />
+    </view>
+  </view>
+
+  <!-- 操作 -->
+  <view class="actions" wx:if="{{order.status === 'paid' || order.status === 'in_progress'}}">
+    <view class="btn-ghost flex1" bindtap="onCancel">取消订单</view>
+    <view class="btn-primary flex1" bindtap="onPrimary">{{order.status === 'paid' ? '去开门' : '查看洗车'}}</view>
+  </view>
+
+  <view class="actions" wx:if="{{order.status === 'done'}}">
+    <view class="btn-ghost flex1" bindtap="goBooking">预约下次</view>
+    <view class="btn-primary flex1" bindtap="goWashAgain">再洗一次</view>
+  </view>
+
+  <view class="actions" wx:if="{{order.status === 'cancelled'}}">
+    <view class="btn-primary flex1" bindtap="goWashAgain">重新下单</view>
+  </view>
+
+</view>
+
+<view class="empty" wx:else>
+  <text class="empty__icon">🧾</text>
+  <text>订单不存在或已删除</text>
+</view>

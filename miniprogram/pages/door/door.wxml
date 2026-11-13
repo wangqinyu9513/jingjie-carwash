@@ -1,0 +1,49 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <view class="door-hero">
+    <view class="door-hero__bay">{{order.bayName || '工位'}}</view>
+    <view class="door-hero__code" wx:if="{{opened}}">{{code}}</view>
+    <view class="door-hero__placeholder" wx:else>· · · ·</view>
+    <view class="door-hero__label">{{opened ? '开门口令 · 请在门禁键盘输入' : '点击下方按钮开启工位'}}</view>
+
+    <view class="door-hero__countdown" wx:if="{{opened}}">
+      口令剩余 <text class="door-hero__num">{{expireText}}</text> 秒
+    </view>
+  </view>
+
+  <!-- 订单摘要 -->
+  <view class="card">
+    <view class="row row--between">
+      <text class="t-muted">服务项目</text>
+      <text class="t-title">{{order.serviceName}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-muted">车牌号</text>
+      <text class="t-sub">{{order.carNo || '未填写'}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-muted">时长</text>
+      <text class="t-sub">{{order.duration}} 分钟</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-muted">金额</text>
+      <text class="price">¥{{priceText}}</text>
+    </view>
+  </view>
+
+  <!-- 指引 -->
+  <view class="card card--tight guide">
+    <view class="guide__title">开门步骤</view>
+    <view class="guide__step"><text class="guide__idx">1</text>点击下方「开门」按钮，获取 4 位口令</view>
+    <view class="guide__step"><text class="guide__idx">2</text>在工位门禁键盘输入口令，卷帘门自动升起</view>
+    <view class="guide__step"><text class="guide__idx">3</text>把车驶入工位，点击「开始洗车」进入计时</view>
+    <view class="guide__tip">口令 30 秒内有效，过期请重新获取。如设备无响应请联系门店。</view>
+  </view>
+
+</view>
+
+<view class="bar">
+  <view class="btn-ghost flex1" bindtap="onCancel">取消订单</view>
+  <view class="btn-primary flex1" bindtap="onOpen" wx:if="{{!opened}}">开门</view>
+  <view class="btn-primary flex1 btn-accent" bindtap="goWash" wx:else>已开门，开始洗车</view>
+</view>

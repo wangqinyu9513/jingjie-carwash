@@ -1,0 +1,181 @@
+/**
+ * 初始化云数据库：一键建集合 + 灌入门店基础数据
+ *
+ * 使用方式（两种任选）：
+ *   1. 在开发者工具「云开发 - 云函数」中右键本目录 → 上传并部署，
+ *      然后在云开发控制台「云函数 - init-db - 测试」中执行，入参写 {}
+ *   2. 命令行：tcb fn invoke init-db
+ *
+ * ⚠️ 幂等：重复执行不会产生重复数据（按 _id upsert）。
+ */
+
+const cloud = require('wx-server-sdk')
+
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
+
+const db = cloud.database()
+
+const COLLECTIONS = [
+  'users',
+  'orders',
+  'bookings',
+  'balance_logs',
+  'messages',
+  'services',
+  'bays',
+  'queue',
+  'door_logs',
+  'photos',
+  'settings',
+]
+
+const SHOP = {
+  name: '净界自助洗车',
+  branch: '城东旗舰店',
+  address: '请在此填写门店真实地址',
+  hours: '08:00 - 21:00',
+  phone: '',
+  latitude: null,
+  longitude: null,
+  bays: 4,
+  notice: '首次到店请在「我的」绑定车牌，开门更顺畅',
+}
+
+const SERVICES = [
+  {
+    _id: 'svc_self',
+    name: '自助精洗',
+    category: 'self',
+    price: 12,
+    unit: '15 分钟',
+    duration: 15,
+    desc: '高压水枪 + 泡沫 + 吸尘，自己动手最划算',
+    features: ['高压水枪', '泡沫枪', '车载吸尘器'],
+    tags: ['热门'],
+    status: 'on',
+    sort: 1,
+  },
+  {
+    _id: 'svc_self_plus',
+    name: '自助精洗（加时）',
+    category: 'self',
+    price: 18,
+    unit: '25 分钟',
+    duration: 25,
+    desc: '在 15 分钟基础上增加 10 分钟，适合 SUV / 商务车',
+    features: ['高压水枪', '泡沫枪', '车载吸尘器', '加时 10 分钟'],
+    tags: [],
+    status: 'on',
+    sort: 2,
+  },
+  {
+    _id: 'svc_manual_basic',
+    name: '人工普洗',
+    category: 'manual',
+    price: 39,
+    unit: '次',
+    duration: 40,
+    desc: '内外精洗，师傅全程操作，洗完直接开走',
+    features: ['车身清洗', '轮毂清洁', '内饰吸尘', '玻璃擦拭'],
+    tags: [],
+    status: 'on',
+    sort: 3,
+  },
+  {
+    _id: 'svc_manual_wax',
+    name: '人工普洗 + 打蜡',
+    category: 'manual',
+    price: 89,
+    unit: '次',
+    duration: 60,
+    desc: '含普洗全部项目，附赠车身上蜡养护',
+    features: ['车身清洗', '轮毂清洁', '内饰吸尘', '玻璃擦拭', '车身上蜡'],
+    tags: ['推荐'],
+    status: 'on',
+    sort: 4,
+  },
+  {
+    _id: 'svc_interior',
+    name: '内饰深度清洁',
+    category: 'manual',
+    price: 129,
+    unit: '次',
+    duration: 90,
+    desc: '座椅、地毯、顶棚深度清洗，除味养护',
+    features: ['座椅清洗', '地毯清洗', '顶棚清洁', '除味杀菌'],
+    tags: [],
+    status: 'on',
+    sort: 5,
+  },
+]
+
+const BAYS = [
+  { _id: 'bay_1', name: '1 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 1 },
+  { _id: 'bay_2', name: '2 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 2 },
+  { _id: 'bay_3', name: '3 号人工工位', type: 'manual', status: 'idle', orderId: null, sort: 3 },
+  { _id: 'bay_4', name: '4 号人工工位', type: 'manual', status: 'idle', orderId: null, sort: 4 },
+]
+
+const MESSAGES = [
+  {
+    _id: 'msg_welcome',
+    scope: 'all',
+    type: 'notice',
+    title: '欢迎使用净界自助洗车',
+    content: '绑定车牌后可一键开门、下单。储值充值享赠送，自助洗车低至 12 元。',
+    time: Date.now(),
+    read: false,
+  },
+  {
+    _id: 'msg_activity',
+    scope: 'all',
+    type: 'activity',
+    title: '储值 500 送 80',
+    content: '活动期间充值 500 元赠送 80 元，赠送金额即时到账，不可提现、不可开票。',
+    time: Date.now() - 86400000,
+    read: false,
+  },
+]
+
+exports.main = async () => {
+  const result = { collections: [], seeded: [], errors: [] }
+
+  // 1. 建集合（已存在会报错，忽略即可）
+  for (const name of COLLECTIONS) {
+    try {
+      await db.createCollection(name)
+      result.collections.push(name)
+    } catch (e) {
+      // -501001 集合已存在
+      if (String(e.errCode) !== '-501001' && !/already exist/i.test(e.message || '')) {
+        result.errors.push(`${name}: ${e.message}`)
+      }
+    }
+  }
+
+  // 2. 灌基础数据（upsert，可重复执行）
+  async function upsert(collection, id, data) {
+    try {
+      await db.collection(collection).doc(id).set({ data })
+      result.seeded.push(`${collection}/${id}`)
+    } catch (e) {
+      result.errors.push(`${collection}/${id}: ${e.message}`)
+    }
+  }
+
+  await upsert('settings', 'shop', SHOP)
+  for (const s of SERVICES) await upsert('services', s._id, s)
+  for (const b of BAYS) await upsert('bays', b._id, b)
+  for (const m of MESSAGES) await upsert('messages', m._id, m)
+
+  // 3. 排队计数器初始化（只在不存在时创建，避免覆盖已有号码）
+  try {
+    await db.collection('settings').doc('queue_seq').get()
+  } catch (e) {
+    await db.collection('settings').doc('queue_seq').set({ data: { value: 0 } })
+  }
+
+  result.ok = result.errors.length === 0
+  console.log('[init-db] 完成', JSON.stringify(result, null, 2))
+  return result
+}

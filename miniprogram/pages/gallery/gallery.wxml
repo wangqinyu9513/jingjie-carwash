@@ -1,0 +1,31 @@
+<view class="page-wrap">
+
+  <!-- 头图说明 -->
+  <view class="gallery-hero">
+    <view class="gallery-hero__title">门店实拍</view>
+    <view class="gallery-hero__sub">工位、设备、休息区，来的路上先看一眼</view>
+  </view>
+
+  <!-- 照片瀑布流 -->
+  <view class="grid">
+    <view class="photo-card" wx:for="{{list}}" wx:key="id" data-index="{{index}}" bindtap="onPreview">
+      <image class="photo-card__img" src="{{item.thumb}}" mode="aspectFill" lazy-load wx:if="{{item.thumb}}" />
+      <view class="photo-card__ph" wx:else>{{item.title.slice(0, 1)}}</view>
+      <view class="photo-card__body">
+        <view class="t-title ellipsis">{{item.title}}</view>
+        <view class="t-tiny mt8">{{item.desc}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">📷</text>
+    <text>门店还没有上传照片</text>
+  </view>
+
+  <view class="card card--tight upload" wx:if="{{canUpload}}">
+    <view class="t-sub">洗车时可以拍张照片，帮下一位车主了解门店环境</view>
+    <view class="btn-ghost mt16" bindtap="onUpload">上传照片</view>
+  </view>
+
+</view>

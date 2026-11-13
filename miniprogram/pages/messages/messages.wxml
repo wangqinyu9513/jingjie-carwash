@@ -1,0 +1,33 @@
+<view class="page-wrap">
+
+  <view class="section-head">
+    <text class="section-title">消息通知</text>
+    <text class="section-more" bindtap="onReadAll" wx:if="{{unread > 0}}">全部已读</text>
+  </view>
+
+  <view
+    class="card msg {{item.read ? '' : 'is-unread'}}"
+    wx:for="{{list}}"
+    wx:key="id"
+    data-index="{{index}}"
+    bindtap="onToggle"
+  >
+    <view class="row row--between">
+      <view class="row">
+        <text class="tag {{item.type === 'activity' ? 'tag--accent' : (item.type === 'system' ? 'tag--warn' : 'tag--ok')}}">
+          {{item.typeText}}
+        </text>
+        <text class="t-title ml12">{{item.title}}</text>
+      </view>
+      <view class="msg__dot" wx:if="{{!item.read}}"></view>
+    </view>
+    <view class="msg__time">{{item.timeText}}</view>
+    <view class="msg__body {{item.expanded ? 'is-open' : ''}}">{{item.content}}</view>
+  </view>
+
+  <view class="empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">🔔</text>
+    <text>暂无消息</text>
+  </view>
+
+</view>

@@ -1,0 +1,161 @@
+const db = require('../../utils/db')
+const auth = require('../../utils/auth')
+const store = require('../../utils/store')
+const util = require('../../utils/util')
+
+Page({
+  data: {
+    services: [],
+    bays: [],
+    idleCount: 0,
+    serviceId: '',
+    bayId: '',
+    carNo: '',
+    payWay: 'balance',
+    balance: 0,
+    balanceText: '0.00',
+    servicePrice: 0,
+    servicePriceText: '0.00',
+    canSubmit: false,
+    submitting: false,
+  },
+
+  onLoad(options) {
+    this.presetServiceId = options.serviceId || ''
+    this.load()
+  },
+
+  async load() {
+    const userId = auth.userId() || 'u_demo_001'
+    try {
+      const [catalog, summary] = await Promise.all([db.getCatalog(), db.getHomeSummary(userId)])
+      const services = catalog.services || []
+      const bays = catalog.bays || []
+      const user = (store.getUser && store.getUser(userId)) || {}
+
+      const firstIdle = bays.find((b) => b.status === 'idle')
+      const preselected = services.find((s) => s.id === this.presetServiceId)
+
+      this.setData(
+        {
+          services,
+          bays,
+          idleCount: bays.filter((b) => b.status === 'idle').length,
+          balance: summary.balance,
+          balanceText: util.money(summary.balance),
+          carNo: user.carNo || '',
+          serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
+          servicePrice: preselected ? preselected.price : services[0] ? services[0].price : 0,
+          servicePriceText: util.money(preselected ? preselected.price : services[0] ? services[0].price : 0),
+          bayId: firstIdle ? firstIdle.id : '',
+        },
+        () => this.refreshSubmitState()
+      )
+    } catch (e) {
+      util.toast(e.message || '加载失败')
+    }
+  },
+
+  refreshSubmitState() {
+    const { serviceId, bayId, carNo, submitting } = this.data
+    this.setData({ canSubmit: !!serviceId && !!bayId && carNo.length >= 5 && !submitting })
+  },
+
+  onService(e) {
+    const id = e.currentTarget.dataset.id
+    const svc = this.data.services.find((s) => s.id === id)
+    if (!svc) return
+    this.setData(
+      {
+        serviceId: id,
+        servicePrice: svc.price,
+        servicePriceText: util.money(svc.price),
+      },
+      () => this.refreshSubmitState()
+    )
+  },
+
+  onBay(e) {
+    const { id, status } = e.currentTarget.dataset
+    if (status !== 'idle') {
+      util.toast('该工位正在使用中')
+      return
+    }
+    this.setData({ bayId: id }, () => this.refreshSubmitState())
+  },
+
+  onCarNo(e) {
+    this.setData({ carNo: (e.detail.value || '').toUpperCase() }, () => this.refreshSubmitState())
+  },
+
+  onPayWay(e) {
+    this.setData({ payWay: e.currentTarget.dataset.way })
+  },
+
+  async onSubmit() {
+    if (!this.data.canSubmit) {
+      util.toast('请先选择服务、工位并填写车牌')
+      return
+    }
+    if (this.data.payWay === 'balance' && this.data.balance < this.data.servicePrice) {
+      const go = await util.confirm(
+        `储值余额不足，还需 ¥${util.money(this.data.servicePrice - this.data.balance)}。是否去充值？`,
+        '余额不足'
+      )
+      if (go) wx.navigateTo({ url: '/pages/recharge/recharge' })
+      return
+    }
+
+    const logged = await auth.requireLogin('下单需要先登录')
+    if (!logged) return
+
+    const userId = auth.userId() || 'u_demo_001'
+    this.setData({ submitting: true })
+
+    try {
+      // 先持久化车牌，下次自动带出
+      if (store.upsertUser) store.upsertUser({ id: userId, carNo: this.data.carNo })
+
+      const order = await db.createOrder({
+        userId,
+        serviceId: this.data.serviceId,
+        bayId: this.data.bayId,
+        carNo: this.data.carNo,
+        payMethod: this.data.payWay,
+      })
+
+      if (this.data.payWay === 'wxpay') {
+        // ⚠️ cloud 模式下，createOrder 返回 payment 参数，这里统一走支付拉起
+        await this.payIfNeeded(order)
+      }
+
+      wx.showToast({ title: '下单成功', icon: 'success' })
+      setTimeout(() => {
+        wx.redirectTo({ url: `/pages/door/door?orderId=${order.id}` })
+      }, 700)
+    } catch (e) {
+      util.toast(e.message || '下单失败')
+      this.setData({ submitting: false })
+    }
+  },
+
+  /**
+   * 微信支付拉起。
+   * ⚠️ 支付参数必须由服务端（云函数）调用微信支付统一下单接口生成，
+   * 前端只负责拉起，绝不参与签名（对应错误对照 E-04）。
+   * 本地模式没有商户号，这里给出明确提示而不是静默失败。
+   */
+  payIfNeeded(order) {
+    if (order.payment) {
+      return new Promise((resolve, reject) => {
+        wx.requestPayment({
+          ...order.payment,
+          success: resolve,
+          fail: reject,
+        })
+      })
+    }
+    util.toast('演示模式未接入微信支付，已默认按储值结算')
+    return Promise.resolve()
+  },
+})

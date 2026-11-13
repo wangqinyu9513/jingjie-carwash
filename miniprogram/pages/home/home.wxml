@@ -1,0 +1,140 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 未登录提示条 -->
+  <view class="login-strip" wx:if="{{!isLoggedIn}}">
+    <text>当前为访客浏览，下单需先登录</text>
+    <text class="login-strip__btn" bindtap="goLogin">去登录 ›</text>
+  </view>
+
+  <!-- 门店头图 -->
+  <view class="hero">
+    <view class="hero__label">{{shop.branch}}</view>
+    <view class="hero__value">净界自助洗车</view>
+    <view class="row row--between mt16">
+      <text class="hero__sub">{{shop.hours}} · {{bays.length}} 个工位</text>
+      <text class="hero__sub">空闲 {{idleCount}} 个</text>
+    </view>
+  </view>
+
+  <!-- 储值卡 -->
+  <view class="card card--tight">
+    <view class="row row--between">
+      <view class="flex1">
+        <view class="t-muted">储值余额</view>
+        <view class="balance">
+          <text class="price__symbol">¥</text>{{balanceText}}
+        </view>
+      </view>
+      <view class="row">
+        <view class="btn-ghost btn-mini" bindtap="goRecharge">充值</view>
+        <view class="btn-ghost btn-mini ml16" bindtap="goRecords">明细</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 进行中的订单：最优先展示 -->
+  <view class="card running" wx:if="{{runningOrder}}" bindtap="goRunning">
+    <view class="row row--between">
+      <view class="flex1">
+        <view class="row">
+          <text class="tag tag--accent">{{runningStatusLabel}}</text>
+          <text class="t-title ml12">{{runningOrder.serviceName}}</text>
+        </view>
+        <view class="t-sub mt16">{{runningOrder.bayName}} · {{runningOrder.carNo}}</view>
+      </view>
+      <view class="running__arrow">›</view>
+    </view>
+    <view class="divider"></view>
+    <view class="row row--between">
+      <text class="t-muted">{{runningOrder.status === 'in_progress' ? '剩余时间' : '待开门开始'}}</text>
+      <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
+      <text class="running__timer" wx:else>--:--</text>
+    </view>
+  </view>
+
+  <!-- 快捷入口 -->
+  <view class="section-head">
+    <text class="section-title">快捷操作</text>
+  </view>
+  <view class="quick-grid">
+    <view class="quick" bindtap="goWash">
+      <view class="quick__icon">🚿</view>
+      <text class="quick__text">开始洗车</text>
+    </view>
+    <view class="quick" bindtap="goBooking">
+      <view class="quick__icon">📅</view>
+      <text class="quick__text">预约到店</text>
+    </view>
+    <view class="quick" bindtap="goQueue">
+      <view class="quick__icon">🎫</view>
+      <text class="quick__text">现场排号</text>
+    </view>
+    <view class="quick" bindtap="goGallery">
+      <view class="quick__icon">📷</view>
+      <text class="quick__text">门店实拍</text>
+    </view>
+  </view>
+
+  <!-- 工位实时状态 -->
+  <view class="section-head">
+    <text class="section-title">工位状态</text>
+    <text class="section-more" bindtap="refresh">刷新</text>
+  </view>
+  <view class="card">
+    <view class="bay-item" wx:for="{{bays}}" wx:key="id">
+      <view class="bay-item__dot {{item.status === 'idle' ? 'is-idle' : 'is-busy'}}"></view>
+      <view class="flex1">
+        <view class="t-title">{{item.name}}</view>
+        <view class="t-muted">{{item.type === 'self' ? '自助' : '人工'}}</view>
+      </view>
+      <text class="tag {{item.status === 'idle' ? 'tag--ok' : 'tag--gray'}}">
+        {{item.status === 'idle' ? '空闲' : '占用'}}
+      </text>
+    </view>
+  </view>
+
+  <!-- 热门服务 -->
+  <view class="section-head">
+    <text class="section-title">服务项目</text>
+    <text class="section-more" bindtap="goServices">全部 ›</text>
+  </view>
+  <view class="card service" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="goServiceDetail">
+    <view class="row row--between">
+      <view class="flex1">
+        <view class="row">
+          <text class="t-title">{{item.name}}</text>
+          <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
+        </view>
+        <view class="t-sub mt8">{{item.desc}}</view>
+        <view class="t-muted mt8">{{item.unit}}</view>
+      </view>
+      <view class="service__price">
+        <text class="price__symbol">¥</text>
+        <text class="price__num">{{item.price}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 门店公告 -->
+  <view class="section-head">
+    <text class="section-title">门店公告</text>
+    <text class="section-more" bindtap="goMessages">消息 ›</text>
+  </view>
+  <view class="card card--tight" wx:if="{{notices.length === 0}}">
+    <view class="t-muted">暂无公告</view>
+  </view>
+  <view class="card card--tight notice" wx:for="{{notices}}" wx:key="id" data-id="{{item.id}}" bindtap="goMessages">
+    <view class="row">
+      <text class="tag {{item.type === 'activity' ? 'tag--accent' : 'tag--gray'}}">{{item.typeText}}</text>
+      <text class="t-title ml12 ellipsis flex1">{{item.title}}</text>
+      <text class="t-tiny">{{item.timeText}}</text>
+    </view>
+  </view>
+
+</view>
+
+<!-- 底部操作栏 -->
+<view class="bar">
+  <view class="btn-ghost flex1" bindtap="goWash">扫码开门</view>
+  <view class="btn-primary flex1" bindtap="goWash">立即洗车</view>
+</view>

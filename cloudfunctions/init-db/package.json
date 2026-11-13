@@ -1,0 +1,10 @@
+{
+  "name": "init-db",
+  "version": "1.0.0",
+  "description": "净界自助洗车 · 初始化云数据库集合与基础数据（可重复执行）",
+  "main": "index.js",
+  "private": true,
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

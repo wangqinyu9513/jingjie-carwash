@@ -1,0 +1,111 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 步骤 1：选服务 -->
+  <view class="section-head">
+    <text class="section-title">1. 选择服务</text>
+  </view>
+  <view class="card card--tight">
+    <view
+      class="option"
+      wx:for="{{services}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="onService"
+    >
+      <view class="radio {{serviceId === item.id ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="row">
+          <text class="t-title">{{item.name}}</text>
+          <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
+        </view>
+        <view class="t-muted mt8">{{item.unit}} · {{item.desc}}</view>
+      </view>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{item.price}}</text></text>
+    </view>
+  </view>
+
+  <!-- 步骤 2：选工位 -->
+  <view class="section-head">
+    <text class="section-title">2. 选择工位</text>
+    <text class="section-more">空闲 {{idleCount}} 个</text>
+  </view>
+  <view class="bay-grid">
+    <view
+      class="bay {{bayId === item.id ? 'is-checked' : ''}} {{item.status !== 'idle' ? 'is-disabled' : ''}}"
+      wx:for="{{bays}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      data-status="{{item.status}}"
+      bindtap="onBay"
+    >
+      <view class="bay__name">{{item.name}}</view>
+      <view class="bay__type">{{item.type === 'self' ? '自助' : '人工'}}</view>
+      <view class="bay__status">{{item.status === 'idle' ? '空闲' : '占用'}}</view>
+    </view>
+  </view>
+
+  <!-- 步骤 3：车牌 -->
+  <view class="section-head">
+    <text class="section-title">3. 车牌号</text>
+  </view>
+  <view class="card card--tight">
+    <input
+      class="field__input"
+      placeholder="请输入车牌号，例如 苏A·8D6K2"
+      value="{{carNo}}"
+      maxlength="10"
+      bindinput="onCarNo"
+    />
+  </view>
+
+  <!-- 步骤 4：支付方式 -->
+  <view class="section-head">
+    <text class="section-title">4. 支付方式</text>
+  </view>
+  <view class="card card--tight">
+    <view class="option" data-way="balance" bindtap="onPayWay">
+      <view class="radio {{payWay === 'balance' ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="t-title">储值余额</view>
+        <view class="t-muted mt8">可用 ¥{{balanceText}}</view>
+      </view>
+      <text class="tag tag--ok" wx:if="{{balance >= servicePrice}}">足够</text>
+      <text class="tag tag--warn" wx:else>不足</text>
+    </view>
+    <view class="divider"></view>
+    <view class="option" data-way="wxpay" bindtap="onPayWay">
+      <view class="radio {{payWay === 'wxpay' ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="t-title">微信支付</view>
+        <view class="t-muted mt8">单次支付，不充值</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 费用明细 -->
+  <view class="card card--tight">
+    <view class="row row--between">
+      <text class="t-sub">服务费用</text>
+      <text class="t-sub">¥{{servicePriceText}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-sub">优惠</text>
+      <text class="t-sub">-¥0.00</text>
+    </view>
+    <view class="divider"></view>
+    <view class="row row--between">
+      <text class="t-title">合计</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{servicePriceText}}</text></text>
+    </view>
+  </view>
+
+  <view class="t-tiny policy">下单即表示同意《洗车服务规则》，储值消费赠送金额不可提现</view>
+</view>
+
+<view class="bar">
+  <view class="flex1">
+    <view class="t-tiny">应付</view>
+    <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{servicePriceText}}</text></text>
+  </view>
+  <view class="btn-primary bar__btn {{canSubmit ? '' : 'is-disabled'}}" bindtap="onSubmit">确认下单</view>
+</view>

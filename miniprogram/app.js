@@ -1,0 +1,62 @@
+const store = require('./utils/store')
+const auth = require('./utils/auth')
+
+App({
+  globalData: {
+    /**
+     * 数据源开关（核心配置）
+     *   'local' —— 本机 storage，零配置即可跑通全部流程，适合开发与演示
+     *   'cloud' —— 微信云开发（云函数 api + 云数据库 + 云存储），需正式 AppID 并开通环境
+     * 切换前请先阅读 docs/04-云开发部署指南.md
+     */
+    dataSource: 'local',
+
+    shopName: '净界自助洗车 · 城东旗舰店',
+
+    // 当前用户。未登录时为空，登录后由 auth.save() 写入
+    userId: '',
+    isLoggedIn: false,
+
+    // 「记录」页默认 tab：orders | bookings | balance
+    recordsTab: 'orders',
+
+    // 门店信息：上线前请把地址、电话、经纬度换成真实值，
+    // 之后「联系门店 / 导航到店」会自动生效，无需改页面代码。
+    shopInfo: {
+      address: '城东旗舰店 · 详细门牌号待配置',
+      hours: '08:00 - 21:00（全年无休）',
+      bays: '4 个工位 · 2 自助 / 2 人工',
+      phone: '',
+      latitude: null,
+      longitude: null,
+    },
+  },
+
+  onLaunch() {
+    // 本地模式：首次启动播种演示数据
+    if (this.globalData.dataSource === 'local') {
+      try {
+        store.read()
+      } catch (e) {
+        console.warn('[净界] 初始化本地数据失败', e)
+      }
+    } else if (wx.cloud) {
+      try {
+        wx.cloud.init({ traceUser: true })
+      } catch (e) {
+        console.error('[净界] 云开发初始化失败，请检查是否已在开发者工具中开通云开发环境', e)
+      }
+    }
+
+    // 恢复登录态。cloud 模式下这里应改为向服务端校验 token 是否仍有效
+    const session = auth.current()
+    if (session && session.userId) {
+      this.globalData.userId = session.userId
+      this.globalData.isLoggedIn = true
+    }
+  },
+
+  onError(err) {
+    console.error('[净界] 未捕获异常', err)
+  },
+})

@@ -1,0 +1,61 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/services/services",
+    "pages/records/records",
+    "pages/profile/profile",
+    "pages/door/door",
+    "pages/booking/booking",
+    "pages/queue/queue",
+    "pages/recharge/recharge",
+    "pages/checkout/checkout",
+    "pages/detail/detail",
+    "pages/service-detail/service-detail",
+    "pages/gallery/gallery",
+    "pages/wash/wash",
+    "pages/login/login",
+    "pages/staff/staff",
+    "pages/messages/messages"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "净界自助洗车",
+    "backgroundColor": "#F4F7FA",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "color": "#8A94A6",
+    "selectedColor": "#0B6E8F",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/home",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/services/services",
+        "text": "服务"
+      },
+      {
+        "pagePath": "pages/records/records",
+        "text": "记录"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "我的"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents",
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于展示门店位置并为你规划到店路线"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation", "chooseLocation", "openLocation"],
+  "__usePrivacyCheck__": true
+}

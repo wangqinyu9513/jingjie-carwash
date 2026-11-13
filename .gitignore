@@ -1,0 +1,19 @@
+# 依赖
+node_modules/
+
+# 构建产物
+.compile-out/
+dist/
+miniprogram_npm/
+
+# 本地密钥与私有配置（严禁提交，对应 E-04 密钥泄露红线）
+.local/
+*.key
+project.private.config.json
+
+# 系统与编辑器
+.DS_Store
+__pycache__/
+.idea/
+.vscode/
+*.log

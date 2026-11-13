@@ -1,0 +1,119 @@
+.balance {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 6rpx;
+  letter-spacing: -1rpx;
+}
+.balance .price__symbol {
+  font-size: 26rpx;
+  color: var(--sub);
+  margin-right: 2rpx;
+}
+
+.btn-mini {
+  height: 60rpx;
+  line-height: 60rpx;
+  padding: 0 28rpx;
+  font-size: 24rpx;
+}
+.ml12 {
+  margin-left: 12rpx;
+}
+.ml16 {
+  margin-left: 16rpx;
+}
+.mt8 {
+  margin-top: 8rpx;
+}
+
+/* 进行中订单卡片：用左侧色条强化视觉优先级 */
+.running {
+  border-left: 6rpx solid var(--accent);
+}
+.running__arrow {
+  font-size: 40rpx;
+  color: var(--muted);
+  margin-left: 16rpx;
+}
+.running__timer {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1rpx;
+}
+
+/* 快捷入口四宫格 */
+.quick-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+.quick {
+  width: 23.5%;
+  background: #ffffff;
+  border: 1rpx solid var(--line);
+  border-radius: 20rpx;
+  padding: 24rpx 8rpx;
+  margin-bottom: 20rpx;
+  text-align: center;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.quick:active {
+  background: var(--brand-soft);
+}
+.quick__icon {
+  font-size: 44rpx;
+  line-height: 1.2;
+}
+.quick__text {
+  display: block;
+  font-size: 22rpx;
+  color: var(--sub);
+  margin-top: 10rpx;
+}
+
+/* 工位列表 */
+.bay-item {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid var(--line);
+}
+.bay-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.bay-item:first-child {
+  padding-top: 0;
+}
+.bay-item__dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+}
+.bay-item__dot.is-idle {
+  background: var(--ok);
+  box-shadow: 0 0 0 6rpx rgba(22, 163, 74, 0.12);
+}
+.bay-item__dot.is-busy {
+  background: var(--muted);
+  box-shadow: 0 0 0 6rpx rgba(138, 148, 166, 0.12);
+}
+
+/* 服务卡片 */
+.service__price {
+  color: var(--accent);
+  font-weight: 700;
+  padding-left: 24rpx;
+  flex-shrink: 0;
+}
+
+/* 公告 */
+.notice:last-child {
+  margin-bottom: 0;
+}

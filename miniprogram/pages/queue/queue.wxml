@@ -1,0 +1,56 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 我的号码 -->
+  <view class="queue-hero">
+    <view class="queue-hero__label">我的排队号码</view>
+    <view class="queue-hero__no" wx:if="{{myNo}}">{{myNo}}</view>
+    <view class="queue-hero__no is-empty" wx:else>--</view>
+    <view class="queue-hero__sub" wx:if="{{myNo}}">前方还有 {{aheadCount}} 位 · 预计等待 {{waitMin}} 分钟</view>
+    <view class="queue-hero__sub" wx:else>取号后可先去休息区等候</view>
+  </view>
+
+  <!-- 当前叫号 -->
+  <view class="card now">
+    <view class="row row--between">
+      <view>
+        <view class="t-muted">当前叫号</view>
+        <view class="now__no">{{current ? current.no : '暂无'}}</view>
+      </view>
+      <view class="now__info" wx:if="{{current}}">
+        <view class="t-tiny">{{current.carNo || '车主'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 排队列表 -->
+  <view class="section-head">
+    <text class="section-title">排队中</text>
+    <text class="section-more">共 {{waiting.length}} 位</text>
+  </view>
+  <view class="card card--tight">
+    <view class="queue-item {{item.userId === myUserId ? 'is-mine' : ''}}" wx:for="{{waiting}}" wx:key="id">
+      <view class="queue-item__idx">{{index + 1}}</view>
+      <view class="flex1">
+        <view class="t-title">{{item.no}}</view>
+        <view class="t-tiny mt8">{{item.carNo || '未填车牌'}}</view>
+      </view>
+      <text class="tag tag--gray">{{item.waitText}}</text>
+    </view>
+    <view class="t-muted center-pad" wx:if="{{waiting.length === 0}}">目前无人排队，可直接洗车</view>
+  </view>
+
+  <view class="card card--tight tips">
+    <view class="tips__title">排队说明</view>
+    <view class="tips__item">· 叫号后 3 分钟内未到工位，将自动顺延至下一位</view>
+    <view class="tips__item">· 每人同时只能持有 1 个排队号</view>
+    <view class="tips__item">· 自助工位空闲时可直接下单，无需排队</view>
+  </view>
+
+</view>
+
+<view class="bar">
+  <view class="btn-ghost flex1" bindtap="refresh">刷新</view>
+  <view class="btn-primary flex1 {{myNo ? 'is-disabled' : ''}}" bindtap="onTake">
+    {{myNo ? '已取号 ' + myNo : '取号排队'}}
+  </view>
+</view>

@@ -1,0 +1,100 @@
+<view class="page-wrap">
+
+  <!-- 用户信息 -->
+  <view class="profile-head">
+    <view class="avatar">{{avatarText}}</view>
+    <view class="flex1">
+      <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '净界会员') : '未登录'}}</view>
+      <view class="profile-head__sub" wx:if="{{isLoggedIn}}">
+        {{user.carNo ? user.carNo : '未绑定车牌'}}
+      </view>
+      <view class="profile-head__sub" wx:else>登录后可下单、充值、管理车牌</view>
+    </view>
+    <view class="profile-head__btn" bindtap="onLogin">{{isLoggedIn ? '切换' : '登录'}}</view>
+  </view>
+
+  <!-- 资产 -->
+  <view class="card assets">
+    <view class="assets__item" bindtap="goRecords">
+      <view class="assets__num">¥{{balanceText}}</view>
+      <view class="t-muted">储值余额</view>
+    </view>
+    <view class="assets__divider"></view>
+    <view class="assets__item" bindtap="goRecords">
+      <view class="assets__num">{{orderCount}}</view>
+      <view class="t-muted">洗车次数</view>
+    </view>
+    <view class="assets__divider"></view>
+    <view class="assets__item" bindtap="goRecords">
+      <view class="assets__num">{{bookingCount}}</view>
+      <view class="t-muted">预约中</view>
+    </view>
+  </view>
+
+  <!-- 功能列表 -->
+  <view class="card card--tight menu">
+    <view class="menu__item" bindtap="goRecharge">
+      <text class="menu__icon">💳</text>
+      <text class="flex1">储值充值</text>
+      <text class="tag tag--accent" wx:if="{{hasGift}}">充值有礼</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="onEditCar">
+      <text class="menu__icon">🚗</text>
+      <text class="flex1">我的车牌</text>
+      <text class="t-muted">{{user.carNo || '未绑定'}}</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="goRecords">
+      <text class="menu__icon">🧾</text>
+      <text class="flex1">我的记录</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="goMessages">
+      <text class="menu__icon">🔔</text>
+      <text class="flex1">消息通知</text>
+      <text class="tag tag--warn" wx:if="{{unreadCount > 0}}">{{unreadCount}}</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="goStaff">
+      <text class="menu__icon">🛠</text>
+      <text class="flex1">员工核销</text>
+      <text class="t-muted">门店人员入口</text>
+      <text class="menu__arrow">›</text>
+    </view>
+  </view>
+
+  <view class="card card--tight menu">
+    <view class="menu__item" bindtap="onCall">
+      <text class="menu__icon">📞</text>
+      <text class="flex1">联系门店</text>
+      <text class="t-muted">{{shop.phone || '待配置'}}</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="onNavigate">
+      <text class="menu__icon">📍</text>
+      <text class="flex1">导航到店</text>
+      <text class="menu__arrow">›</text>
+    </view>
+    <view class="menu__item" bindtap="onAbout">
+      <text class="menu__icon">ℹ️</text>
+      <text class="flex1">关于与规则</text>
+      <text class="menu__arrow">›</text>
+    </view>
+  </view>
+
+  <view class="card card--tight menu" wx:if="{{showDebug}}">
+    <view class="menu__item" bindtap="onReset">
+      <text class="menu__icon">🔄</text>
+      <text class="flex1">重置演示数据</text>
+      <text class="t-tiny">仅本地模式</text>
+      <text class="menu__arrow">›</text>
+    </view>
+  </view>
+
+  <view class="menu__item logout" wx:if="{{isLoggedIn}}" bindtap="onLogout">
+    <text>退出登录</text>
+  </view>
+
+  <view class="t-tiny version">净界自助洗车 v1.0.0 · {{dataSourceText}}</view>
+</view>

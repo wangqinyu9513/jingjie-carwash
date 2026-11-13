@@ -1,0 +1,83 @@
+.recharge-hero {
+  background: linear-gradient(150deg, #0b6e8f 0%, #0a4e6b 100%);
+  border-radius: 28rpx;
+  padding: 40rpx 32rpx;
+  color: #ffffff;
+  margin-bottom: 24rpx;
+}
+.recharge-hero__label {
+  font-size: 24rpx;
+  opacity: 0.8;
+}
+.recharge-hero__num {
+  font-size: 64rpx;
+  font-weight: 700;
+  letter-spacing: -1rpx;
+  margin-top: 8rpx;
+}
+.recharge-hero__symbol {
+  font-size: 32rpx;
+  margin-right: 4rpx;
+}
+
+.amount-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+.amount {
+  width: 31.5%;
+  background: #ffffff;
+  border: 2rpx solid var(--line);
+  border-radius: 20rpx;
+  padding: 28rpx 8rpx;
+  margin-bottom: 18rpx;
+  text-align: center;
+  box-sizing: border-box;
+}
+.amount.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.amount__num {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--ink);
+}
+.amount__gift {
+  font-size: 22rpx;
+  color: var(--accent);
+  margin-top: 8rpx;
+  font-weight: 600;
+}
+.amount__gift.is-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.custom-input {
+  flex: 1;
+  text-align: right;
+  font-size: 30rpx;
+  color: var(--ink);
+}
+
+.mt16 {
+  margin-top: 16rpx;
+}
+.is-gift {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.rules__title {
+  font-size: 28rpx;
+  font-weight: 700;
+  margin-bottom: 14rpx;
+}
+.rules__item {
+  font-size: 23rpx;
+  color: var(--sub);
+  line-height: 1.9;
+}

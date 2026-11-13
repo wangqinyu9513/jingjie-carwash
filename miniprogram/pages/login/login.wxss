@@ -1,0 +1,80 @@
+.login-hero {
+  text-align: center;
+  padding: 56rpx 0 40rpx;
+}
+.login-hero__logo {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 32rpx;
+  background: linear-gradient(135deg, #0b6e8f 0%, #0a4e6b 100%);
+  color: #ffffff;
+  font-size: 60rpx;
+  font-weight: 700;
+  line-height: 132rpx;
+  margin: 0 auto 24rpx;
+  box-shadow: 0 12rpx 32rpx rgba(11, 110, 143, 0.28);
+}
+.login-hero__title {
+  font-size: 38rpx;
+  font-weight: 700;
+}
+.login-hero__sub {
+  font-size: 24rpx;
+  color: var(--muted);
+  margin-top: 10rpx;
+}
+
+.login-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-bottom: 24rpx;
+}
+
+.benefit {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 0;
+}
+.benefit__dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--brand);
+  margin-right: 16rpx;
+  flex-shrink: 0;
+}
+
+.login-btn {
+  margin-top: 40rpx;
+  width: 100%;
+}
+
+.login-ghost {
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--muted);
+  padding: 28rpx 0 8rpx;
+}
+
+.login-tip {
+  font-size: 22rpx;
+  color: var(--muted);
+  line-height: 1.7;
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid var(--line);
+}
+
+.login-user {
+  background: var(--bg);
+  border-radius: 16rpx;
+  padding: 24rpx;
+}
+.mt8 {
+  margin-top: 8rpx;
+}
+
+.footer {
+  text-align: center;
+  padding: 40rpx 0;
+}

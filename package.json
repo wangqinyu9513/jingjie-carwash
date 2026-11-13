@@ -1,0 +1,19 @@
+{
+  "name": "jingjie-carwash",
+  "version": "1.0.0",
+  "private": true,
+  "description": "净界自助洗车 · 微信小程序（扫码开门 / 服务下单 / 预约排号 / 储值留痕）",
+  "scripts": {
+    "verify": "node scripts/verify.js",
+    "test": "node scripts/logic-test.js",
+    "check:template": "node scripts/template-check.js",
+    "check": "npm run verify && npm run check:template && npm test",
+    "compile": "node scripts/compile-check.js"
+  },
+  "devDependencies": {
+    "miniprogram-ci": "^2.1.31"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

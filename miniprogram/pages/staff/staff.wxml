@@ -1,0 +1,63 @@
+<view class="page-wrap">
+
+  <view class="staff-hero">
+    <view class="staff-hero__title">员工核销</view>
+    <view class="staff-hero__sub">输入车主提供的 4 位开门口令，核对订单后放行</view>
+  </view>
+
+  <!-- 口令输入 -->
+  <view class="card">
+    <view class="field">
+      <text class="field__label">开门口令</text>
+      <input
+        class="code-input"
+        type="number"
+        maxlength="4"
+        placeholder="••••"
+        value="{{code}}"
+        bindinput="onInput"
+      />
+    </view>
+    <view class="btn-primary mt24 {{code.length === 4 ? '' : 'is-disabled'}}" bindtap="onVerify">核销</view>
+  </view>
+
+  <!-- 核销结果 -->
+  <view class="card verify {{result.ok ? 'is-ok' : 'is-fail'}}" wx:if="{{result}}">
+    <view class="verify__head">{{result.ok ? '✓ 核销成功' : '✕ 未找到订单'}}</view>
+
+    <block wx:if="{{result.ok}}">
+      <view class="info-row">
+        <text class="t-muted">订单编号</text>
+        <text class="t-sub">{{result.order.id}}</text>
+      </view>
+      <view class="info-row">
+        <text class="t-muted">服务项目</text>
+        <text class="t-sub">{{result.order.serviceName}}</text>
+      </view>
+      <view class="info-row">
+        <text class="t-muted">车牌号</text>
+        <text class="t-sub">{{result.order.carNo || '未填写'}}</text>
+      </view>
+      <view class="info-row">
+        <text class="t-muted">工位</text>
+        <text class="t-sub">{{result.order.bayName}}</text>
+      </view>
+      <view class="info-row">
+        <text class="t-muted">开门时间</text>
+        <text class="t-sub">{{result.timeText}}</text>
+      </view>
+
+      <view class="btn-primary mt24" bindtap="onFinish">完成洗车并释放工位</view>
+    </block>
+
+    <view class="t-tiny mt16" wx:else>请确认识别口令是否正确，或让车主在洗车页重新获取口令。</view>
+  </view>
+
+  <view class="card card--tight tip">
+    <view class="tips__title">注意事项</view>
+    <view class="tips__item">· 员工入口仅限门店工作人员使用</view>
+    <view class="tips__item">· 口令有效期为 30 秒，超时需车主重新获取</view>
+    <view class="tips__item">· 核销完成后请确认车辆已驶离工位</view>
+  </view>
+
+</view>

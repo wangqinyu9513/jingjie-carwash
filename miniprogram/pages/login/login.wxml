@@ -1,0 +1,44 @@
+<view class="page-wrap">
+
+  <view class="login-hero">
+    <view class="login-hero__logo">净</view>
+    <view class="login-hero__title">净界自助洗车</view>
+    <view class="login-hero__sub">自己动手，一次只要 12 元</view>
+  </view>
+
+  <view class="card">
+    <view class="login-title">{{isLoggedIn ? '已登录' : '登录后可以使用'}}</view>
+
+    <view class="benefit" wx:for="{{benefits}}" wx:key="*this">
+      <text class="benefit__dot"></text>
+      <text class="t-sub">{{item}}</text>
+    </view>
+
+    <block wx:if="{{!isLoggedIn}}">
+      <!-- 手机号快捷登录：必须由用户主动点击，符合隐私规范 -->
+      <button
+        class="btn-primary login-btn"
+        open-type="getPhoneNumber"
+        bindgetphonenumber="onPhoneLogin"
+      >手机号快捷登录</button>
+
+      <view class="login-ghost" bindtap="onSilentLogin">仅浏览，暂不登录</view>
+
+      <view class="login-tip">
+        登录即表示同意《用户协议》与《隐私政策》。我们仅收集手机号用于账号识别与订单通知，
+        不会用于其他用途。
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="login-user">
+        <view class="t-muted">当前账号</view>
+        <view class="t-title mt8">{{session.mode === 'demo' ? '演示账号' : '已绑定微信'}}</view>
+        <view class="t-tiny mt8">用户标识 {{session.userId}}</view>
+      </view>
+      <view class="btn-ghost login-btn" bindtap="onLogout">退出登录</view>
+    </block>
+  </view>
+
+  <view class="t-tiny footer">净界自助洗车 v1.0.0</view>
+</view>

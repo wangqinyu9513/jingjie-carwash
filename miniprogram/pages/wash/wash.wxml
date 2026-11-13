@@ -1,0 +1,63 @@
+<view class="page-wrap page-wrap--with-bar">
+
+  <!-- 倒计时主视觉 -->
+  <view class="wash-hero {{isOvertime ? 'is-overtime' : ''}}">
+    <view class="wash-hero__status">{{isOvertime ? '已超时' : (running ? '洗车中' : '未开始')}}</view>
+    <view class="wash-hero__timer">{{countdownText}}</view>
+    <view class="wash-hero__sub">{{order.bayName}} · {{order.serviceName}}</view>
+
+    <!-- 进度条 -->
+    <view class="progress">
+      <view class="progress__bar" style="width: {{progress}}%"></view>
+    </view>
+    <view class="wash-hero__meta">
+      <text>开始 {{startTimeText}}</text>
+      <text>预计 {{endTimeText}} 结束</text>
+    </view>
+  </view>
+
+  <!-- 车辆信息 -->
+  <view class="card card--tight">
+    <view class="row row--between">
+      <text class="t-muted">车牌号</text>
+      <text class="t-sub">{{order.carNo || '未填写'}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-muted">单号</text>
+      <text class="t-tiny">{{order.id}}</text>
+    </view>
+  </view>
+
+  <!-- 拍照留存 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">洗车照片</text>
+      <text class="section-more">{{photos.length}}/6</text>
+    </view>
+    <view class="photo-grid">
+      <view class="photo" wx:for="{{photos}}" wx:key="fileID" data-index="{{index}}" bindtap="previewPhoto">
+        <image class="photo__img" src="{{item.tempUrl || item.fileID}}" mode="aspectFill" lazy-load />
+        <view class="photo__del" catchtap="removePhoto" data-index="{{index}}">×</view>
+      </view>
+      <view class="photo photo--add" bindtap="choosePhoto" wx:if="{{photos.length < 6}}">
+        <text class="photo__plus">+</text>
+        <text class="photo__tip">拍照</text>
+      </view>
+    </view>
+    <view class="t-tiny mt16">建议拍摄：进场前后各一张，便于发生争议时核对车况</view>
+  </view>
+
+  <!-- 提示 -->
+  <view class="card card--tight tips">
+    <view class="tips__title">洗车小贴士</view>
+    <view class="tips__item">· 高压水枪请保持 30cm 以上距离，避免损伤车漆</view>
+    <view class="tips__item">· 泡沫停留 1-2 分钟后冲洗效果更好</view>
+    <view class="tips__item">· 结束后请把水枪归位，方便下一位车主</view>
+  </view>
+
+</view>
+
+<view class="bar">
+  <view class="btn-ghost flex1" bindtap="goRecords">查看订单</view>
+  <view class="btn-primary flex1" bindtap="onFinish">{{isOvertime ? '结束并结算' : '结束洗车'}}</view>
+</view>

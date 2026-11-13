@@ -1,0 +1,10 @@
+{
+  "name": "pay-notify",
+  "version": "1.0.0",
+  "description": "净界自助洗车 · 微信支付结果回调，充值到账的唯一入口",
+  "main": "index.js",
+  "private": true,
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}
