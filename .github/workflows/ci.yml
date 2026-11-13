@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  check:
+    name: 代码检查与业务自测
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安装依赖
+        run: npm ci || npm install
+
+      - name: 结构校验（页面完整性 / JSON / 包体积 / 云函数）
+        run: npm run verify
+
+      - name: 模板校验（事件绑定 / data 字段）
+        run: npm run check:template
+
+      - name: 业务逻辑自测（47 项用例）
+        run: npm test
+
+      - name: JS 语法检查
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            node --check "$f" || { echo "语法错误: $f"; fail=1; }
+          done < <(find miniprogram cloudfunctions -name "*.js" -not -path "*/node_modules/*")
+          exit $fail
