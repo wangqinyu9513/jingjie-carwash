@@ -112,3 +112,33 @@ npm run check
 | 在页面里直接 `new Date()` 算倒计时 | 用订单的 `startedAt` 做基准，否则息屏后时间会歪 |
 | 前端生成支付签名 | 密钥泄露，签名只能服务端做 |
 | 在 `app.wxss` 里堆页面专用样式 | 页面样式放各自的 `.wxss` |
+
+## 分支策略（2026-11-16 起生效）
+
+| 分支 | 用途 | 谁能推 |
+|---|---|---|
+| `master` | 生产分支，对应提审/上线版本 | 仅合并 PR，不直接推 |
+| `dev` | 日常开发的集成分支 | 开发提交先落到这里 |
+| `feat/*` | 单个功能分支，从 `dev` 切出 | 开发本人 |
+| `fix/*` | 缺陷修复分支，从 `dev` 切出 | 开发本人 |
+
+### 日常流程
+
+```bash
+git checkout dev && git pull          # 先同步
+git checkout -b feat/xxx              # 切功能分支
+# ... 改代码 ...
+git add -A && git commit -m "feat: xxx"
+git push -u origin feat/xxx           # 推功能分支
+# 在 GitHub 上开 PR：feat/xxx → dev
+```
+
+### 回滚
+
+```bash
+git checkout dev
+git log --oneline                     # 找到要回退的目标提交
+git revert <commit>                   # 推荐：生成反向提交，历史可追溯
+# 或整条分支回退（谨慎）
+git reset --hard <commit> && git push --force-with-lease
+```
