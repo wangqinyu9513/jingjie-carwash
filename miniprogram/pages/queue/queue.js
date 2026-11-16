@@ -115,8 +115,34 @@ Page({
       const item = await db.takeQueueNumber(userId)
       wx.showToast({ title: `取号成功 ${item.no}`, icon: 'none' })
       this.load()
+      // 取号成功后顺手要订阅授权：叫到号时能收到微信通知，不用盯着屏幕
+      this.askSubscribe()
     } catch (e) {
       util.toast(e.message || '取号失败')
     }
+  },
+
+  /**
+   * 请求一次性订阅消息授权
+   *
+   * 注意两个平台限制（以官方文档为准）：
+   *   1. 必须由用户点击触发，不能页面加载时自动弹
+   *   2. 一次订阅只对应一条消息，所以每次取号都要重新请求
+   * 用户拒绝也不影响主流程，下一次点取号还会再问一次。
+   */
+  askSubscribe() {
+    // 模板 ID 从 app.js 的 globalData 读，避免每个页面硬编码
+    const tplId = getApp().globalData.tplQueueCalled
+    if (!tplId) return
+    wx.requestSubscribeMessage({
+      tmplIds: [tplId],
+      success: (res) => {
+        if (res[tplId] === 'accept') {
+          wx.showToast({ title: '叫号会微信通知你', icon: 'none' })
+        }
+      },
+      // 拒绝或接口异常都静默处理，不打扰用户
+      fail: () => {},
+    })
   },
 })

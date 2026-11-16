@@ -18,6 +18,7 @@
  */
 
 const cloud = require('wx-server-sdk')
+const subscribe = require('./subscribe')
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 
@@ -987,6 +988,18 @@ async function adminQueueCall(payload, user) {
     data: { status: 'called', calledAt: now(), bayId: bayId || '' },
   })
   await audit(user, 'queue.call', `叫号 ${q.data.no}`)
+
+  // 推送订阅消息：失败不影响叫号结果（用户可能没订阅或次数用完）
+  let bayName = ''
+  if (bayId) {
+    const b = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+    bayName = (b && b.data && b.data.name) || ''
+  }
+  subscribe
+    .queueCalled(cloud, q.data._openid, { no: q.data.no, bayName })
+    .then((r) => { if (!r.ok) console.log('[subscribe] queueCalled skip:', r.errCode || r.msg) })
+    .catch((e) => console.log('[subscribe] queueCalled error:', e.message))
+
   return ok({ queueId, status: 'called' })
 }
 
