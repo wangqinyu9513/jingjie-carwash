@@ -11,6 +11,13 @@ App({
      */
     dataSource: 'local',
 
+    /**
+     * 云开发环境 ID（形如 jingjie-prod-3gk2abcd，不是环境名称）
+     * 留空则使用当前账号的默认环境——单环境没事，多环境会连错，建议显式填写。
+     * 在哪拿：开发者工具 → 云开发 → 设置 → 环境设置 → 环境 ID
+     */
+    cloudEnv: '',
+
     shopName: '净界自助洗车 · 城东旗舰店',
 
     /**
@@ -51,7 +58,14 @@ App({
       }
     } else if (wx.cloud) {
       try {
-        wx.cloud.init({ traceUser: true })
+        const opt = { traceUser: true }
+        // 显式指定环境：多环境下不指定会连到默认环境，排查起来很费时间
+        if (this.globalData.cloudEnv) {
+          opt.env = this.globalData.cloudEnv
+        } else {
+          console.warn('[净界] 未配置 cloudEnv，将使用默认云环境；多环境时请显式填写')
+        }
+        wx.cloud.init(opt)
       } catch (e) {
         console.error('[净界] 云开发初始化失败，请检查是否已在开发者工具中开通云开发环境', e)
       }
