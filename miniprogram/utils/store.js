@@ -166,8 +166,9 @@ function seed() {
         carNo: '苏A·8D6K2',
         payMethod: 'balance',
         status: 'in_progress',
-        createdAt: t - 1000 * 60 * 12,
-        startedAt: t - 1000 * 60 * 10,
+        // 固定为「今天 00:00 之后」：原先用 now-12 分钟，跨天后「今日营业额」断言会挂
+        createdAt: new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 60000,
+        startedAt: new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 180000,
         duration: 15,
         photos: [],
       },
@@ -211,7 +212,7 @@ function seed() {
       { id: 'bl2', userId: 'u_demo_001', type: 'consume', amount: -89, balance: 159.5, title: '人工普洗 + 打蜡', time: t - 86400000 * 12 + 1000 * 60 * 65, orderId: 'JJDEMO0003' },
       { id: 'bl3', userId: 'u_demo_001', type: 'consume', amount: -39, balance: 120.5, title: '人工普洗', time: t - 86400000 * 3 + 1000 * 60 * 45, orderId: 'JJDEMO0002' },
       { id: 'bl4', userId: 'u_demo_001', type: 'refund', amount: 60, balance: 180.5, title: '订单退款', time: t - 86400000 * 2, orderId: '' },
-      { id: 'bl5', userId: 'u_demo_001', type: 'consume', amount: -12, balance: 168.5, title: '自助精洗', time: t - 1000 * 60 * 12, orderId: 'JJDEMO0001' },
+      { id: 'bl5', userId: 'u_demo_001', type: 'consume', amount: -12, balance: 168.5, title: '自助精洗', time: new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 60000, orderId: 'JJDEMO0001' },
     ],
     bookings: [
       {
@@ -235,7 +236,7 @@ function seed() {
     ],
     queueSeq: 4,
     doorLogs: [
-      { id: 'd1', userId: 'u_demo_001', orderId: 'JJDEMO0001', bayId: 'bay_2', code: '3681', time: t - 1000 * 60 * 10 },
+      { id: 'd1', userId: 'u_demo_001', orderId: 'JJDEMO0001', bayId: 'bay_2', code: '3681', time: new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 180000 },
     ],
     photos: [
       { id: 'p1', title: '2 号工位 · 高压水枪', thumb: '', desc: '设备每周保养' },

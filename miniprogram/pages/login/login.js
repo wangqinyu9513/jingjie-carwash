@@ -64,7 +64,13 @@ Page({
       setTimeout(() => this.goBack(), 700)
     } catch (err) {
       wx.hideLoading()
-      util.toast(err.message || '登录失败')
+      const msg = (err && err.message) || '登录失败'
+      // 授权手机号依赖「已认证 + 手机号快速验证」能力，失败时引导用户改用手动输入
+      if (msg.indexOf('手机号') > -1) {
+        util.toast(msg + '；请改用上方手动输入手机号')
+      } else {
+        util.toast(msg)
+      }
     }
   },
 
