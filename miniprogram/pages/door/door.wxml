@@ -36,7 +36,7 @@
     <view class="guide__title">开门步骤</view>
     <view class="guide__step"><text class="guide__idx">1</text>点击下方「开门」按钮，获取 4 位口令</view>
     <view class="guide__step"><text class="guide__idx">2</text>在工位门禁键盘输入口令，卷帘门自动升起</view>
-    <view class="guide__step"><text class="guide__idx">3</text>把车驶入工位，点击「开始洗车」进入计时</view>
+    <view class="guide__step"><text class="guide__idx">3</text>把车驶入工位，点击「已开门，进入洗车」进入计时</view>
     <view class="guide__tip">口令 30 秒内有效，过期请重新获取。如设备无响应请联系门店。</view>
   </view>
 
@@ -45,5 +45,5 @@
 <view class="bar">
   <view class="btn-ghost flex1" bindtap="onCancel">取消订单</view>
   <view class="btn-primary flex1" bindtap="onOpen" wx:if="{{!opened}}">开门</view>
-  <view class="btn-primary flex1 btn-accent" bindtap="goWash" wx:else>已开门，开始洗车</view>
+  <view class="btn-primary flex1 btn-accent" bindtap="goWash" wx:else>已开门，进入洗车</view>
 </view>

@@ -19,6 +19,8 @@ Page({
     this.setData({
       isLoggedIn: auth.isLoggedIn(),
       session: auth.current(),
+      phone: '',
+      phoneValid: false,
     })
   },
 
@@ -39,6 +41,7 @@ Page({
       await auth.manualPhoneLogin(this.data.phone)
       wx.hideLoading()
       wx.showToast({ title: '登录成功', icon: 'success' })
+      this.onShow()
       setTimeout(() => this.goBack(), 700)
     } catch (err) {
       wx.hideLoading()

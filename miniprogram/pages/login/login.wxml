@@ -49,9 +49,24 @@
     <block wx:else>
       <view class="login-user">
         <view class="t-muted">当前账号</view>
-        <view class="t-title mt8">{{session.mode === 'demo' ? '演示账号' : '已绑定微信'}}</view>
+        <view class="t-title mt8">{{session.phone ? '已绑定 ' + session.phone : '已绑定微信'}}</view>
         <view class="t-tiny mt8">用户标识 {{session.userId}}</view>
       </view>
+
+      <!-- 已登录也可绑定/更换手机号（手动输入，不依赖微信授权） -->
+      <view class="login-divider">{{session.phone ? '更换手机号' : '绑定手机号（选填）'}}</view>
+      <view class="phone-row">
+        <input
+          class="phone-row__input"
+          type="number"
+          maxlength="11"
+          placeholder="请输入 11 位手机号"
+          value="{{phone}}"
+          bindinput="onPhoneInput"
+        />
+        <view class="phone-row__btn {{phoneValid ? '' : 'is-disabled'}}" bindtap="onManualPhone">绑定</view>
+      </view>
+
       <view class="btn-ghost login-btn" bindtap="onLogout">退出登录</view>
     </block>
   </view>
