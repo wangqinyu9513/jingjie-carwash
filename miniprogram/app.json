@@ -58,8 +58,7 @@
   },
   "requiredPrivateInfos": [
     "getLocation",
-    "chooseLocation",
-    "openLocation"
+    "chooseLocation"
   ],
   "__usePrivacyCheck__": true,
   "subPackages": [
