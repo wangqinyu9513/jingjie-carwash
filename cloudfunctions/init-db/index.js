@@ -158,7 +158,9 @@ exports.main = async () => {
   // 2. 灌基础数据（upsert，可重复执行）
   async function upsert(collection, id, data) {
     try {
-      await db.collection(collection).doc(id).set({ data })
+      // pgdoc 不允许 set 时 data 里带 _id（文档 id 由 doc(id) 指定），这里剥离掉
+      const { _id, ...doc } = data
+      await db.collection(collection).doc(id).set({ data: doc })
       result.seeded.push(`${collection}/${id}`)
     } catch (e) {
       result.errors.push(`${collection}/${id}: ${e.message}`)

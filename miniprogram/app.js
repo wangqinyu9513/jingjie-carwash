@@ -9,7 +9,7 @@ App({
      *   'cloud' —— 微信云开发（云函数 api + 云数据库 + 云存储），需正式 AppID 并开通环境
      * 切换前请先阅读 docs/04-云开发部署指南.md
      */
-    dataSource: 'local',
+    dataSource: 'cloud',
 
     /**
      * 云开发环境 ID（形如 jingjie-prod-3gk2abcd，不是环境名称）
