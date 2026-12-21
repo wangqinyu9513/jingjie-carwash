@@ -22,6 +22,7 @@ Page({
 
   onLoad(options) {
     this.presetServiceId = options.serviceId || ''
+    this.presetBayId = options.bayId || ''
     this.load()
   },
 
@@ -35,6 +36,12 @@ Page({
 
       const firstIdle = bays.find((b) => b.status === 'idle')
       const preselected = services.find((s) => s.id === this.presetServiceId)
+      // 扫工位码进来时预选该工位（若已被占用则回退到第一个空闲工位并提示）
+      const presetBay = bays.find((b) => b.id === this.presetBayId && b.status === 'idle')
+      if (this.presetBayId && !presetBay) {
+        util.toast('该工位刚被占用，已为你选择其他空闲工位')
+      }
+      const bayId = presetBay ? presetBay.id : firstIdle ? firstIdle.id : ''
 
       this.setData(
         {
@@ -47,7 +54,7 @@ Page({
           serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
           servicePrice: preselected ? preselected.price : services[0] ? services[0].price : 0,
           servicePriceText: util.money(preselected ? preselected.price : services[0] ? services[0].price : 0),
-          bayId: firstIdle ? firstIdle.id : '',
+          bayId,
         },
         () => this.refreshSubmitState()
       )
@@ -146,16 +153,16 @@ Page({
    * 本地模式没有商户号，这里给出明确提示而不是静默失败。
    */
   payIfNeeded(order) {
-    if (order.payment) {
-      return new Promise((resolve, reject) => {
-        wx.requestPayment({
-          ...order.payment,
-          success: resolve,
-          fail: reject,
-        })
-      })
+    // 服务端未返回支付参数时不再伪造成功，直接提示并中止
+    if (!order.payment) {
+      return Promise.reject(new Error('支付参数缺失，请改用储值余额支付'))
     }
-    util.toast('演示模式未接入微信支付，已默认按储值结算')
-    return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      wx.requestPayment({
+        ...order.payment,
+        success: resolve,
+        fail: reject,
+      })
+    })
   },
 })

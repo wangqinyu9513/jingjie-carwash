@@ -90,6 +90,15 @@ App({
     if (session && session.userId) {
       this.globalData.userId = session.userId
       this.globalData.isLoggedIn = true
+    } else if (this.globalData.dataSource === 'cloud') {
+      // 首次进入自动静默登录：只换取微信身份，不读取昵称/头像/手机号（合规，不弹窗）
+      auth
+        .silentLogin()
+        .then((s) => {
+          this.globalData.userId = s.userId
+          this.globalData.isLoggedIn = true
+        })
+        .catch((e) => console.warn('[净界] 静默登录失败（可手动进「我的」登录）', e))
     }
   },
 

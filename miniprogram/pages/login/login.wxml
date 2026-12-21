@@ -15,18 +15,19 @@
     </view>
 
     <block wx:if="{{!isLoggedIn}}">
-      <!-- 手机号快捷登录：必须由用户主动点击，符合隐私规范 -->
+      <!-- 微信一键登录：只建立微信身份，不读取昵称/头像/手机号，不弹授权框 -->
+      <button class="btn-primary login-btn" bindtap="onSilentLogin">微信一键登录</button>
+
+      <!-- 手机号绑定（选填）：需小程序已认证并开通「手机号快速验证」能力 -->
       <button
-        class="btn-primary login-btn"
+        class="btn-ghost login-btn"
         open-type="getPhoneNumber"
         bindgetphonenumber="onPhoneLogin"
-      >手机号快捷登录</button>
-
-      <view class="login-ghost" bindtap="onSilentLogin">仅浏览，暂不登录</view>
+      >绑定手机号（选填）</button>
 
       <view class="login-tip">
-        登录即表示同意《用户协议》与《隐私政策》。我们仅收集手机号用于账号识别与订单通知，
-        不会用于其他用途。
+        点击「微信一键登录」即表示同意《用户协议》与《隐私政策》：仅使用微信身份标识建立账号，
+        不读取头像、昵称与手机号；手机号仅在您主动点击「绑定手机号」后收集，用于订单通知。
       </view>
     </block>
 

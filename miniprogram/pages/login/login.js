@@ -32,7 +32,7 @@ Page({
       await auth.phoneLogin(e.detail)
       wx.hideLoading()
       wx.showToast({ title: '登录成功', icon: 'success' })
-      setTimeout(() => wx.navigateBack(), 700)
+      setTimeout(() => this.goBack(), 700)
     } catch (err) {
       wx.hideLoading()
       util.toast(err.message || '登录失败')
@@ -46,10 +46,19 @@ Page({
       await auth.silentLogin()
       wx.hideLoading()
       wx.showToast({ title: '已登录', icon: 'success' })
-      setTimeout(() => wx.navigateBack(), 600)
+      setTimeout(() => this.goBack(), 600)
     } catch (err) {
       wx.hideLoading()
       util.toast(err.message || '登录失败')
+    }
+  },
+
+  /** 登录成功后返回：页面栈只有一页时回到首页（避免 navigateBack 失败） */
+  goBack() {
+    if (getCurrentPages().length > 1) {
+      wx.navigateBack()
+    } else {
+      wx.switchTab({ url: '/pages/home/home' })
     }
   },
 

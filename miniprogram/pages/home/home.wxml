@@ -135,6 +135,6 @@
 
 <!-- 底部操作栏 -->
 <view class="bar">
-  <view class="btn-ghost flex1" bindtap="goWash">扫码开门</view>
+  <view class="btn-ghost flex1" bindtap="onScanDoor">扫码开门</view>
   <view class="btn-primary flex1" bindtap="goWash">立即洗车</view>
 </view>

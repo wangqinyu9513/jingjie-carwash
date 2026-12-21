@@ -236,6 +236,11 @@ async function orderCreate(payload, user) {
   const { serviceId, bayId, carNo, payMethod = 'balance' } = payload
   if (!serviceId || !bayId) return fail(400, '请选择服务与工位')
 
+  // 微信支付未配置商户号时直接拒绝，避免创建出无法支付的 unpaid 订单占住工位
+  if (payMethod === 'wxpay' && !process.env.WX_MCH_ID) {
+    return fail(503, '微信支付未配置，请改用储值余额支付')
+  }
+
   const svcRes = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
   if (!svcRes || !svcRes.data) return fail(404, '服务项目不存在')
   const service = svcRes.data
@@ -310,8 +315,14 @@ async function orderCreate(payload, user) {
       description: `净界洗车-${service.name}`,
     })
     if (payment) return ok({ ...order, payment })
-    // 未配置商户号时明确告知，而不是伪造支付成功
-    return ok({ ...order, payMethod: 'balance_unavailable', notice: '商户号未配置，请先在云函数环境变量中配置' })
+    // 统一下单失败：回滚订单与工位，避免留下无法支付的僵尸订单
+    await db.collection(C.ORDERS).doc(orderId).remove().catch(() => {})
+    await db
+      .collection(C.BAYS)
+      .doc(bayId)
+      .update({ data: { status: 'idle', orderId: null } })
+      .catch(() => {})
+    return fail(502, '微信支付下单失败，请稍后重试或改用储值余额')
   }
 
   return ok(order)
