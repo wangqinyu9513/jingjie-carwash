@@ -37,7 +37,13 @@ function isCloud() {
 
 function ensureCloud() {
   if (!cloudReady && wx.cloud) {
-    wx.cloud.init({ traceUser: true })
+    // 显式带上环境 ID：app.js 在 onLaunch 已初始化过一次，这里兜底；
+    // 多环境下不指定 env 会连到默认环境，与 app.js 保持同一份取值。
+    const g = app()
+    const opt = { traceUser: true }
+    const env = g && g.globalData && g.globalData.cloudEnv
+    if (env) opt.env = env
+    wx.cloud.init(opt)
     cloudReady = true
   }
 }
