@@ -17,10 +17,10 @@ App({
      * 在哪拿：开发者工具 → 云开发 → 设置 → 环境设置 → 环境 ID
      */
     /**
-     * 云开发环境 ID（2026-12-21 由用户提供）
-     * 注意：控制台「环境 ID」若无随机后缀则是环境名称，需改成完整 ID（形如 xxx-3gk2abcd），否则报 env not found
+     * 云开发环境 ID（2026-12-21 由用户提供的完整环境 ID）
+     * 控制台：云开发 → 设置 → 环境设置 → 环境 ID
      */
-    cloudEnv: 'typical-elephant',
+    cloudEnv: 'typical-elephant-d6el8i5dd205766',
 
     shopName: '净界自助洗车 · 城东旗舰店',
 
