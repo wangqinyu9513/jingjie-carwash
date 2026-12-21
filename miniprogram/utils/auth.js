@@ -131,6 +131,34 @@ function phoneLogin(e) {
 }
 
 /**
+ * 手动输入手机号登录/绑定（不依赖 getPhoneNumber 授权弹窗）。
+ * 校验 11 位格式后提交云函数写入 users.phone；local 模式直接本地保存。
+ */
+function manualPhoneLogin(phone) {
+  const p = String(phone || '').replace(/\s|-/g, '')
+  if (!/^1[3-9]\d{9}$/.test(p)) return Promise.reject(new Error('请输入正确的 11 位手机号'))
+  const masked = p.slice(0, 3) + '****' + p.slice(-4)
+  if (isDemoMode()) {
+    return Promise.resolve(
+      save({ userId: 'u_demo_001', token: 'demo_token', loginAt: Date.now(), mode: 'demo', phone: masked })
+    )
+  }
+  return wx.cloud
+    .callFunction({ name: 'api', data: { action: 'auth.bindPhone', payload: { phone: p } } })
+    .then((r) => {
+      const result = (r && r.result) || {}
+      if (result.code !== 0) throw new Error(result.message || '手机号登录失败')
+      return save({
+        userId: result.data.userId,
+        token: result.data.token,
+        phone: result.data.phone || masked,
+        loginAt: Date.now(),
+        mode: 'cloud',
+      })
+    })
+}
+
+/**
  * 拦截式登录：调用方在敏感操作前调用。
  * @returns {Promise<boolean>} 已登录返回 true；未登录时引导跳转登录页并返回 false
  */
@@ -166,6 +194,7 @@ module.exports = {
   clear,
   silentLogin,
   phoneLogin,
+  manualPhoneLogin,
   requireLogin,
   isLoggedIn,
   userId,

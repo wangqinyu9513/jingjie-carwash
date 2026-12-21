@@ -126,7 +126,7 @@ async function run() {
     check(p.data.ready === true, '权限校验通过，页面进入可渲染状态')
     check(typeof p.data.today.revenueText === 'string', '今日营业额已格式化为字符串')
     check(p.data.trend.length === 7, '近 7 日趋势 7 条')
-    check(p.data.bays.total === 4, '工位统计为 4 个')
+    check(p.data.bays.total === 3, '工位统计为 3 个')
     check(Array.isArray(p.data.logs), '操作日志为数组')
     check(typeof p.data.today.avgTicket === 'string', '客单价已计算')
     // 模拟下拉刷新
@@ -154,14 +154,14 @@ async function run() {
     const p = loadPage('bays/bays.js')
     await p.onLoad()
     await p.load()
-    check(p.data.bays.length === 4, '工位列表 4 条')
+    check(p.data.bays.length === 3, '工位列表 3 条')
     const busy = p.data.bays.filter((b) => b.status === 'busy')
-    check(busy.length === 2, '使用中工位 2 个')
+    check(busy.length === 1, '使用中工位 1 个')
     check(
       p.data.bays.every((b) => !!b.statusText && !!b.tagClass && !!b.typeText),
       '每个工位都补齐了展示字段'
     )
-    check(p.data.stats.idle + p.data.stats.busy + p.data.stats.disabled === 4, '状态统计自洽')
+    check(p.data.stats.idle + p.data.stats.busy + p.data.stats.disabled === 3, '状态统计自洽')
   }
 
   console.log('\n【4】订单核销 pages/admin/orders')

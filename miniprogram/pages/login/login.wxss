@@ -78,3 +78,42 @@
   text-align: center;
   padding: 40rpx 0;
 }
+
+.login-divider {
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--muted);
+  margin-top: 36rpx;
+}
+
+.phone-row {
+  display: flex;
+  align-items: center;
+  margin-top: 20rpx;
+}
+
+.phone-row__input {
+  flex: 1;
+  height: 80rpx;
+  line-height: 80rpx;
+  padding: 0 24rpx;
+  background: #f4f7fa;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  margin-right: 16rpx;
+}
+
+.phone-row__btn {
+  height: 80rpx;
+  line-height: 80rpx;
+  padding: 0 36rpx;
+  border-radius: 16rpx;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 26rpx;
+  flex-shrink: 0;
+}
+
+.phone-row__btn.is-disabled {
+  background: #c7d2da;
+}

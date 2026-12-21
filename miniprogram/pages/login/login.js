@@ -5,6 +5,8 @@ Page({
   data: {
     isLoggedIn: false,
     session: null,
+    phone: '',
+    phoneValid: false,
     benefits: [
       '储值充值享赠送，自助洗车最低 12 元',
       '绑定车牌，到店开门、下单免重复输入',
@@ -20,11 +22,35 @@ Page({
     })
   },
 
-  /** 手机号登录：用户主动点击按钮后触发 */
+  /** 手动输入手机号 */
+  onPhoneInput(e) {
+    const phone = (e.detail.value || '').replace(/\D/g, '').slice(0, 11)
+    this.setData({ phone, phoneValid: /^1[3-9]\d{9}$/.test(phone) })
+  },
+
+  /** 手动输入手机号登录：不依赖微信授权，任何环境都能用 */
+  async onManualPhone() {
+    if (!this.data.phoneValid) {
+      util.toast('请输入正确的 11 位手机号')
+      return
+    }
+    wx.showLoading({ title: '登录中', mask: true })
+    try {
+      await auth.manualPhoneLogin(this.data.phone)
+      wx.hideLoading()
+      wx.showToast({ title: '登录成功', icon: 'success' })
+      setTimeout(() => this.goBack(), 700)
+    } catch (err) {
+      wx.hideLoading()
+      util.toast(err.message || '登录失败')
+    }
+  },
+
+  /** 微信授权手机号登录：用户主动点击按钮后触发 */
   async onPhoneLogin(e) {
     if (!e.detail || !e.detail.code) {
-      // 用户拒绝授权或当前环境不支持，降级为静默登录，不阻断流程
-      util.toast('未授权手机号，可使用静默登录')
+      // 用户拒绝授权或当前环境不支持（未认证/未开通手机号快速验证）
+      util.toast('未获得手机号授权，可改用上方手动输入手机号')
       return
     }
     wx.showLoading({ title: '登录中', mask: true })

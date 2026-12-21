@@ -45,7 +45,7 @@ App({
     shopInfo: {
       address: '城东旗舰店 · 详细门牌号待配置',
       hours: '08:00 - 21:00（全年无休）',
-      bays: '4 个工位 · 2 自助 / 2 人工',
+      bays: '3 个工位 · 2 自助 / 1 人工',
       phone: '',
       latitude: null,
       longitude: null,

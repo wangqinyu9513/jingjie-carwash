@@ -150,6 +150,24 @@ async function authPhone(payload, user, oid) {
   })
 }
 
+/**
+ * 手动绑定手机号（不依赖 getPhoneNumber 授权）：
+ * 用户手输 11 位手机号，校验格式后写入 users.phone。
+ * ⚠️ 未做短信验证码校验（无短信服务）；上线前如需强校验归属，应接入短信验证码。
+ */
+async function authBindPhone(payload, user) {
+  const phone = String(payload.phone || '').replace(/\s|-/g, '')
+  if (!/^1[3-9]\d{9}$/.test(phone)) return fail(400, '请输入正确的 11 位手机号')
+  await db.collection(C.USERS).doc(user._id).update({
+    data: { phone, phoneUpdatedAt: now() },
+  })
+  return ok({
+    userId: user._id,
+    token: makeNo('TK'),
+    phone: phone.slice(0, 3) + '****' + phone.slice(-4),
+  })
+}
+
 /* ------------------------------ 目录 ------------------------------ */
 
 async function catalogGet() {
@@ -1298,6 +1316,7 @@ async function adminLogs(payload, user) {
 const ROUTES = {
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
+  'auth.bindPhone': auth(authBindPhone),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),

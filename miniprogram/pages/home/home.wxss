@@ -52,7 +52,7 @@
   margin-bottom: 8rpx;
 }
 .quick {
-  width: 23.5%;
+  width: 31.5%;
   background: #ffffff;
   border: 1rpx solid var(--line);
   border-radius: 20rpx;

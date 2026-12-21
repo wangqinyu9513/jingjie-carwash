@@ -51,6 +51,24 @@ function ensureCloud() {
 /**
  * 云函数调用封装：统一错误处理，避免每个页面都写 try/catch。
  */
+/**
+ * 云端文档的 `_id` 统一补一个 `id`，与本地模式的数据结构保持一致。
+ * 页面层只认 `.id`（如 service.id / bay.id / order.id），
+ * 不补的话云模式下会拿到 undefined —— 服务详情“不存在”、选工位不生效都是这个原因。
+ */
+function withId(v) {
+  if (Array.isArray(v)) return v.map(withId)
+  if (v && typeof v === 'object') {
+    const out = {}
+    Object.keys(v).forEach((k) => {
+      out[k] = withId(v[k])
+    })
+    if (out._id && !out.id) out.id = out._id
+    return out
+  }
+  return v
+}
+
 async function call(name, data) {
   ensureCloud()
   const res = await wx.cloud.callFunction({ name, data })
@@ -60,7 +78,7 @@ async function call(name, data) {
     err.code = result.code
     throw err
   }
-  return result.data
+  return withId(result.data)
 }
 
 /** 生成订单号：JJ + yyyyMMddHHmmss + 4 位随机 */

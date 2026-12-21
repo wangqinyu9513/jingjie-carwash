@@ -176,11 +176,6 @@ Page({
     util.toast('未识别的二维码，请扫工位码或订单码')
   },
 
-  /** 「立即洗车 / 扫码开门」入口：先进入下单页选服务和工位 */
-  goWash() {
-    wx.navigateTo({ url: '/pages/checkout/checkout' })
-  },
-
   goBooking() {
     wx.navigateTo({ url: '/pages/booking/booking' })
   },

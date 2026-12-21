@@ -67,7 +67,7 @@ function seed() {
       phone: '',
       latitude: null,
       longitude: null,
-      bays: 4,
+      bays: 3,
       notice: '首次到店请在「我的 - 登录」绑定车牌，开门更顺畅',
       notices: [
         { id: 'n1', type: 'notice', title: '冬季洗车提醒', content: '室外温度低于 0℃ 时，请勿使用高压水枪冲洗车门密封条，避免结冰脱落。', time: t - 3600 * 1000 * 5, read: false },
@@ -79,7 +79,6 @@ function seed() {
       { id: 'bay_1', name: '1 号自助工位', type: 'self', status: 'idle', orderId: null },
       { id: 'bay_2', name: '2 号自助工位', type: 'self', status: 'busy', orderId: 'JJDEMO0001' },
       { id: 'bay_3', name: '3 号人工工位', type: 'manual', status: 'idle', orderId: null },
-      { id: 'bay_4', name: '4 号人工工位', type: 'manual', status: 'busy', orderId: null },
     ],
     services: [
       {
@@ -195,8 +194,8 @@ function seed() {
         serviceId: 'svc_manual_wax',
         serviceName: '人工普洗 + 打蜡',
         price: 89,
-        bayId: 'bay_4',
-        bayName: '4 号人工工位',
+        bayId: 'bay_3',
+        bayName: '3 号人工工位',
         carNo: '苏A·8D6K2',
         payMethod: 'balance',
         status: 'done',
@@ -220,8 +219,8 @@ function seed() {
         userId: 'u_demo_001',
         serviceId: 'svc_manual_wax',
         serviceName: '人工普洗 + 打蜡',
-        bayId: 'bay_4',
-        bayName: '4 号人工工位',
+        bayId: 'bay_3',
+        bayName: '3 号人工工位',
         date: '明天',
         time: '10:00',
         carNo: '苏A·8D6K2',

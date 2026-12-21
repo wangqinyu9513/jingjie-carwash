@@ -15,19 +15,34 @@
     </view>
 
     <block wx:if="{{!isLoggedIn}}">
-      <!-- 微信一键登录：只建立微信身份，不读取昵称/头像/手机号，不弹授权框 -->
+      <!-- 方式一：微信一键登录（自动关联微信身份，不读取手机号、不弹授权框） -->
       <button class="btn-primary login-btn" bindtap="onSilentLogin">微信一键登录</button>
 
-      <!-- 手机号绑定（选填）：需小程序已认证并开通「手机号快速验证」能力 -->
+      <view class="login-divider">或使用手机号登录</view>
+
+      <!-- 方式二：手动输入手机号登录 -->
+      <view class="phone-row">
+        <input
+          class="phone-row__input"
+          type="number"
+          maxlength="11"
+          placeholder="请输入 11 位手机号"
+          value="{{phone}}"
+          bindinput="onPhoneInput"
+        />
+        <view class="phone-row__btn {{phoneValid ? '' : 'is-disabled'}}" bindtap="onManualPhone">登录</view>
+      </view>
+
+      <!-- 方式三：微信授权手机号（需小程序已认证并开通「手机号快速验证」能力，未开通时会提示失败） -->
       <button
         class="btn-ghost login-btn"
         open-type="getPhoneNumber"
         bindgetphonenumber="onPhoneLogin"
-      >绑定手机号（选填）</button>
+      >微信授权手机号登录</button>
 
       <view class="login-tip">
         点击「微信一键登录」即表示同意《用户协议》与《隐私政策》：仅使用微信身份标识建立账号，
-        不读取头像、昵称与手机号；手机号仅在您主动点击「绑定手机号」后收集，用于订单通知。
+        不读取头像、昵称与手机号；手机号仅在您手动输入或点击「微信授权手机号登录」后收集，用于订单通知。
       </view>
     </block>
 

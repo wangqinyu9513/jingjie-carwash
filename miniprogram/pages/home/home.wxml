@@ -57,10 +57,6 @@
     <text class="section-title">快捷操作</text>
   </view>
   <view class="quick-grid">
-    <view class="quick" bindtap="goWash">
-      <view class="quick__icon">🚿</view>
-      <text class="quick__text">开始洗车</text>
-    </view>
     <view class="quick" bindtap="goBooking">
       <view class="quick__icon">📅</view>
       <text class="quick__text">预约到店</text>
@@ -135,6 +131,5 @@
 
 <!-- 底部操作栏 -->
 <view class="bar">
-  <view class="btn-ghost flex1" bindtap="onScanDoor">扫码开门</view>
-  <view class="btn-primary flex1" bindtap="goWash">立即洗车</view>
+  <view class="btn-primary flex1" bindtap="onScanDoor">扫码开门</view>
 </view>

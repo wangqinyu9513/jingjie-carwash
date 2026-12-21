@@ -39,7 +39,7 @@ const SHOP = {
   phone: '',
   latitude: null,
   longitude: null,
-  bays: 4,
+  bays: 3,
   notice: '首次到店请在「我的」绑定车牌，开门更顺畅',
 }
 
@@ -115,7 +115,6 @@ const BAYS = [
   { _id: 'bay_1', name: '1 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 1 },
   { _id: 'bay_2', name: '2 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 2 },
   { _id: 'bay_3', name: '3 号人工工位', type: 'manual', status: 'idle', orderId: null, sort: 3 },
-  { _id: 'bay_4', name: '4 号人工工位', type: 'manual', status: 'idle', orderId: null, sort: 4 },
 ]
 
 const MESSAGES = [
