@@ -352,6 +352,72 @@ async function main() {
   assert(errRow && errRow.ok === false, '业务失败也留痕')
   assert(rows.some((r) => r.actorRole === 'system') || rows.some((r) => r.actorRole === 'user'), '失败记录可用于排查')
 
+  section('【11】公告管理：owner 增删改 / 置顶 / 排序，staff 只读')
+  seed()
+  coll('messages').set('m_sys', { _id: 'm_sys', scope: 'all', type: 'system', title: '系统维护', content: '今晚升级', time: 1000, read: false })
+  coll('messages').set('m_act', { _id: 'm_act', scope: 'all', type: 'activity', title: '充值活动', content: '充500送80', time: 2000, read: false })
+  currentOpenid = 'oid_user'
+  const userList = await api.main({ action: 'admin.notice.list', payload: {} })
+  assert(userList.code !== 0, '普通用户不能看公告管理列表', userList.code)
+
+  currentOpenid = 'oid_staff'
+  const staffNoticeList = await api.main({ action: 'admin.notice.list', payload: {} })
+  assert(staffNoticeList.code === 0 && staffNoticeList.data.total === 2, '店员可只读公告列表', staffNoticeList.data && staffNoticeList.data.total)
+  const staffSave = await api.main({ action: 'admin.notice.save', payload: { type: 'notice', title: '店员公告', content: '试试' } })
+  assert(staffSave.code !== 0, '店员不能新增公告', staffSave.code)
+
+  currentOpenid = 'oid_owner'
+  const badTitle = await api.main({ action: 'admin.notice.save', payload: { type: 'notice', title: '短', content: '正文足够' } })
+  assert(badTitle.code === 400, '标题少于2字被拒', badTitle.code)
+  const badContent = await api.main({ action: 'admin.notice.save', payload: { type: 'notice', title: '合法标题', content: '' } })
+  assert(badContent.code === 400, '正文为空被拒', badContent.code)
+
+  const created2 = await api.main({ action: 'admin.notice.save', payload: { type: 'activity', title: '新活动公告', content: '周末到店送玻璃水', pinned: true, sort: 5 } })
+  assert(created2.code === 0 && created2.data.created === true && created2.data.id, '店主新增公告成功并返回 id')
+  const newId = created2.data.id
+  const docs = Array.from(coll('messages').values())
+  const doc = docs.find((x) => x._id === newId)
+  assert(doc && doc.scope === 'all' && doc.pinned === true && doc.sort === 5 && doc.type === 'activity', '新公告写入 collections 字段正确')
+
+  const listed = await api.main({ action: 'admin.notice.list', payload: {} })
+  const order = listed.data.list.map((x) => x.id)
+  assert(order[0] === newId, '置顶公告排在列表第一', order.join(','))
+  assert(order.length === 3 && listed.data.total === 3, '列表返回全部 3 条')
+
+  const edited = await api.main({ action: 'admin.notice.save', payload: { id: newId, type: 'notice', title: '改后的标题', content: '改后的正文', pinned: true, sort: 1 } })
+  assert(edited.code === 0 && edited.data.created === false, '编辑公告成功')
+  const doc2 = coll('messages').get(newId)
+  assert(doc2.title === '改后的标题' && doc2.type === 'notice' && doc2.sort === 1, '编辑后字段已更新')
+  const editMiss = await api.main({ action: 'admin.notice.save', payload: { id: 'no_such_id', title: '不存在', content: '正文' } })
+  assert(editMiss.code === 404, '编辑不存在的公告返回 404', editMiss.code)
+
+  const pinOff = await api.main({ action: 'admin.notice.pin', payload: { id: newId, pinned: false } })
+  assert(pinOff.code === 0 && coll('messages').get(newId).pinned === false, '取消置顶生效')
+  const pinOn = await api.main({ action: 'admin.notice.pin', payload: { id: 'm_sys', pinned: true } })
+  assert(pinOn.code === 0, '置顶已有公告成功')
+  const listed2 = await api.main({ action: 'admin.notice.list', payload: {} })
+  assert(listed2.data.list[0].id === 'm_sys', '置顶后 m_sys 排第一', listed2.data.list.map((x) => x.id).join(','))
+
+  currentOpenid = 'oid_user'
+  const summary = await api.main({ action: 'home.summary', payload: {} })
+  assert(summary.code === 0 && summary.data.notices[0]._id === 'm_sys', '首页摘要第一条是置顶公告', summary.data && summary.data.notices[0] && summary.data.notices[0]._id)
+  assert(summary.data.notices.length <= 5, '首页公告最多返回 5 条')
+
+  currentOpenid = 'oid_owner'
+  const beforeDel = auditRows().length
+  const del = await api.main({ action: 'admin.notice.delete', payload: { id: newId } })
+  assert(del.code === 0 && !coll('messages').get(newId), '删除公告成功')
+  const delMiss = await api.main({ action: 'admin.notice.delete', payload: { id: newId } })
+  assert(delMiss.code === 404, '重复删除返回 404', delMiss.code)
+  const adminLogs = Array.from(coll('admin_logs').values())
+  assert(auditRows().length === beforeDel + 2, '删除成功 + 重复删除失败各写 1 条调用审计', auditRows().length - beforeDel)
+  assert(auditRows().filter((r) => r.action === 'admin.notice.delete' && r.ok === false).length === 1, '删除失败的那次记 ok=false')
+  assert(adminLogs.some((r) => r.action === 'notice.delete' && r.detail.indexOf('删除公告') > -1), '业务操作日志 admin_logs 记 notice.delete 及公告标题')
+  assert(adminLogs.some((r) => r.action === 'notice.save' && r.detail.indexOf('新增公告') > -1), '新增公告也写入 admin_logs')
+  assert(auditRows().some((r) => r.action === 'admin.notice.delete' && r.actorRole === 'owner' && r.ok === true), '调用审计 action=admin.notice.delete 且角色 owner')
+  const noId = await api.main({ action: 'admin.notice.pin', payload: {} })
+  assert(noId.code === 400, '缺少 id 置顶返回 400', noId.code)
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

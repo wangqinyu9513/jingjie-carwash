@@ -1,0 +1,194 @@
+/* 公告管理 */
+
+/* 顶部统计 */
+.nstat {
+  display: flex;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 24rpx;
+  padding: 26rpx 8rpx;
+  margin-bottom: 20rpx;
+}
+.nstat__item { flex: 1; text-align: center; position: relative; }
+.nstat__item + .nstat__item::before {
+  content: '';
+  position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
+  width: 1rpx; background: #EEF2F6;
+}
+.nstat__num { font-size: 40rpx; font-weight: 700; line-height: 1.2; color: #16222E; }
+.nstat__item--pin .nstat__num { color: #D9602B; }
+.nstat__item--act .nstat__num { color: #0B6E8F; }
+.nstat__item--sys .nstat__num { color: #8A94A6; }
+.nstat__label { font-size: 22rpx; color: #8A94A6; margin-top: 8rpx; }
+
+.tip {
+  font-size: 22rpx;
+  color: #8A94A6;
+  line-height: 1.6;
+  margin: 0 6rpx 18rpx;
+}
+
+.nbtn {
+  margin-bottom: 20rpx;
+  text-align: center;
+}
+
+/* 公告卡片 */
+.ncard { margin-bottom: 18rpx; }
+.ncard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 14rpx;
+}
+.ncard__head .row { min-width: 0; }
+.ncard__title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #16222E;
+  margin-left: 12rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ncard__time { font-size: 22rpx; color: #9AA5B4; flex-shrink: 0; }
+.ncard__body {
+  font-size: 26rpx;
+  color: #44525F;
+  line-height: 1.65;
+  background: #F7F9FB;
+  border-radius: 14rpx;
+  padding: 16rpx 18rpx;
+  word-break: break-all;
+}
+.ncard__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16rpx;
+}
+.ncard__ops { display: flex; align-items: center; gap: 28rpx; }
+.nop { font-size: 24rpx; color: #0B6E8F; font-weight: 600; }
+.nop--danger { color: #D64545; }
+
+/* 类型标签 */
+.ntag {
+  font-size: 21rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.ntag--notice { background: #E8F7EE; color: #12813C; }
+.ntag--activity { background: #FFF1E9; color: #D9602B; }
+.ntag--system { background: #FFF4E2; color: #A55A05; }
+
+.npin {
+  font-size: 21rpx;
+  color: #D9602B;
+  background: #FFF1E9;
+  border-radius: 8rpx;
+  padding: 4rpx 12rpx;
+  margin-left: 10rpx;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+/* 弹层 */
+.mask {
+  position: fixed; left: 0; right: 0; top: 0; bottom: 0;
+  background: rgba(12, 22, 32, 0.45);
+  z-index: 100;
+}
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  background: #FFFFFF;
+  border-radius: 32rpx 32rpx 0 0;
+  padding: 12rpx 32rpx 0;
+  z-index: 101;
+  max-height: 88vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.sheet__bar {
+  width: 72rpx; height: 8rpx; border-radius: 4rpx;
+  background: #E2E8EE; margin: 0 auto 20rpx;
+}
+.sheet__head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+.sheet__title { font-size: 34rpx; font-weight: 700; color: #16222E; }
+.sheet__close {
+  width: 56rpx; height: 56rpx; line-height: 52rpx; text-align: center;
+  font-size: 40rpx; color: #8A94A6;
+}
+.sheet__ops { display: flex; gap: 20rpx; margin-top: 28rpx; }
+.sheet__safe { height: 40rpx; }
+
+/* 表单 */
+.f-label {
+  font-size: 26rpx; font-weight: 600; color: #44525F;
+  margin: 22rpx 0 12rpx;
+}
+.f-label--inline { margin: 0 0 6rpx; }
+.f-hint { font-size: 21rpx; color: #9AA5B4; line-height: 1.5; }
+
+.f-types { display: flex; gap: 16rpx; }
+.f-type {
+  flex: 1; text-align: center;
+  font-size: 26rpx; color: #44525F;
+  background: #F2F5F8;
+  border: 2rpx solid transparent;
+  border-radius: 16rpx;
+  padding: 18rpx 0;
+}
+.f-type.is-active { color: #0B6E8F; background: #E8F4FA; border-color: #0B6E8F; font-weight: 600; }
+.f-type--activity.is-active { color: #D9602B; background: #FFF1E9; border-color: #D9602B; }
+.f-type--system.is-active { color: #A55A05; background: #FFF4E2; border-color: #A55A05; }
+
+.f-input {
+  height: 84rpx;
+  background: #F7F9FB;
+  border-radius: 16rpx;
+  padding: 0 22rpx;
+  font-size: 28rpx;
+  color: #16222E;
+}
+.f-textarea {
+  width: 100%;
+  min-height: 140rpx;
+  background: #F7F9FB;
+  border-radius: 16rpx;
+  padding: 18rpx 22rpx;
+  font-size: 27rpx;
+  color: #16222E;
+  line-height: 1.6;
+  box-sizing: border-box;
+}
+.f-count {
+  text-align: right;
+  font-size: 21rpx;
+  color: #9AA5B4;
+  margin-top: 8rpx;
+}
+.f-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #F0F3F6;
+}
+.f-row:last-of-type { border-bottom: none; }
+.f-row__left { flex: 1; min-width: 0; }
+.f-sort {
+  width: 140rpx;
+  height: 70rpx;
+  background: #F7F9FB;
+  border-radius: 14rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #16222E;
+}

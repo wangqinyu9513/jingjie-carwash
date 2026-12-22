@@ -127,6 +127,7 @@ const READ_ONLY_ACTIONS = new Set([
   'balance.logs',
   'queue.list',
   'message.list',
+  'admin.notice.list',
   'photo.list',
   'staff.whoami',
   'admin.summary',
@@ -279,7 +280,7 @@ async function homeSummary(payload, user) {
       .collection(C.MESSAGES)
       .where({ $or: [{ scope: 'all' }, { _openid: user._openid }] })
       .orderBy('time', 'desc')
-      .limit(5)
+      .limit(20)
       .get(),
     db
       .collection(C.ORDERS)
@@ -295,7 +296,8 @@ async function homeSummary(payload, user) {
     balance: user.balance || 0,
     runningOrder: orders.data[0] || null,
     bays: bays.data,
-    notices: notices.data,
+    // 置顶优先，其次 sort 小在前，再按时间倒序；只取前 5 条展示
+    notices: sortNotices(notices.data).slice(0, 5),
   })
 }
 
@@ -776,6 +778,109 @@ async function messageRead(payload, user) {
     .where({ _openid: user._openid, read: false })
     .update({ data: { read: true } })
   return ok(true)
+}
+
+/* ------------------------------ 公告管理（管理端） ------------------------------ */
+
+const NOTICE_TYPES = ['notice', 'activity', 'system']
+const NOTICE_TYPE_TEXT = { notice: '公告', activity: '活动', system: '系统' }
+
+/** 公告类型 + 置顶排序：置顶在前，其次按重排顺序 sort（小在前），再按时间倒序 */
+function sortNotices(list) {
+  return (list || []).slice().sort((a, b) => {
+    const pa = a.pinned ? 0 : 1
+    const pb = b.pinned ? 0 : 1
+    if (pa !== pb) return pa - pb
+    const sa = Number(a.sort || 0)
+    const sb = Number(b.sort || 0)
+    if (sa !== sb) return sa - sb
+    return (b.time || 0) - (a.time || 0)
+  })
+}
+
+/** 公告列表（管理端）：全部公告，带展示用排序 */
+async function adminNoticeList(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  let rows = []
+  try {
+    const res = await db.collection(C.MESSAGES).where({ scope: 'all' }).limit(100).get()
+    rows = res.data || []
+  } catch (e) {
+    rows = []
+  }
+  const list = sortNotices(rows).map((n) => Object.assign({}, n, { id: n._id || n.id || '' }))
+  return ok({ list, total: list.length })
+}
+
+/** 新增 / 编辑公告：type 只接受 notice / activity / system */
+async function adminNoticeSave(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+
+  const title = String(payload.title || '').trim()
+  const content = String(payload.content || '').trim()
+  const type = NOTICE_TYPES.indexOf(payload.type) > -1 ? payload.type : 'notice'
+  if (title.length < 2) return fail(400, '标题至少 2 个字')
+  if (title.length > 30) return fail(400, '标题最多 30 个字')
+  if (content.length < 2) return fail(400, '正文至少 2 个字')
+  if (content.length > 200) return fail(400, '正文最多 200 个字')
+
+  const pinned = !!payload.pinned
+  const sort = Number.isFinite(Number(payload.sort)) ? Math.min(Math.max(Math.round(Number(payload.sort)), 0), 999) : 0
+  const id = String(payload.id || '').trim()
+
+  if (id) {
+    const old = await db.collection(C.MESSAGES).doc(id).get().catch(() => null)
+    if (!old || !old.data) return fail(404, '公告不存在')
+    await db.collection(C.MESSAGES).doc(id).update({
+      data: { type, title, content, pinned, sort, updatedAt: now() },
+    })
+    await audit(user, 'notice.save', `修改公告「${title}」(${NOTICE_TYPE_TEXT[type]}${pinned ? '·置顶' : ''})`)
+    return ok({ id, created: false })
+  }
+
+  const doc = {
+    scope: 'all',
+    type,
+    title,
+    content,
+    pinned,
+    sort,
+    time: now(),
+    read: false,
+    createdAt: now(),
+  }
+  const add = await db.collection(C.MESSAGES).add({ data: doc })
+  await audit(user, 'notice.save', `新增公告「${title}」(${NOTICE_TYPE_TEXT[type]}${pinned ? '·置顶' : ''})`)
+  return ok({ id: add._id, created: true })
+}
+
+/** 置顶 / 取消置顶 */
+async function adminNoticePin(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const id = String(payload.id || '').trim()
+  if (!id) return fail(400, '缺少公告 id')
+  const old = await db.collection(C.MESSAGES).doc(id).get().catch(() => null)
+  if (!old || !old.data) return fail(404, '公告不存在')
+  const pinned = !!payload.pinned
+  await db.collection(C.MESSAGES).doc(id).update({ data: { pinned, updatedAt: now() } })
+  await audit(user, 'notice.pin', `${pinned ? '置顶' : '取消置顶'}公告「${old.data.title || id}」`)
+  return ok({ id, pinned })
+}
+
+/** 删除公告 */
+async function adminNoticeDelete(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const id = String(payload.id || '').trim()
+  if (!id) return fail(400, '缺少公告 id')
+  const old = await db.collection(C.MESSAGES).doc(id).get().catch(() => null)
+  if (!old || !old.data) return fail(404, '公告不存在')
+  await db.collection(C.MESSAGES).doc(id).remove()
+  await audit(user, 'notice.delete', `删除公告「${old.data.title || id}」`)
+  return ok({ id, deleted: true })
 }
 
 /* ------------------------------ 照片 ------------------------------ */
@@ -1790,6 +1895,10 @@ const ROUTES = {
   'recharge.create': auth(rechargeCreate),
   'staff.verify': auth(staffVerify),
   'message.list': auth(messageList),
+  'admin.notice.list': auth(adminNoticeList),
+  'admin.notice.save': auth(adminNoticeSave),
+  'admin.notice.pin': auth(adminNoticePin),
+  'admin.notice.delete': auth(adminNoticeDelete),
   'message.read': auth(messageRead),
   'photo.list': photoList,
 

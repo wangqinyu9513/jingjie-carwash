@@ -263,7 +263,101 @@ function getBays() {
 
 function getNotices() {
   const db = read()
-  return clone(db.shop.notices || [])
+  // 置顶优先 + sort + 时间倒序，与云端 home.summary 返回顺序一致
+  return sortNotices(db.shop.notices || [])
+}
+
+/* ---------------------------- 公告管理（管理端） ---------------------------- */
+
+const NOTICE_TYPES = ['notice', 'activity', 'system']
+const NOTICE_TYPE_TEXT = { notice: '公告', activity: '活动', system: '系统' }
+
+/** 置顶优先 → sort 小在前 → 时间倒序（与云端 sortNotices 保持一致） */
+function sortNotices(list) {
+  return (list || []).slice().sort((a, b) => {
+    const pa = a.pinned ? 0 : 1
+    const pb = b.pinned ? 0 : 1
+    if (pa !== pb) return pa - pb
+    const sa = Number(a.sort || 0)
+    const sb = Number(b.sort || 0)
+    if (sa !== sb) return sa - sb
+    return (b.time || 0) - (a.time || 0)
+  })
+}
+
+/** 管理端：全部公告（带 id） */
+function adminNoticeList() {
+  const db = read()
+  const list = sortNotices(db.shop.notices || []).map((n) => clone(n))
+  return { list, total: list.length }
+}
+
+/** 新增 / 编辑公告：type 仅允许 notice / activity / system */
+function saveNotice(payload) {
+  const p = payload || {}
+  const db = read()
+  if (!db.shop.notices) db.shop.notices = []
+
+  const title = String(p.title || '').trim()
+  const content = String(p.content || '').trim()
+  const type = NOTICE_TYPES.indexOf(p.type) > -1 ? p.type : 'notice'
+  if (title.length < 2) fail(400, '标题至少 2 个字')
+  if (title.length > 30) fail(400, '标题最多 30 个字')
+  if (content.length < 2) fail(400, '正文至少 2 个字')
+  if (content.length > 200) fail(400, '正文最多 200 个字')
+
+  const pinned = !!p.pinned
+  const sort = Number.isFinite(Number(p.sort)) ? Math.min(Math.max(Math.round(Number(p.sort)), 0), 999) : 0
+  const id = String(p.id || '').trim()
+
+  if (id) {
+    const hit = db.shop.notices.find((n) => n.id === id)
+    if (!hit) fail(404, '公告不存在')
+    Object.assign(hit, { type, title, content, pinned, sort, updatedAt: now() })
+    logAdmin(db, 'notice.save', `修改公告「${title}」(${NOTICE_TYPE_TEXT[type]}${pinned ? '·置顶' : ''})`)
+    write(db)
+    return { id, created: false }
+  }
+
+  const newId = 'n' + now() + Math.floor(Math.random() * 1000)
+  db.shop.notices.unshift({
+    id: newId,
+    type,
+    title,
+    content,
+    pinned,
+    sort,
+    time: now(),
+    read: false,
+    createdAt: now(),
+  })
+  logAdmin(db, 'notice.save', `新增公告「${title}」(${NOTICE_TYPE_TEXT[type]}${pinned ? '·置顶' : ''})`)
+  write(db)
+  return { id: newId, created: true }
+}
+
+/** 置顶 / 取消置顶 */
+function pinNotice(id, pinned) {
+  const db = read()
+  const hit = (db.shop.notices || []).find((n) => n.id === id)
+  if (!hit) fail(404, '公告不存在')
+  hit.pinned = !!pinned
+  hit.updatedAt = now()
+  logAdmin(db, 'notice.pin', `${pinned ? '置顶' : '取消置顶'}公告「${hit.title}」`)
+  write(db)
+  return { id, pinned: !!pinned }
+}
+
+/** 删除公告 */
+function deleteNotice(id) {
+  const db = read()
+  const list = db.shop.notices || []
+  const idx = list.findIndex((n) => n.id === id)
+  if (idx < 0) fail(404, '公告不存在')
+  const [removed] = list.splice(idx, 1)
+  logAdmin(db, 'notice.delete', `删除公告「${removed.title || id}」`)
+  write(db)
+  return { id, deleted: true }
 }
 
 /* ---------------------------- 用户与余额 ---------------------------- */
@@ -1365,6 +1459,10 @@ module.exports = {
   getServices,
   getBays,
   getNotices,
+  adminNoticeList,
+  saveNotice,
+  pinNotice,
+  deleteNotice,
   getUser,
   getProfile,
   savePlates,

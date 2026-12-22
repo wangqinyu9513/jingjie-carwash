@@ -26,6 +26,9 @@ const ACTION_LABEL = {
   'admin.queue.finish': '完成服务',
   'admin.order.refund': '订单退款',
   'admin.member.adjust': '调整会员余额',
+  'notice.save': '发布/编辑公告',
+  'notice.pin': '置顶/取消置顶公告',
+  'notice.delete': '删除公告',
   'system.error': '系统异常',
 }
 

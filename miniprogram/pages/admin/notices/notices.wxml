@@ -1,0 +1,141 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 顶部概览 -->
+  <view class="nstat">
+    <view class="nstat__item">
+      <view class="nstat__num">{{list.length}}</view>
+      <view class="nstat__label">全部公告</view>
+    </view>
+    <view class="nstat__item nstat__item--pin">
+      <view class="nstat__num">{{pinnedCount}}</view>
+      <view class="nstat__label">置顶中</view>
+    </view>
+    <view class="nstat__item nstat__item--act">
+      <view class="nstat__num">{{typeCounts.activity}}</view>
+      <view class="nstat__label">活动</view>
+    </view>
+    <view class="nstat__item nstat__item--sys">
+      <view class="nstat__num">{{typeCounts.system}}</view>
+      <view class="nstat__label">系统</view>
+    </view>
+  </view>
+
+  <!-- 首页公告条预览提示 -->
+  <view class="tip" wx:if="{{list.length}}">
+    首页公告条按「置顶 → 排序值 → 时间」取第一条展示；点公告卡片可编辑
+  </view>
+
+  <!-- 新增 -->
+  <view class="btn-primary nbtn" bindtap="onCreate" wx:if="{{canEdit}}">+ 新建公告</view>
+  <view class="tip" wx:if="{{!canEdit}}">店员仅可查看公告，新增/修改/删除需店主（owner）</view>
+
+  <!-- 公告列表 -->
+  <view class="card ncard" wx:for="{{list}}" wx:key="id">
+    <view class="ncard__head">
+      <view class="row flex1">
+        <text class="ntag ntag--{{item.type}}">{{item.typeText}}</text>
+        <text class="ncard__title">{{item.title}}</text>
+        <text class="npin" wx:if="{{item.pinned}}">置顶</text>
+      </view>
+      <text class="ncard__time">{{item.timeText}}</text>
+    </view>
+    <view class="ncard__body">{{item.content}}</view>
+    <view class="ncard__foot">
+      <text class="t-tiny">排序值 {{item.sort}}</text>
+      <view class="ncard__ops">
+        <view class="nop" data-id="{{item.id}}" data-pinned="{{item.pinned}}" bindtap="onPin" wx:if="{{canEdit}}">{{item.pinned ? '取消置顶' : '置顶'}}</view>
+        <view class="nop" data-id="{{item.id}}" data-index="{{index}}" bindtap="onEdit" wx:if="{{canEdit}}">编辑</view>
+        <view class="nop nop--danger" data-id="{{item.id}}" data-index="{{index}}" bindtap="onDelete" wx:if="{{canEdit}}">删除</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{list.length === 0 && !loading}}">
+    <text class="empty__icon">📢</text>
+    <view>还没有公告</view>
+    <view class="t-tiny mt16">点上面「+ 新建公告」发第一条</view>
+  </view>
+
+  <view class="loading" wx:if="{{loading && list.length === 0}}">加载中…</view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 新建/编辑 弹层 -->
+<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet"></view>
+<view class="sheet" wx:if="{{sheet}}" catchtouchmove="noop">
+  <view class="sheet__bar"></view>
+  <view class="sheet__head">
+    <view class="sheet__title">{{form.id ? '编辑公告' : '新建公告'}}</view>
+    <view class="sheet__close" bindtap="closeSheet">×</view>
+  </view>
+
+  <!-- 类型 -->
+  <view class="f-label">公告类型</view>
+  <view class="f-types">
+    <view
+      class="f-type {{form.type === item.value ? 'is-active' : ''}} f-type--{{item.value}}"
+      wx:for="{{typeTabs}}"
+      wx:key="value"
+      data-type="{{item.value}}"
+      bindtap="onType"
+    >{{item.label}}</view>
+  </view>
+  <view class="f-hint">系统 = 维护/故障通知（最先展示）；活动 = 储值促销等；公告 = 日常提醒</view>
+
+  <!-- 标题 -->
+  <view class="f-label">标题</view>
+  <input
+    class="f-input"
+    value="{{form.title}}"
+    placeholder="例如：2号工位周四上午保养"
+    maxlength="30"
+    bindinput="onTitle"
+  />
+  <view class="f-count">{{form.title.length}}/30</view>
+
+  <!-- 正文 -->
+  <view class="f-label">正文</view>
+  <textarea
+    class="f-textarea"
+    value="{{form.content}}"
+    placeholder="写清楚时间、影响范围、怎么处理"
+    maxlength="200"
+    auto-height
+    bindinput="onContent"
+  />
+  <view class="f-count">{{form.content.length}}/200</view>
+
+  <!-- 置顶 + 排序 -->
+  <view class="f-row">
+    <view class="f-row__left">
+      <view class="f-label f-label--inline">置顶到首页公告条</view>
+      <view class="f-hint">置顶公告会排在所有公告之前</view>
+    </view>
+    <switch checked="{{form.pinned}}" color="#0B6E8F" bindchange="onPinned" />
+  </view>
+
+  <view class="f-row">
+    <view class="f-row__left">
+      <view class="f-label f-label--inline">排序值（0-999）</view>
+      <view class="f-hint">数字越小越靠前，仅置顶状态相同时比较</view>
+    </view>
+    <input
+      class="f-sort"
+      type="number"
+      value="{{form.sort}}"
+      placeholder="0"
+      maxlength="3"
+      bindinput="onSort"
+    />
+  </view>
+
+  <view class="sheet__ops">
+    <view class="btn-ghost flex1" bindtap="closeSheet">取消</view>
+    <view class="btn-primary flex1 {{submitting ? 'is-disabled' : ''}}" bindtap="onSubmit">{{submitting ? '保存中…' : '保存'}}</view>
+  </view>
+  <view class="sheet__safe"></view>
+</view>

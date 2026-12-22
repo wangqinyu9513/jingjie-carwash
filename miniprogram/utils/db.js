@@ -184,6 +184,40 @@ async function listMessages(userId) {
   return store.getMessages(userId)
 }
 
+/* ---------------- 公告管理（管理端） ---------------- */
+
+/** 管理端：公告列表（置顶优先排序） */
+async function adminNoticeList() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.notice.list' })
+  }
+  return store.adminNoticeList()
+}
+
+/** 管理端：新增 / 编辑公告 */
+async function saveNotice(payload) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.notice.save', payload })
+  }
+  return store.saveNotice(payload)
+}
+
+/** 管理端：置顶 / 取消置顶 */
+async function pinNotice(id, pinned) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.notice.pin', payload: { id, pinned } })
+  }
+  return store.pinNotice(id, pinned)
+}
+
+/** 管理端：删除公告 */
+async function deleteNotice(id) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.notice.delete', payload: { id } })
+  }
+  return store.deleteNotice(id)
+}
+
 /** 洗车门店照片墙 */
 async function listPhotos() {
   if (isCloud()) {
@@ -493,6 +527,10 @@ module.exports = {
   listQueue,
   listBalanceLogs,
   listMessages,
+  adminNoticeList,
+  saveNotice,
+  pinNotice,
+  deleteNotice,
   listPhotos,
   createOrder,
   openDoor,

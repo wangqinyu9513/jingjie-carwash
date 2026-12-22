@@ -71,7 +71,8 @@
         "bays/bays",
         "orders/orders",
         "members/members",
-        "audit/audit"
+        "audit/audit",
+        "notices/notices"
       ]
     }
   ],

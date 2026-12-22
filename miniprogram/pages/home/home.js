@@ -93,10 +93,15 @@ Page({
         cta: '查看详情',
       })
     })
-    // 首页常驻公告条：优先取未读的「系统/紧急」公告，其次取最新一条公告
+    // 首页常驻公告条排序：置顶优先 → 排序值小在前 → 时间倒序（与管理端公告管理一致）
     const ordered = notices.slice().sort((a, b) => {
-      const rank = (n) => (n.type === 'system' ? 0 : n.type === 'activity' ? 1 : 2)
-      return rank(a) - rank(b)
+      const pa = a.pinned ? 0 : 1
+      const pb = b.pinned ? 0 : 1
+      if (pa !== pb) return pa - pb
+      const sa = Number(a.sort || 0)
+      const sb = Number(b.sort || 0)
+      if (sa !== sb) return sa - sb
+      return (b.time || 0) - (a.time || 0)
     })
     this.setData({ banners, noticeTicker: ordered[0] || null })
   },

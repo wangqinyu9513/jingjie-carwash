@@ -93,6 +93,10 @@
       <view class="grid__icon grid__icon--purple">审</view>
       <view class="grid__text">审计中心</view>
     </view>
+    <view class="grid__item" data-url="/pages/admin/notices/notices" bindtap="go">
+      <view class="grid__icon grid__icon--purple">告</view>
+      <view class="grid__text">公告管理</view>
+    </view>
   </view>
 
   <!-- 近 7 日 -->

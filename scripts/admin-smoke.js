@@ -212,6 +212,49 @@ async function run() {
     check(p.data.current === null, '关闭弹层正常')
   }
 
+  console.log('\n【5.1】公告管理 pages/admin/notices')
+  {
+    const staff = require(path.resolve(__dirname, '../miniprogram/utils/staff.js'))
+    staff.saveRole('owner')
+    const p = loadPage('notices/notices.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.ready === true, '店主进入公告管理页可渲染')
+    check(p.data.canEdit === true, '店主可编辑（canEdit=true）')
+    check(p.data.list.length >= 2, '公告列表非空')
+    check(p.data.list.every((n) => !!n.typeText && typeof n.pinned === 'boolean'), '每条公告补齐展示字段')
+
+    // 打开新建弹层：空表单提交应被拦下，列表长度不变
+    const beforeLen = p.data.list.length
+    p.onCreate()
+    check(p.data.sheet === true, '点「新建公告」打开弹层')
+    p.onTitle({ detail: { value: '' } })
+    p.onContent({ detail: { value: '' } })
+    await p.onSubmit()
+    check(p.data.list.length === beforeLen && p.data.sheet === true, '标题/正文为空时不写库、弹层不关闭')
+
+    // 填完整表单提交：新增成功
+    p.onType({ currentTarget: { dataset: { type: 'activity' } } })
+    p.onTitle({ detail: { value: '冒烟测试公告' } })
+    p.onContent({ detail: { value: '这是一条冒烟测试正文' } })
+    p.onPinned({ detail: { value: true } })
+    p.onSort({ detail: { value: '2' } })
+    await p.onSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.sheet === false, '提交成功后关闭弹层')
+    check(p.data.list.some((n) => n.title === '冒烟测试公告' && n.pinned === true && n.type === 'activity'), '新增公告写入并置顶')
+
+    // 置顶按钮：对新增那条取消置顶
+    const added = p.data.list.find((n) => n.title === '冒烟测试公告')
+    await p.onPin({ currentTarget: { dataset: { id: added.id, pinned: true } } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(!p.data.list.find((n) => n.id === added.id).pinned, '点击置顶按钮可取消置顶')
+
+    // 删除：默认 modal 返回取消，不应真的删
+    await p.onDelete({ currentTarget: { dataset: { id: added.id, index: p.data.list.findIndex((n) => n.id === added.id) } } })
+    check(p.data.list.some((n) => n.id === added.id), '弹窗点取消时不删除公告')
+  }
+
   console.log('\n【6】权限拦截')
   {
     // 模拟云端模式且角色为空 —— 应当直接拒绝进入
