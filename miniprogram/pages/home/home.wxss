@@ -235,3 +235,51 @@
 .ml12 { margin-left: 12rpx; }
 .mt8 { margin-top: 8rpx; }
 .mt16 { margin-top: 16rpx; }
+
+/* ---------- 公告跑马灯条 ---------- */
+.ticker {
+  display: flex;
+  align-items: center;
+  background: #FFF7E8;
+  border: 1rpx solid #F6DDB1;
+  border-radius: 16rpx;
+  padding: 14rpx 18rpx;
+  margin-bottom: 24rpx;
+  overflow: hidden;
+}
+.ticker:active {
+  background: #FFEBCB;
+}
+.ticker__tag {
+  flex-shrink: 0;
+  padding: 2rpx 14rpx;
+  border-radius: 8rpx;
+  background: #FFE0B2;
+  color: #A85A05;
+  font-size: 22rpx;
+  line-height: 1.6;
+  margin-right: 14rpx;
+}
+.ticker__body {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.ticker__text {
+  display: inline-block;
+  white-space: nowrap;
+  padding-left: 100%;
+  font-size: 26rpx;
+  color: #8A4B06;
+  animation: ticker-scroll 12s linear infinite;
+}
+@keyframes ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+.ticker__more {
+  flex-shrink: 0;
+  margin-left: 14rpx;
+  font-size: 24rpx;
+  color: #B26A12;
+}

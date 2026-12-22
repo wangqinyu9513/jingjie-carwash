@@ -8,6 +8,7 @@ Page({
     bays: [],
     idleCount: 0,
     banners: [],
+    noticeTicker: null,
     runningOrder: null,
     runningStatusLabel: '',
     countdownText: '00:00',
@@ -92,7 +93,12 @@ Page({
         cta: '查看详情',
       })
     })
-    this.setData({ banners })
+    // 首页常驻公告条：优先取未读的「系统/紧急」公告，其次取最新一条公告
+    const ordered = notices.slice().sort((a, b) => {
+      const rank = (n) => (n.type === 'system' ? 0 : n.type === 'activity' ? 1 : 2)
+      return rank(a) - rank(b)
+    })
+    this.setData({ banners, noticeTicker: ordered[0] || null })
   },
 
   /** 手动点「刷新」：真正重新拉取工位状态，并给出反馈 */

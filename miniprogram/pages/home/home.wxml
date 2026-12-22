@@ -51,6 +51,15 @@
     </view>
   </view>
 
+  <!-- 公告跑马灯：常驻首页，紧急公告不被广告轮播淹没 -->
+  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goMessages">
+    <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
+    <view class="ticker__body">
+      <view class="ticker__text">{{noticeTicker.title}}</view>
+    </view>
+    <text class="ticker__more">详情 ›</text>
+  </view>
+
   <!-- 快捷入口 -->
   <view class="section-head">
     <text class="section-title">快捷操作</text>
