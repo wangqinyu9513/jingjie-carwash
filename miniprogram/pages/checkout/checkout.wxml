@@ -79,9 +79,9 @@
       <view class="radio {{payWay === 'balance' ? 'is-checked' : ''}}"></view>
       <view class="flex1">
         <view class="t-title">储值余额</view>
-        <view class="t-muted mt8">可用 ¥{{balanceText}}</view>
+        <view class="t-muted mt8">可用 ¥{{totalBalanceText}}（储值 ¥{{balanceText}} + 赠送 ¥{{giftText}}）</view>
       </view>
-      <text class="tag tag--ok" wx:if="{{balance >= servicePrice}}">足够</text>
+      <text class="tag tag--ok" wx:if="{{totalBalance >= servicePrice}}">足够</text>
       <text class="tag tag--warn" wx:else>不足</text>
     </view>
     <view class="divider"></view>

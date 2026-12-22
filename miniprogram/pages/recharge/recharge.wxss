@@ -19,6 +19,11 @@
   font-size: 32rpx;
   margin-right: 4rpx;
 }
+.recharge-hero__gift {
+  font-size: 22rpx;
+  opacity: 0.8;
+  margin-top: 6rpx;
+}
 
 .amount-grid {
   display: flex;

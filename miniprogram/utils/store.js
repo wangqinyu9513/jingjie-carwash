@@ -153,6 +153,7 @@ function seed() {
         carNo: '',
         plates: [],
         balance: 168.5,
+        giftBalance: 0,
         isMember: false,
         createdAt: t - 86400000 * 30,
       },
@@ -374,9 +375,20 @@ function getBalance(userId) {
   return u ? Number(u.balance || 0) : 0
 }
 
+/** 赠送余额（充值时送的金额，单独列示，可用于消费） */
+function getGiftBalance(userId) {
+  const u = getUser(userId)
+  return u ? Number(u.giftBalance || 0) : 0
+}
+
+/** 可用余额合计 = 储值本金 + 赠送余额 */
+function getTotalBalance(userId) {
+  return Math.round((getBalance(userId) + getGiftBalance(userId)) * 100) / 100
+}
+
 function upsertUser(user) {
   const db = read()
-  const old = db.users[user.id] || { balance: 0, createdAt: now() }
+  const old = db.users[user.id] || { balance: 0, giftBalance: 0, createdAt: now() }
   db.users[user.id] = Object.assign({}, old, user)
   write(db)
   return clone(db.users[user.id])
@@ -401,7 +413,7 @@ function savePlates(userId, plates, carNo) {
   if (!list.length) fail('PLATES_EMPTY', '至少保留一个车牌')
   const def = list.indexOf(carNo) >= 0 ? carNo : list[0]
   const db = read()
-  const old = db.users[userId] || { id: userId, balance: 0, createdAt: now() }
+  const old = db.users[userId] || { id: userId, balance: 0, giftBalance: 0, createdAt: now() }
   db.users[userId] = Object.assign({}, old, { plates: list, carNo: def })
   write(db)
   return getProfile(userId)
@@ -417,26 +429,50 @@ function normalizePlates(plates) {
   return out.slice(0, 4)
 }
 
-/** 余额变动并落流水，amount 为负数表示扣款 */
-function changeBalance(userId, amount, title, orderId) {
+/**
+ * 余额变动并落流水，amount 为负数表示扣款。
+ * 扣款时先扣「赠送余额」，不足部分再扣储值本金（与门店常见做法一致：先花送的钱）。
+ * 冲正/退款时金额为正：按原付款方式退回——如果订单记录过 giftUsed，先补回赠送余额。
+ */
+function changeBalance(userId, amount, title, orderId, giftPart) {
   const db = read()
   const u = db.users[userId]
   if (!u) fail('USER_NOT_FOUND', '用户不存在')
-  const next = Math.round((Number(u.balance) + amount) * 100) / 100
-  if (next < 0) fail('BALANCE_NOT_ENOUGH', '储值余额不足')
-  u.balance = next
+  if (u.giftBalance === undefined) u.giftBalance = 0
+
+  const total = Math.round((Number(u.balance || 0) + Number(u.giftBalance || 0)) * 100) / 100
+  let principal = Number(u.balance || 0)
+  let gift = Number(u.giftBalance || 0)
+
+  if (amount < 0) {
+    const need = Math.round(-amount * 100) / 100
+    if (total < need) fail('BALANCE_NOT_ENOUGH', '储值余额不足')
+    // 先扣赠送余额
+    const useGift = Math.min(gift, need)
+    gift = Math.round((gift - useGift) * 100) / 100
+    principal = Math.round((principal - (need - useGift)) * 100) / 100
+  } else {
+    // 正数：退款/冲正。giftPart 有值则按来源退回，否则全部回到本金
+    const g = Math.min(Math.max(Number(giftPart || 0), 0), amount)
+    gift = Math.round((gift + g) * 100) / 100
+    principal = Math.round((principal + (amount - g)) * 100) / 100
+  }
+
+  u.balance = principal
+  u.giftBalance = gift
   db.balanceLogs.unshift({
     id: 'bl' + now() + Math.floor(Math.random() * 1000),
     userId,
     type: amount >= 0 ? 'recharge' : 'consume',
     amount,
-    balance: next,
+    balance: principal,
+    giftBalance: gift,
     title,
     time: now(),
     orderId: orderId || '',
   })
   write(db)
-  return next
+  return Math.round((principal + gift) * 100) / 100
 }
 
 function getBalanceLogs(userId) {
@@ -475,14 +511,18 @@ function createOrder(p) {
   if (!user) fail('USER_NOT_FOUND', '请先登录')
 
   const payMethod = p.payMethod || 'balance'
-  if (payMethod === 'balance' && Number(user.balance) < service.price) {
-    fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${(service.price - user.balance).toFixed(2)}`)
+  const totalBalance = Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100
+  if (payMethod === 'balance' && totalBalance < service.price) {
+    fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${(service.price - totalBalance).toFixed(2)}`)
   }
 
   const orderId = p.orderId || 'JJ' + now() + Math.floor(Math.random() * 1000)
 
-  // 储值支付：先扣款（changeBalance 内部会再次校验余额）
+  // 储值支付：先扣款（changeBalance 内部会再次校验余额；优先扣赠送余额）
+  let giftUsed = 0
   if (payMethod === 'balance') {
+    giftUsed = Math.min(Number(user.giftBalance || 0), service.price)
+    giftUsed = Math.round(giftUsed * 100) / 100
     changeBalance(p.userId, -service.price, service.name, orderId)
   }
 
@@ -508,6 +548,7 @@ function createOrder(p) {
     finishedAt: null,
     duration: service.duration,
     photos: [],
+    giftUsed,
   }
   db2.orders.unshift(order)
   write(db2)
@@ -551,9 +592,9 @@ function cancelOrder(orderId, reason) {
   }
   write(db)
 
-  // 已支付的走原路退回储值
+  // 已支付的走原路退回储值：当时用了赠送余额的部分退回赠送余额
   if (wasPaid && order.payMethod === 'balance') {
-    changeBalance(order.userId, order.price, `订单退款 · ${order.serviceName}`, orderId)
+    changeBalance(order.userId, order.price, `订单退款 · ${order.serviceName}`, orderId, order.giftUsed || 0)
   }
   return clone(getOrder(orderId))
 }
@@ -689,13 +730,18 @@ function recharge(p) {
   const total = amount + gift
 
   const db = read()
-  db.users[p.userId].balance = Math.round((Number(db.users[p.userId].balance) + total) * 100) / 100
+  const u = db.users[p.userId]
+  if (u.giftBalance === undefined) u.giftBalance = 0
+  // 本金进储值余额，赠送单独记到赠送余额
+  u.balance = Math.round((Number(u.balance || 0) + amount) * 100) / 100
+  u.giftBalance = Math.round((Number(u.giftBalance || 0) + gift) * 100) / 100
   db.balanceLogs.unshift({
     id: 'bl' + now(),
     userId: p.userId,
     type: 'recharge',
     amount: total,
-    balance: db.users[p.userId].balance,
+    balance: u.balance,
+    giftBalance: u.giftBalance,
     title: gift > 0 ? `储值充值 ¥${amount}（赠送 ¥${gift}）` : `储值充值 ¥${amount}`,
     time: now(),
     orderId: '',
@@ -704,7 +750,9 @@ function recharge(p) {
   return {
     amount,
     gift,
-    balance: db.users[p.userId].balance,
+    balance: u.balance,
+    giftBalance: u.giftBalance,
+    totalBalance: Math.round((u.balance + u.giftBalance) * 100) / 100,
   }
 }
 
@@ -1199,6 +1247,8 @@ function searchMembers(keyword, range) {
         totalSpent: sumAmount(mine),
         lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
         logCount: logs.length,
+        giftBalance: Number(u.giftBalance || 0),
+        totalBalance: Math.round((Number(u.balance || 0) + Number(u.giftBalance || 0)) * 100) / 100,
       })
     )
   })
@@ -1213,32 +1263,38 @@ function searchMembers(keyword, range) {
  * 店员调整余额（补偿、赠送、纠错）。
  * 强制要求填写原因，且金额不能为 0——避免变成「随手改余额」的后门。
  */
-function adjustBalance(userId, amount, reason) {
+function adjustBalance(userId, amount, reason, kind) {
   const db = read()
   const user = db.users[userId]
   if (!user) fail('USER_NOT_FOUND', '会员不存在')
+  if (user.giftBalance === undefined) user.giftBalance = 0
 
   const val = Math.round(Number(amount) * 100) / 100
   if (!val) fail('AMOUNT_INVALID', '调整金额不能为 0')
   if (!reason || String(reason).trim().length < 2) fail('REASON_REQUIRED', '请填写调整原因')
 
-  const next = Math.round((Number(user.balance || 0) + val) * 100) / 100
-  if (next < 0) fail('BALANCE_NOT_ENOUGH', '调整后余额不能为负数')
+  // kind: 'balance'（默认，储值本金）| 'gift'（赠送余额）
+  const isGift = kind === 'gift'
+  const next = Math.round((Number(isGift ? user.giftBalance : user.balance) + val) * 100) / 100
+  if (next < 0) fail('BALANCE_NOT_ENOUGH', isGift ? '调整后赠送余额不能为负数' : '调整后余额不能为负数')
 
-  user.balance = next
+  if (isGift) user.giftBalance = next
+  else user.balance = next
+
   db.balanceLogs.unshift({
     id: 'bl' + now() + Math.floor(Math.random() * 1000),
     userId,
     type: 'adjust',
     amount: val,
-    balance: next,
-    title: `门店调整：${reason.trim()}`,
+    balance: Number(user.balance || 0),
+    giftBalance: Number(user.giftBalance || 0),
+    title: isGift ? `门店调整（赠送余额）：${reason.trim()}` : `门店调整：${reason.trim()}`,
     time: now(),
     orderId: '',
   })
-  logAdmin(db, 'member.adjust', `${user.nickName || userId} 余额 ${val > 0 ? '+' : ''}${val}（${reason.trim()}）`)
+  logAdmin(db, 'member.adjust', `${user.nickName || userId} ${isGift ? '赠送余额' : '余额'} ${val > 0 ? '+' : ''}${val}（${reason.trim()}）`)
   write(db)
-  return { balance: next, amount: val }
+  return { balance: Number(user.balance || 0), giftBalance: Number(user.giftBalance || 0), amount: val }
 }
 
 /** 会员余额流水（管理端用，与用户端 getBalanceLogs 一致但带操作留痕） */
@@ -1492,6 +1548,8 @@ module.exports = {
   getProfile,
   savePlates,
   getBalance,
+  getGiftBalance,
+  getTotalBalance,
   upsertUser,
   changeBalance,
   getBalanceLogs,

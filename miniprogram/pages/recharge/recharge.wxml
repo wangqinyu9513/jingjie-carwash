@@ -6,6 +6,7 @@
     <view class="recharge-hero__num">
       <text class="recharge-hero__symbol">¥</text>{{balanceText}}
     </view>
+    <view class="recharge-hero__gift">储值余额 · 赠送余额 ¥{{giftText}}</view>
   </view>
 
   <!-- 金额档位 -->

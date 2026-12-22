@@ -184,9 +184,12 @@ giftCases.forEach(([amt, gift]) => {
   assertEqual(store.getGift(amt), gift, `充值 ${amt} 赠送 ${gift}`)
 })
 const balBeforeRecharge = store.getBalance('u_demo_001')
+const giftBeforeRecharge = store.getGiftBalance('u_demo_001')
 const rc = store.recharge({ userId: 'u_demo_001', amount: 500 })
 assertEqual(rc.gift, 80, '充值 500 送 80')
-assertEqual(store.getBalance('u_demo_001'), balBeforeRecharge + 580, '到账 580')
+assertEqual(store.getBalance('u_demo_001'), balBeforeRecharge + 500, '本金到账 500 进储值余额')
+assertEqual(store.getGiftBalance('u_demo_001'), giftBeforeRecharge + 80, '赠送 80 单独进赠送余额')
+assertEqual(store.getBalance('u_demo_001') + store.getGiftBalance('u_demo_001'), balBeforeRecharge + giftBeforeRecharge + 580, '到账合计 580')
 expectThrow(() => store.recharge({ userId: 'u_demo_001', amount: -10 }), 'AMOUNT_INVALID', '负数充值被拒绝')
 
 console.log('\n【9】预约与排队')
@@ -402,6 +405,57 @@ console.log('\n【18】会员管理 · 时间区间筛选（本地演示模式�
   assertEqual(onlyFrom[0].orderCount, 2, '只传开始日期：统计从现在起（含今天）')
   const onlyTo = store.searchMembers('', { to: day3 })
   assertEqual(onlyTo[0].orderCount, 2, '只传结束日期：统计到该日为止（3 天前 + 12 天前）')
+  store.reset()
+}
+
+console.log('\n【19】赠送余额（giftBalance）与扣款顺序')
+store.reset()
+{
+  // 新用户零余额
+  store.upsertUser({ id: 'u_gift', nickName: '赠送测试', balance: 0, giftBalance: 0 })
+  assertEqual(store.getGiftBalance('u_gift'), 0, '新用户赠送余额为 0')
+
+  // 充值 500 → 本金 500 / 赠送 80
+  const r = store.recharge({ userId: 'u_gift', amount: 500 })
+  assertEqual(store.getBalance('u_gift'), 500, '充值后储值本金 500')
+  assertEqual(store.getGiftBalance('u_gift'), 80, '充值后赠送余额 80')
+  assertEqual(r.giftBalance, 80, '充值返回值带 giftBalance')
+
+  // 下单 12 元：先扣赠送余额 → 赠送剩 68，本金不动
+  store.upsertUser({ id: 'u_gift', carNo: '苏A·GIFT1' })
+  const o1 = store.createOrder({ userId: 'u_gift', serviceId: 'svc_self', bayId: 'bay_1', carNo: '苏A·GIFT1' })
+  assertEqual(store.getGiftBalance('u_gift'), 68, '消费 12 先扣赠送余额 → 68')
+  assertEqual(store.getBalance('u_gift'), 500, '储值本金未动')
+  assertEqual(o1.giftUsed, 12, '订单记录本次用了 12 赠送余额')
+
+  // 赠送余额用完后，继续扣本金
+  store.upsertUser({ id: 'u_gift', giftBalance: 5 })
+  const o2 = store.createOrder({ userId: 'u_gift', serviceId: 'svc_self', bayId: 'bay_3', carNo: '苏A·GIFT1' })
+  assertEqual(store.getGiftBalance('u_gift'), 0, '赠送余额不足时清零')
+  assertEqual(store.getBalance('u_gift'), 493, '差 7 元从本金扣（500-7）')
+  assertEqual(o2.giftUsed, 5, '订单记录用了 5 赠送余额')
+
+  // 取消订单：按原来源退回 → 5 回赠送余额、7 回本金
+  store.cancelOrder(o2.id, '测试取消')
+  assertEqual(store.getGiftBalance('u_gift'), 5, '取消订单退回 5 到赠送余额')
+  assertEqual(store.getBalance('u_gift'), 500, '取消订单退回 7 到本金')
+
+  // 总余额不足校验：先释放 o1 占用的工位
+  store.cancelOrder(o1.id, '释放工位')
+  store.upsertUser({ id: 'u_gift', balance: 10, giftBalance: 5 })
+  expectThrow(() => store.createOrder({ userId: 'u_gift', serviceId: 'svc_manual_basic', bayId: 'bay_3', carNo: '苏A·GIFT1' }), 'BALANCE_NOT_ENOUGH', '总余额 15 元买 39 元服务被拦')
+
+  // 调整余额可以指定赠送类型
+  store.upsertUser({ id: 'u_gift', balance: 100, giftBalance: 0 })
+  store.adjustBalance('u_gift', 20, '赠送体验金', 'gift')
+  assertEqual(store.getGiftBalance('u_gift'), 20, '门店可单独调整赠送余额')
+  assertEqual(store.getBalance('u_gift'), 100, '调整赠送不影响储值本金')
+  expectThrow(() => store.adjustBalance('u_gift', -50, '扣爆', 'gift'), 'BALANCE_NOT_ENOUGH', '赠送余额扣成负数被拒')
+
+  // 会员列表带出两个余额
+  const m = store.searchMembers('GIFT1').find((x) => x.id === 'u_gift')
+  assertEqual(m.giftBalance, 20, '会员列表返回赠送余额')
+  assertEqual(m.totalBalance, 120, '会员列表返回可用合计 120')
   store.reset()
 }
 

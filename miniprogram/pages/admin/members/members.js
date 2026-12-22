@@ -14,6 +14,7 @@ Page({
     hasRange: false,
     members: [],
     totalBalance: '0.00',
+    totalGift: '0.00',
     totalSpent: '0.00',
 
     // 弹层
@@ -53,6 +54,10 @@ Page({
         carText: u.carNo ? u.carNo : '未绑定车牌',
         balance: Number(u.balance || 0),
         balanceText: util.money(u.balance),
+        gift: Number(u.giftBalance || 0),
+        giftText: util.money(u.giftBalance),
+        total: Number(u.totalBalance || Number(u.balance || 0) + Number(u.giftBalance || 0)),
+        totalText: util.money(Number(u.totalBalance || Number(u.balance || 0) + Number(u.giftBalance || 0))),
         orderCount: u.orderCount || 0,
         spent: Number(u.totalSpent || 0),
         spentText: util.money(u.totalSpent),
@@ -64,6 +69,7 @@ Page({
         members,
         hasRange: !!(from || to),
         totalBalance: util.money(members.reduce((s, m) => s + m.balance, 0)),
+        totalGift: util.money(members.reduce((s, m) => s + m.gift, 0)),
         totalSpent: util.money(members.reduce((s, m) => s + m.spent, 0)),
       })
 
@@ -151,6 +157,7 @@ Page({
           title: l.title,
           timeText: util.formatDateTime(l.time),
           balanceText: util.money(l.balance),
+          giftText: util.money(l.giftBalance || 0),
           amountText: util.money(Math.abs(Number(l.amount || 0))),
           positive: Number(l.amount || 0) >= 0,
         })),
@@ -170,7 +177,7 @@ Page({
     const mode = e.currentTarget.dataset.mode
     this.setData({
       adjMode: mode,
-      adjSubmitText: mode === 'add' ? '确认增加' : '确认扣减',
+      adjSubmitText: mode === 'add' ? '确认增加' : mode === 'gift' ? '确认赠送' : '确认扣减',
     })
   },
 
@@ -198,17 +205,22 @@ Page({
       return
     }
 
-    const signed = this.data.adjMode === 'add' ? amount : -amount
+    const isGift = this.data.adjMode === 'gift'
+    const signed = this.data.adjMode === 'sub' ? -amount : amount
+    const kindText = isGift ? '赠送余额' : '储值余额'
     const yes = await util.confirm(
-      `将为 ${cur.nickName} ${signed > 0 ? '增加' : '扣减'} ¥${util.money(amount)}\n原因：${reason}`,
+      `将为 ${cur.nickName} ${signed > 0 ? '增加' : '扣减'}${kindText} ¥${util.money(amount)}\n原因：${reason}`,
       '确认调整余额'
     )
     if (!yes) return
 
     this.setData({ submitting: true })
     try {
-      const res = await db.adjustBalance(cur.id, signed, reason)
-      util.toast('已调整，当前余额 ¥' + util.money(res.balance))
+      const res = await db.adjustBalance(cur.id, signed, reason, isGift ? 'gift' : 'balance')
+      const tip = isGift
+        ? '已调整，赠送余额 ¥' + util.money(res.giftBalance || 0)
+        : '已调整，当前余额 ¥' + util.money(res.balance)
+      util.toast(tip)
       this.setData({ adjAmount: '', adjReason: '', submitting: false })
       await this.load()
       this.loadLogs(cur.id)

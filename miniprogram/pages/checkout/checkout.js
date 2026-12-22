@@ -14,6 +14,9 @@ Page({
     payWay: 'balance',
     balance: 0,
     balanceText: '0.00',
+    giftBalance: 0,
+    giftText: '0.00',
+    totalBalanceText: '0.00',
     servicePrice: 0,
     servicePriceText: '0.00',
     canSubmit: false,
@@ -75,6 +78,10 @@ Page({
           idleCount: bays.filter((b) => b.status === 'idle').length,
           balance: summary.balance,
           balanceText: util.money(summary.balance),
+          giftBalance: Number(summary.giftBalance || 0),
+          giftText: util.money(summary.giftBalance),
+          totalBalance: Number(summary.totalBalance || (Number(summary.balance || 0) + Number(summary.giftBalance || 0))),
+          totalBalanceText: util.money(summary.totalBalance || (Number(summary.balance || 0) + Number(summary.giftBalance || 0))),
           plates,
           carNo: (profile && profile.carNo) || plates[0] || '',
           serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
@@ -143,9 +150,9 @@ Page({
       util.toast('请先选择服务、工位和车牌')
       return
     }
-    if (this.data.payWay === 'balance' && this.data.balance < this.data.servicePrice) {
+    if (this.data.payWay === 'balance' && this.data.totalBalance < this.data.servicePrice) {
       const go = await util.confirm(
-        `储值余额不足，还需 ¥${util.money(this.data.servicePrice - this.data.balance)}。是否去充值？`,
+        `储值余额不足，还需 ¥${util.money(this.data.servicePrice - this.data.totalBalance)}。是否去充值？`,
         '余额不足'
       )
       if (go) wx.navigateTo({ url: '/pages/recharge/recharge' })

@@ -20,6 +20,11 @@
       <view class="t-muted">储值余额</view>
     </view>
     <view class="assets__divider"></view>
+    <view class="assets__item" data-tab="balance" bindtap="goRecords">
+      <view class="assets__num assets__num--gift">¥{{giftText}}</view>
+      <view class="t-muted">赠送余额</view>
+    </view>
+    <view class="assets__divider"></view>
     <view class="assets__item" data-tab="orders" bindtap="goRecords">
       <view class="assets__num">{{orderCount}}</view>
       <view class="t-muted">洗车次数</view>

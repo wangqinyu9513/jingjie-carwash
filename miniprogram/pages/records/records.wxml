@@ -101,7 +101,16 @@
   <block wx:if="{{tab === 'balance'}}">
     <view class="card card--tight summary">
       <text class="t-muted">当前余额</text>
-      <view class="summary__num">¥{{balanceText}}</view>
+      <view class="summary__row">
+        <view class="summary__col">
+          <view class="summary__num">¥{{balanceText}}</view>
+          <view class="t-tiny">储值余额</view>
+        </view>
+        <view class="summary__col">
+          <view class="summary__num summary__num--gift">¥{{giftText}}</view>
+          <view class="t-tiny">赠送余额</view>
+        </view>
+      </view>
       <view class="btn-primary btn-sm summary__btn" bindtap="goRecharge">立即充值</view>
     </view>
 

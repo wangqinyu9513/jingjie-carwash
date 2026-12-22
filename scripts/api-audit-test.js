@@ -241,6 +241,7 @@ function seed() {
   coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'idle', sort: 2 })
   coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'idle', sort: 3 })
   coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  coll('services').set('svc_manual_basic', { _id: 'svc_manual_basic', name: '人工普洗', price: 39, duration: 40, status: 'on', sort: 2 })
   coll('queue').set('q1', { _id: 'q1', no: 'A01', status: 'waiting', userId: 'u_user', createdAt: t - 60000 })
   coll('orders').set('o1', { _id: 'o1', no: 'JJ001', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'paid', bayId: 'bay_1', payMethod: 'balance', createdAt: t - 300000 })
 }
@@ -465,6 +466,56 @@ async function main() {
   currentOpenid = 'oid_user'
   const userMembers = await api.main({ action: 'admin.members', payload: { from: '2026-01-01', to: '2026-01-31' } })
   assert(userMembers.code !== 0, '普通用户不能查会员', userMembers.code)
+
+  section('【13】赠送余额：先扣赠金、退款按来源、会员列表返回 giftBalance')
+  seed()
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 100, giftBalance: 30 }))
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1 })
+
+  const hs = await api.main({ action: 'home.summary', payload: {} })
+  assert(hs.data.balance === 100 && hs.data.giftBalance === 30 && hs.data.totalBalance === 130, 'home.summary 同时返回本金/赠送/合计', JSON.stringify([hs.data.balance, hs.data.giftBalance, hs.data.totalBalance]))
+
+  // 买 39 元：先扣 30 赠送，再扣 9 本金
+  const ord = await api.main({ action: 'order.create', payload: { serviceId: 'svc_manual_basic', bayId: 'bay_1' } })
+  assert(ord.code === 0, '余额支付下单成功', ord.code)
+  const u1 = coll('users').get('u_user')
+  assert(u1.giftBalance === 0 && u1.balance === 91, '先扣完赠送余额 30，再扣本金 9', JSON.stringify([u1.balance, u1.giftBalance]))
+  const oDoc = coll('orders').get(ord.data._id)
+  assert(oDoc && oDoc.giftUsed === 30 && oDoc.price === 39, '订单记录 giftUsed=30', oDoc && oDoc.giftUsed)
+
+  // 取消订单：30 退回赠送余额，9 退回本金
+  const cancel = await api.main({ action: 'order.cancel', payload: { orderId: ord.data._id } })
+  assert(cancel.code === 0, '取消订单成功')
+  const u2 = coll('users').get('u_user')
+  assert(u2.giftBalance === 30 && u2.balance === 100, '取消订单按来源退回：赠 30 本金 9', JSON.stringify([u2.balance, u2.giftBalance]))
+
+  // 赠送余额够付时只扣赠送
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1 })
+  const ord2 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1' } })
+  assert(ord2.code === 0, '12 元订单成功')
+  const u3 = coll('users').get('u_user')
+  assert(u3.giftBalance === 18 && u3.balance === 100, '赠送余额够付时本金不动（赠 18 / 本金 100）', JSON.stringify([u3.balance, u3.giftBalance]))
+
+  // 会员列表返回 giftBalance / totalBalance
+  currentOpenid = 'oid_owner'
+  const ml = await api.main({ action: 'admin.members', payload: {} })
+  const mu = ml.data.find((x) => x.id === 'u_user')
+  assert(mu && mu.giftBalance === 18 && mu.totalBalance === 118, 'admin.members 返回 giftBalance 与 totalBalance', mu && JSON.stringify([mu.giftBalance, mu.totalBalance]))
+
+  // 调整赠送余额
+  const adjGift = await api.main({ action: 'admin.member.adjust', payload: { userId: 'u_user', amount: 20, reason: '活动赠送', kind: 'gift' } })
+  assert(adjGift.code === 0 && adjGift.data.giftBalance === 38 && adjGift.data.balance === 100, '调整赠送余额不影响本金', adjGift.data && JSON.stringify(adjGift.data))
+  const adjNeg = await api.main({ action: 'admin.member.adjust', payload: { userId: 'u_user', amount: -50, reason: '扣爆', kind: 'gift' } })
+  assert(adjNeg.code !== 0, '赠送余额扣成负数被拒')
+
+  // 管理员强制释放工位：订单退款也按来源
+  coll('orders').set('o_gift', { _id: 'o_gift', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_manual_basic', serviceName: '人工普洗', price: 39, status: 'paid', bayId: 'bay_2', payMethod: 'balance', giftUsed: 20, createdAt: Date.now() })
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'busy', orderId: 'o_gift', sort: 2 })
+  const rel = await api.main({ action: 'admin.bay.release', payload: { bayId: 'bay_2', reason: '测试释放' } })
+  assert(rel.code === 0, '强制释放工位成功', rel.code)
+  const u4 = coll('users').get('u_user')
+  assert(u4.giftBalance === 58 && u4.balance === 119, '强制释放退款：赠 20 回赠金、19 回本金', JSON.stringify([u4.balance, u4.giftBalance]))
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

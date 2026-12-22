@@ -48,11 +48,14 @@
   flex: 1;
 }
 .assets__num {
-  font-size: 38rpx;
+  font-size: 34rpx;
   font-weight: 700;
   color: var(--ink);
   margin-bottom: 6rpx;
   letter-spacing: -1rpx;
+}
+.assets__num--gift {
+  color: #C2410C;
 }
 .assets__divider {
   width: 1rpx;

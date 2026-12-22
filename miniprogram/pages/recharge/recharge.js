@@ -17,6 +17,7 @@ Page({
     amount: 500,
     customAmount: '',
     balanceText: '0.00',
+    giftText: '0.00',
     payText: '500.00',
     giftText: '80.00',
     totalText: '580.00',
@@ -32,7 +33,10 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     try {
       const summary = await db.getHomeSummary(userId)
-      this.setData({ balanceText: util.money(summary.balance) })
+      this.setData({
+        balanceText: util.money(summary.balance),
+        giftText: util.money(summary.giftBalance),
+      })
     } catch (e) {
       // 余额加载失败不影响充值流程，静默处理
     }

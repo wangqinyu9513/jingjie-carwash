@@ -197,6 +197,8 @@ async function run() {
     check(typeof p.data.totalBalance === 'string', '余额合计已格式化')
     const m = p.data.members[0]
     check(!!m.balanceText && !!m.contactText && !!m.carText, '会员展示字段齐全')
+    check(typeof m.giftText === 'string' && typeof m.totalText === 'string', '会员卡带出赠送余额与可用合计')
+    check(typeof p.data.totalGift === 'string', '汇总栏有赠送余额合计')
 
     // 打开详情弹层
     await p.onOpen({ currentTarget: { dataset: { index: 0 } } })
@@ -208,6 +210,10 @@ async function run() {
     p.setData({ adjAmount: '', adjReason: '测试' })
     await p.onSubmitAdjust()
     check(p.data.current.balance === before, '金额为空时不写库')
+
+    // 调整赠送余额：受 wx.showModal 默认取消 影响不会真的写库，这里只验证模式切换文案
+    p.onMode({ currentTarget: { dataset: { mode: 'gift' } } })
+    check(p.data.adjMode === 'gift' && p.data.adjSubmitText === '确认赠送', '切到「赠送余额」模式按钮文案变化')
     p.closeSheet()
     check(p.data.current === null, '关闭弹层正常')
 

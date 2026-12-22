@@ -88,12 +88,22 @@
   text-align: center;
   padding: 36rpx 24rpx;
 }
+.summary__row {
+  display: flex;
+  justify-content: center;
+  margin: 10rpx 0 24rpx;
+}
+.summary__col {
+  flex: 1;
+}
 .summary__num {
-  font-size: 60rpx;
+  font-size: 52rpx;
   font-weight: 700;
   color: var(--ink);
-  margin: 10rpx 0 24rpx;
   letter-spacing: -1rpx;
+}
+.summary__num--gift {
+  color: #C2410C;
 }
 .summary__btn {
   display: inline-block;

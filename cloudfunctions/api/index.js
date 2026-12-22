@@ -294,6 +294,8 @@ async function homeSummary(payload, user) {
   ])
   return ok({
     balance: user.balance || 0,
+    giftBalance: user.giftBalance || 0,
+    totalBalance: Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100,
     runningOrder: orders.data[0] || null,
     bays: bays.data,
     // 置顶优先，其次 sort 小在前，再按时间倒序；只取前 5 条展示
@@ -382,26 +384,42 @@ async function orderCreate(payload, user) {
     photos: [],
   }
 
-  // 储值支付：原子扣款，余额不足会回滚工位
+  // 储值支付：先扣赠送余额，不足部分再扣储值本金；余额不足会回滚工位
   if (payMethod === 'balance') {
-    if ((user.balance || 0) < service.price) {
+    const price = Number(service.price || 0)
+    const gift = Number(user.giftBalance || 0)
+    const principal = Number(user.balance || 0)
+    if (Math.round((gift + principal) * 100) / 100 < price) {
       await db.collection(C.BAYS).doc(bayId).update({ data: { status: 'idle' } })
       return fail(402, '储值余额不足')
     }
-    const deduct = await db
-      .collection(C.USERS)
-      .where({ _id: user._id, balance: _.gte(service.price) })
-      .update({ data: { balance: _.inc(-service.price) } })
+    const useGift = Math.min(gift, price)
+    const usePrincipal = Math.round((price - useGift) * 100) / 100
+    // 条件更新：赠送余额够用则只扣赠送；否则赠送清零 + 本金扣差额
+    let deduct
+    if (usePrincipal <= 0) {
+      deduct = await db
+        .collection(C.USERS)
+        .where({ _id: user._id, giftBalance: _.gte(price) })
+        .update({ data: { giftBalance: _.inc(-price) } })
+    } else {
+      deduct = await db
+        .collection(C.USERS)
+        .where({ _id: user._id, balance: _.gte(usePrincipal) })
+        .update({ data: { balance: _.inc(-usePrincipal), giftBalance: _.inc(-useGift) } })
+    }
     if (!deduct.stats || deduct.stats.updated === 0) {
       await db.collection(C.BAYS).doc(bayId).update({ data: { status: 'idle' } })
       return fail(402, '余额不足，请充值后再试')
     }
+    order.giftUsed = useGift
     await db.collection(C.BALANCE_LOGS).add({
       data: {
         _openid: user._openid,
         userId: user._id,
         type: 'consume',
-        amount: -service.price,
+        amount: -price,
+        bonus: useGift,
         title: service.name,
         orderId,
         time: now(),
@@ -502,10 +520,12 @@ async function orderCancel(payload, user) {
     .where({ orderId })
     .update({ data: { status: 'idle', orderId: null } })
 
-  // 已支付的退回储值
+  // 已支付的退回储值：当时用了赠送余额的部分退回赠送余额
   if (wasPaid && order.payMethod === 'balance') {
+    const backGift = Math.min(Math.max(Number(order.giftUsed || 0), 0), Number(order.price || 0))
+    const backPrincipal = Math.round((Number(order.price || 0) - backGift) * 100) / 100
     await db.collection(C.USERS).doc(user._id).update({
-      data: { balance: _.inc(order.price) },
+      data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
     })
     await db.collection(C.BALANCE_LOGS).add({
       data: {
@@ -1205,6 +1225,7 @@ async function adminSummary(payload, user) {
     members: {
       total: users.length,
       balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
+      giftTotal: Math.round(users.reduce((s, u) => s + Number(u.giftBalance || 0), 0) * 100) / 100,
     },
     trend,
     recent,
@@ -1288,7 +1309,11 @@ async function adminBayRelease(payload, user) {
         data: { status: 'cancelled', cancelReason: reason || '门店强制释放工位', cancelledAt: now() },
       })
       if (order.payMethod === 'balance') {
-        await db.collection(C.USERS).doc(order.userId).update({ data: { balance: _.inc(order.price) } })
+        const backGift = Math.min(Math.max(Number(order.giftUsed || 0), 0), Number(order.price || 0))
+        const backPrincipal = Math.round((Number(order.price || 0) - backGift) * 100) / 100
+        await db.collection(C.USERS).doc(order.userId).update({
+          data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
+        })
         await db.collection(C.BALANCE_LOGS).add({
           data: {
             _openid: order._openid,
@@ -1539,7 +1564,11 @@ async function adminOrderRefund(payload, user) {
   }
 
   if (isBalance) {
-    await db.collection(C.USERS).doc(order.userId).update({ data: { balance: _.inc(order.price) } })
+    const backGift = Math.min(Math.max(Number(order.giftUsed || 0), 0), Number(order.price || 0))
+    const backPrincipal = Math.round((Number(order.price || 0) - backGift) * 100) / 100
+    await db.collection(C.USERS).doc(order.userId).update({
+      data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
+    })
     await db.collection(C.BALANCE_LOGS).add({
       data: {
         _openid: order._openid,
@@ -1634,6 +1663,8 @@ async function adminMembers(payload, user) {
       orderCount: mine.length,
       totalSpent: sumPrice(mine),
       lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
+      giftBalance: Number(u.giftBalance || 0),
+      totalBalance: Math.round((Number(u.balance || 0) + Number(u.giftBalance || 0)) * 100) / 100,
     })
   })
 
@@ -1648,6 +1679,7 @@ async function adminMemberAdjust(payload, user) {
   if (deny) return deny
 
   const { userId, amount, reason } = payload
+  const kind = payload.kind === 'gift' ? 'gift' : 'balance'
   const val = Math.round(Number(amount) * 100) / 100
   if (!val) return fail(400, '调整金额不能为 0')
   const why = String(reason || '').trim()
@@ -1656,24 +1688,26 @@ async function adminMemberAdjust(payload, user) {
   const res = await db.collection(C.USERS).doc(userId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '会员不存在')
 
-  const next = Math.round((Number(res.data.balance || 0) + val) * 100) / 100
-  if (next < 0) return fail(402, '调整后余额不能为负数')
+  const field = kind === 'gift' ? 'giftBalance' : 'balance'
+  const next = Math.round((Number(res.data[field] || 0) + val) * 100) / 100
+  if (next < 0) return fail(402, kind === 'gift' ? '调整后赠送余额不能为负数' : '调整后余额不能为负数')
 
-  await db.collection(C.USERS).doc(userId).update({ data: { balance: _.inc(val) } })
+  await db.collection(C.USERS).doc(userId).update({ data: { [field]: _.inc(val) } })
   await db.collection(C.BALANCE_LOGS).add({
     data: {
       _openid: res.data._openid,
       userId,
       type: 'adjust',
       amount: val,
-      balance: next,
-      title: `门店调整：${why}`,
+      balance: kind === 'gift' ? Number(res.data.balance || 0) : next,
+      giftBalance: kind === 'gift' ? next : Number(res.data.giftBalance || 0),
+      title: kind === 'gift' ? `门店调整（赠送余额）：${why}` : `门店调整：${why}`,
       orderId: '',
       time: now(),
     },
   })
-  await audit(user, 'member.adjust', `${res.data.nickName || userId} 余额 ${val > 0 ? '+' : ''}${val}（${why}）`)
-  return ok({ balance: next, amount: val })
+  await audit(user, 'member.adjust', `${res.data.nickName || userId} ${kind === 'gift' ? '赠送余额' : '余额'} ${val > 0 ? '+' : ''}${val}（${why}）`)
+  return ok({ balance: kind === 'gift' ? Number(res.data.balance || 0) : next, giftBalance: kind === 'gift' ? next : Number(res.data.giftBalance || 0), amount: val })
 }
 
 async function adminMemberLogs(payload, user) {

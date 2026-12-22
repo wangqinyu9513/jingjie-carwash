@@ -125,6 +125,8 @@ async function getHomeSummary(userId) {
   const running = orders.find((o) => o.status === 'in_progress' || o.status === 'paid')
   return {
     balance: store.getBalance(userId),
+    giftBalance: store.getGiftBalance(userId),
+    totalBalance: store.getTotalBalance(userId),
     runningOrder: running || null,
     bays: store.getBays(),
     notices: store.getNotices(),
@@ -470,11 +472,16 @@ async function searchMembers(keyword, range) {
 }
 
 /** 调整余额（必须带原因） */
-async function adjustBalance(userId, amount, reason) {
+/**
+ * 调整会员余额
+ * @param {string} [kind] 'balance'（默认，储值余额）| 'gift'（赠送余额）
+ */
+async function adjustBalance(userId, amount, reason, kind) {
+  const k = kind === 'gift' ? 'gift' : 'balance'
   if (isCloud()) {
-    return call('api', { action: 'admin.member.adjust', payload: { userId, amount, reason } })
+    return call('api', { action: 'admin.member.adjust', payload: { userId, amount, reason, kind: k } })
   }
-  return store.adjustBalance(userId, amount, reason)
+  return store.adjustBalance(userId, amount, reason, k)
 }
 
 /** 会员余额流水 */

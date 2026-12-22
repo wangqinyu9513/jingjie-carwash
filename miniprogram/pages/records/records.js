@@ -23,6 +23,7 @@ Page({
     bookings: [],
     logs: [],
     balanceText: '0.00',
+    giftText: '0.00',
   },
 
   onShow() {
@@ -69,6 +70,7 @@ Page({
           timeText: util.formatDateTime(l.time),
         })),
         balanceText: util.money(summary.balance),
+        giftText: util.money(summary.giftBalance),
       })
     } catch (e) {
       util.toast(e.message || '加载失败')

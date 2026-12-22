@@ -84,11 +84,14 @@ exports.main = async (event = {}) => {
     return { errcode: 0, errmsg: 'ok' }
   }
 
-  // 原子加余额
+  // 原子加余额：充值本金进储值余额，赠送金额单独进赠送余额
   await db.collection(C.USERS).doc(record.userId).update({
-    data: { balance: _.inc(total) },
+    data: {
+      balance: _.inc(Number(record.amount)),
+      giftBalance: _.inc(Number(record.gift || 0)),
+    },
   })
 
-  console.log('[pay-notify] 充值成功', { outTradeNo, total })
+  console.log('[pay-notify] 充值成功', { outTradeNo, total, principal: Number(record.amount), gift: Number(record.gift || 0) })
   return { errcode: 0, errmsg: 'ok' }
 }
