@@ -184,10 +184,6 @@ Page({
     wx.navigateTo({ url: '/pages/queue/queue' })
   },
 
-  goGallery() {
-    wx.navigateTo({ url: '/pages/gallery/gallery' })
-  },
-
   goMessages() {
     wx.navigateTo({ url: '/pages/messages/messages' })
   },

@@ -44,7 +44,7 @@
   letter-spacing: 1rpx;
 }
 
-/* 快捷入口四宫格 */
+/* 快捷入口两宫格 */
 .quick-grid {
   display: flex;
   flex-wrap: wrap;
@@ -52,7 +52,7 @@
   margin-bottom: 8rpx;
 }
 .quick {
-  width: 31.5%;
+  width: 48%;
   background: #ffffff;
   border: 1rpx solid var(--line);
   border-radius: 20rpx;
