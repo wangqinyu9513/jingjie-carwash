@@ -1,6 +1,5 @@
 const db = require('../../utils/db')
 const auth = require('../../utils/auth')
-const store = require('../../utils/store')
 const util = require('../../utils/util')
 
 Page({
@@ -11,6 +10,7 @@ Page({
     dateValue: '',
     slots: [],
     timeValue: '',
+    plates: [],
     carNo: '',
     remark: '',
     canSubmit: false,
@@ -30,20 +30,44 @@ Page({
     this.load()
   },
 
+  onShow() {
+    // 从「我的」绑定车牌后返回本页：重新拉一次车牌
+    if (this.inited) this.loadPlates()
+  },
+
+  async loadPlates() {
+    try {
+      const userId = auth.userId() || 'u_demo_001'
+      const profile = await db.getProfile(userId)
+      const plates = (profile && profile.plates) || []
+      const current = this.data.carNo
+      const carNo = current && plates.indexOf(current) >= 0
+        ? current
+        : (profile && profile.carNo) || plates[0] || ''
+      this.setData({ plates, carNo }, () => this.refreshSubmitState())
+    } catch (e) {
+      // 车牌加载失败不打断预约页其余内容
+    }
+  },
+
   async load() {
     const userId = auth.userId() || 'u_demo_001'
     try {
-      const catalog = await db.getCatalog()
+      const [catalog, profile] = await Promise.all([db.getCatalog(), db.getProfile(userId)])
       const services = catalog.services || []
-      const user = (store.getUser && store.getUser(userId)) || {}
+      const plates = (profile && profile.plates) || []
       const preselected = services.find((s) => s.id === this.presetServiceId)
       this.setData(
         {
           services,
+          plates,
           serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
-          carNo: user.carNo || '',
+          carNo: (profile && profile.carNo) || plates[0] || '',
         },
-        () => this.refreshSubmitState()
+        () => {
+          this.inited = true
+          this.refreshSubmitState()
+        }
       )
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -69,8 +93,14 @@ Page({
     this.setData({ timeValue: e.currentTarget.dataset.value }, () => this.refreshSubmitState())
   },
 
-  onCarNo(e) {
-    this.setData({ carNo: (e.detail.value || '').toUpperCase() }, () => this.refreshSubmitState())
+  /** 选择已绑定的车牌 */
+  onPlate(e) {
+    this.setData({ carNo: e.currentTarget.dataset.plate }, () => this.refreshSubmitState())
+  },
+
+  /** 未绑定车牌：去「我的」绑定 */
+  goProfile() {
+    wx.switchTab({ url: '/pages/profile/profile' })
   },
 
   onRemark(e) {
@@ -78,8 +108,12 @@ Page({
   },
 
   async onSubmit() {
+    if (!this.data.plates.length) {
+      util.toast('请先在「我的」绑定车牌')
+      return
+    }
     if (!this.data.canSubmit) {
-      util.toast('请选择项目、日期、时段并填写车牌')
+      util.toast('请选择项目、日期、时段和车牌')
       return
     }
     const logged = await auth.requireLogin('预约需要先登录')
@@ -88,8 +122,6 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     this.setData({ submitting: true })
     try {
-      if (store.upsertUser) store.upsertUser({ id: userId, carNo: this.data.carNo })
-
       const day = this.data.days.find((d) => d.value === this.data.dateValue)
       await db.createBooking({
         userId,

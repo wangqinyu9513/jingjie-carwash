@@ -1,6 +1,5 @@
 const db = require('../../utils/db')
 const auth = require('../../utils/auth')
-const store = require('../../utils/store')
 const util = require('../../utils/util')
 
 Page({
@@ -10,6 +9,7 @@ Page({
     idleCount: 0,
     serviceId: '',
     bayId: '',
+    plates: [],
     carNo: '',
     payWay: 'balance',
     balance: 0,
@@ -26,13 +26,38 @@ Page({
     this.load()
   },
 
+  onShow() {
+    // 用户可能去「我的」绑定车牌后返回本页：每次显示重新拉一次车牌
+    if (this.inited) this.loadPlates()
+  },
+
+  /** 只刷新车牌列表：未选过车牌时默认选用户默认车牌 */
+  async loadPlates() {
+    try {
+      const userId = auth.userId() || 'u_demo_001'
+      const profile = await db.getProfile(userId)
+      const plates = (profile && profile.plates) || []
+      const current = this.data.carNo
+      const carNo = current && plates.indexOf(current) >= 0
+        ? current
+        : (profile && profile.carNo) || plates[0] || ''
+      this.setData({ plates, carNo }, () => this.refreshSubmitState())
+    } catch (e) {
+      // 车牌加载失败不打断下单页其余内容
+    }
+  },
+
   async load() {
     const userId = auth.userId() || 'u_demo_001'
     try {
-      const [catalog, summary] = await Promise.all([db.getCatalog(), db.getHomeSummary(userId)])
+      const [catalog, summary, profile] = await Promise.all([
+        db.getCatalog(),
+        db.getHomeSummary(userId),
+        db.getProfile(userId),
+      ])
       const services = catalog.services || []
       const bays = catalog.bays || []
-      const user = (store.getUser && store.getUser(userId)) || {}
+      const plates = (profile && profile.plates) || []
 
       const firstIdle = bays.find((b) => b.status === 'idle')
       const preselected = services.find((s) => s.id === this.presetServiceId)
@@ -50,13 +75,17 @@ Page({
           idleCount: bays.filter((b) => b.status === 'idle').length,
           balance: summary.balance,
           balanceText: util.money(summary.balance),
-          carNo: user.carNo || '',
+          plates,
+          carNo: (profile && profile.carNo) || plates[0] || '',
           serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
           servicePrice: preselected ? preselected.price : services[0] ? services[0].price : 0,
           servicePriceText: util.money(preselected ? preselected.price : services[0] ? services[0].price : 0),
           bayId,
         },
-        () => this.refreshSubmitState()
+        () => {
+          this.inited = true
+          this.refreshSubmitState()
+        }
       )
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -91,8 +120,14 @@ Page({
     this.setData({ bayId: id }, () => this.refreshSubmitState())
   },
 
-  onCarNo(e) {
-    this.setData({ carNo: (e.detail.value || '').toUpperCase() }, () => this.refreshSubmitState())
+  /** 选择已绑定的车牌 */
+  onPlate(e) {
+    this.setData({ carNo: e.currentTarget.dataset.plate }, () => this.refreshSubmitState())
+  },
+
+  /** 未绑定车牌：去「我的」绑定 */
+  goProfile() {
+    wx.switchTab({ url: '/pages/profile/profile' })
   },
 
   onPayWay(e) {
@@ -100,8 +135,12 @@ Page({
   },
 
   async onSubmit() {
+    if (!this.data.plates.length) {
+      util.toast('请先在「我的」绑定车牌')
+      return
+    }
     if (!this.data.canSubmit) {
-      util.toast('请先选择服务、工位并填写车牌')
+      util.toast('请先选择服务、工位和车牌')
       return
     }
     if (this.data.payWay === 'balance' && this.data.balance < this.data.servicePrice) {
@@ -120,9 +159,6 @@ Page({
     this.setData({ submitting: true })
 
     try {
-      // 先持久化车牌，下次自动带出
-      if (store.upsertUser) store.upsertUser({ id: userId, carNo: this.data.carNo })
-
       const order = await db.createOrder({
         userId,
         serviceId: this.data.serviceId,

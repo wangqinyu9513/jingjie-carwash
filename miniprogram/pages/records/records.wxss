@@ -73,10 +73,15 @@
   font-size: 26rpx;
 }
 
+.empty__text {
+  display: block;
+  font-size: 28rpx;
+  color: #8A94A6;
+}
 .empty__btn {
   display: inline-block;
-  margin-top: 28rpx;
-  padding: 0 44rpx;
+  margin-top: 40rpx;
+  padding: 0 48rpx;
 }
 
 .summary {

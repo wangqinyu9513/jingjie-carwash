@@ -88,3 +88,17 @@
   padding: 8rpx 0 16rpx;
   line-height: 1.6;
 }
+
+/* 未绑定车牌的引导卡片 */
+.plate-guide {
+  text-align: center;
+  padding: 40rpx 24rpx;
+}
+.plate-guide__btn {
+  display: inline-block;
+  margin-top: 28rpx;
+  padding: 0 48rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  font-size: 28rpx;
+}

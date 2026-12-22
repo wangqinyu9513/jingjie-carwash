@@ -36,7 +36,7 @@ const SHOP = {
   branch: '城东旗舰店',
   address: '请在此填写门店真实地址',
   hours: '08:00 - 21:00',
-  phone: '',
+  phone: '13451877452',
   latitude: null,
   longitude: null,
   bays: 3,

@@ -15,17 +15,17 @@
 
   <!-- 资产 -->
   <view class="card assets">
-    <view class="assets__item" bindtap="goRecords">
+    <view class="assets__item" data-tab="balance" bindtap="goRecords">
       <view class="assets__num">¥{{balanceText}}</view>
       <view class="t-muted">储值余额</view>
     </view>
     <view class="assets__divider"></view>
-    <view class="assets__item" bindtap="goRecords">
+    <view class="assets__item" data-tab="orders" bindtap="goRecords">
       <view class="assets__num">{{orderCount}}</view>
       <view class="t-muted">洗车次数</view>
     </view>
     <view class="assets__divider"></view>
-    <view class="assets__item" bindtap="goRecords">
+    <view class="assets__item" data-tab="bookings" bindtap="goRecords">
       <view class="assets__num">{{bookingCount}}</view>
       <view class="t-muted">预约中</view>
     </view>
@@ -42,10 +42,10 @@
     <view class="menu__item" bindtap="onEditCar">
       <text class="menu__icon">🚗</text>
       <text class="flex1">我的车牌</text>
-      <text class="t-muted">{{user.carNo || '未绑定'}}</text>
+      <text class="t-muted">{{plateSummary}}</text>
       <text class="menu__arrow">›</text>
     </view>
-    <view class="menu__item" bindtap="goRecords">
+    <view class="menu__item" data-tab="orders" bindtap="goRecords">
       <text class="menu__icon">🧾</text>
       <text class="flex1">我的记录</text>
       <text class="menu__arrow">›</text>

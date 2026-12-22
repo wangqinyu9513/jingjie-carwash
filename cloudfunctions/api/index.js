@@ -84,6 +84,7 @@ async function ensureUser(oid) {
     avatarUrl: '',
     phone: '',
     carNo: '',
+    plates: [],
     balance: 0,
     memberLevel: 'normal',
     createdAt: now(),
@@ -166,6 +167,55 @@ async function authBindPhone(payload, user) {
     token: makeNo('TK'),
     phone: phone.slice(0, 3) + '****' + phone.slice(-4),
   })
+}
+
+/* ------------------------------ 用户资料 / 车牌 ------------------------------ */
+
+/** 车牌规范化：大写、去空格、去重 */
+function normalizePlates(input) {
+  const out = []
+  ;(Array.isArray(input) ? input : []).forEach((p) => {
+    const v = String(p || '').trim().toUpperCase().replace(/\s+/g, '')
+    if (v && out.indexOf(v) < 0) out.push(v)
+  })
+  return out
+}
+
+/** 资料视图：兼容老用户只有 carNo 没有 plates 的情况 */
+function profileView(user, platesOverride) {
+  const plates = Array.isArray(platesOverride)
+    ? platesOverride
+    : normalizePlates(
+        Array.isArray(user.plates) && user.plates.length ? user.plates : (user.carNo ? [user.carNo] : [])
+      )
+  const carNo = plates.indexOf(user.carNo) >= 0 ? user.carNo : (plates[0] || '')
+  return {
+    userId: user._id,
+    nickName: user.nickName || '',
+    phone: user.phone || '',
+    plates,
+    carNo,
+  }
+}
+
+async function userProfile(payload, user) {
+  return ok(profileView(user))
+}
+
+/**
+ * 保存车牌列表与默认车牌（一个用户可绑多辆车）。
+ * 校验：最多 4 辆；车牌 5-10 位，只允许汉字 / 字母 / 数字 / ·；默认车牌必须在列表内。
+ */
+async function userPlatesSet(payload, user) {
+  const plates = normalizePlates(payload.plates)
+  if (!plates.length) return fail(400, '至少保留一个车牌')
+  if (plates.length > 4) return fail(400, '最多绑定 4 辆车')
+  const bad = plates.find((p) => p.length < 5 || p.length > 10 || !/^[0-9A-Z\u4e00-\u9fa5·]+$/.test(p))
+  if (bad) return fail(400, `车牌格式不正确：${bad}`)
+  let carNo = String(payload.carNo || '').trim().toUpperCase().replace(/\s+/g, '')
+  if (plates.indexOf(carNo) < 0) carNo = plates[0]
+  await db.collection(C.USERS).doc(user._id).update({ data: { plates, carNo, updatedAt: now() } })
+  return ok(profileView(user, plates))
 }
 
 /* ------------------------------ 目录 ------------------------------ */
@@ -1317,6 +1367,8 @@ const ROUTES = {
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
+  'user.profile': auth(userProfile),
+  'user.plates.set': auth(userPlatesSet),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),

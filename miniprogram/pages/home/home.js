@@ -14,6 +14,7 @@ Page({
     hotServices: [],
     notices: [],
     isLoggedIn: false,
+    refreshing: false,
   },
 
   onLoad() {
@@ -51,8 +52,16 @@ Page({
     }
   },
 
-  /** 刷新动态状态：余额、进行中订单、工位、公告 */
+  /** 手动点「刷新」：真正重新拉取工位状态，并给出反馈 */
+  async onRefreshTap() {
+    if (this.data.refreshing) return
+    const success = await this.refresh()
+    if (success) util.toast('工位状态已更新')
+  },
+
+  /** 刷新动态状态：余额、进行中订单、工位、公告；返回是否成功 */
   async refresh() {
+    this.setData({ refreshing: true })
     // cloud 模式下若无本地登录态，先尝试静默登录（只拿身份，不读昵称/手机号）
     if (!auth.isLoggedIn()) {
       try {
@@ -82,8 +91,12 @@ Page({
         notices,
       })
       this.startCountdown()
+      return true
     } catch (e) {
       util.toast(e.message || '刷新失败')
+      return false
+    } finally {
+      this.setData({ refreshing: false })
     }
   },
 

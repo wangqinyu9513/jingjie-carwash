@@ -64,7 +64,7 @@ function seed() {
       branch: '城东旗舰店',
       address: '📌 门店详细地址待配置（在 utils/store.js 的 shop 中修改）',
       hours: '08:00 - 21:00',
-      phone: '',
+      phone: '13451877452',
       latitude: null,
       longitude: null,
       bays: 3,
@@ -149,6 +149,7 @@ function seed() {
         avatarUrl: '',
         phone: '',
         carNo: '',
+        plates: [],
         balance: 168.5,
         isMember: false,
         createdAt: t - 86400000 * 30,
@@ -283,6 +284,41 @@ function upsertUser(user) {
   db.users[user.id] = Object.assign({}, old, user)
   write(db)
   return clone(db.users[user.id])
+}
+
+/** 用户资料：车牌列表 + 默认车牌（与云端 user.profile 返回结构一致） */
+function getProfile(userId) {
+  const u = getUser(userId) || {}
+  const list = Array.isArray(u.plates) ? u.plates.slice() : (u.carNo ? [u.carNo] : [])
+  return {
+    userId,
+    nickName: u.nickName || '',
+    phone: u.phone || '',
+    plates: list,
+    carNo: u.carNo || list[0] || '',
+  }
+}
+
+/** 保存车牌列表与默认车牌（本地模式） */
+function savePlates(userId, plates, carNo) {
+  const list = normalizePlates(plates)
+  if (!list.length) fail('PLATES_EMPTY', '至少保留一个车牌')
+  const def = list.indexOf(carNo) >= 0 ? carNo : list[0]
+  const db = read()
+  const old = db.users[userId] || { id: userId, balance: 0, createdAt: now() }
+  db.users[userId] = Object.assign({}, old, { plates: list, carNo: def })
+  write(db)
+  return getProfile(userId)
+}
+
+/** 车牌规范化：大写、去空格、去重，最多 4 个 */
+function normalizePlates(plates) {
+  const out = []
+  ;(Array.isArray(plates) ? plates : []).forEach((p) => {
+    const v = String(p || '').trim().toUpperCase().replace(/\s+/g, '')
+    if (v && out.indexOf(v) < 0) out.push(v)
+  })
+  return out.slice(0, 4)
 }
 
 /** 余额变动并落流水，amount 为负数表示扣款 */
@@ -1098,6 +1134,8 @@ module.exports = {
   getBays,
   getNotices,
   getUser,
+  getProfile,
+  savePlates,
   getBalance,
   upsertUser,
   changeBalance,

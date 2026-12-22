@@ -25,13 +25,15 @@ Page({
     balanceText: '0.00',
   },
 
-  onLoad() {
-    const app = getApp()
-    const tab = (app.globalData && app.globalData.recordsTab) || 'orders'
-    this.setData({ tab })
-  },
-
   onShow() {
+    // 外部入口（我的 → 预约中 / 预约成功）带过来的 tab：一次性生效并清掉，
+    // 否则之后从别处进来会落到上次停留的 tab（用户反馈的「跳错 tab」）
+    const app = getApp()
+    const pending = app && app.globalData && app.globalData.recordsTab
+    if (pending) {
+      this.setData({ tab: pending })
+      app.globalData.recordsTab = ''
+    }
     this.loadAll()
   },
 
@@ -84,10 +86,7 @@ Page({
   },
 
   onTab(e) {
-    const tab = e.currentTarget.dataset.value
-    this.setData({ tab })
-    const app = getApp()
-    if (app.globalData) app.globalData.recordsTab = tab
+    this.setData({ tab: e.currentTarget.dataset.value })
   },
 
   onOrderFilter(e) {

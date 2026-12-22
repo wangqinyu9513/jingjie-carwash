@@ -65,12 +65,16 @@
       <view class="quick__icon">🎫</view>
       <text class="quick__text">现场排号</text>
     </view>
+    <view class="quick" bindtap="goRecords">
+      <view class="quick__icon">🧾</view>
+      <text class="quick__text">我的订单</text>
+    </view>
   </view>
 
   <!-- 工位实时状态 -->
   <view class="section-head">
     <text class="section-title">工位状态</text>
-    <text class="section-more" bindtap="refresh">刷新</text>
+    <text class="section-more {{refreshing ? 'is-loading' : ''}}" bindtap="onRefreshTap">{{refreshing ? '刷新中…' : '刷新'}}</text>
   </view>
   <view class="card">
     <view class="bay-item" wx:for="{{bays}}" wx:key="id">

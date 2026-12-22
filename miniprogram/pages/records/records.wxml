@@ -62,7 +62,7 @@
 
     <view class="empty" wx:if="{{orders.length === 0}}">
       <text class="empty__icon">🧾</text>
-      <text>还没有订单</text>
+      <view class="empty__text">还没有订单</view>
       <view class="btn-ghost empty__btn" bindtap="goServices">去看看服务</view>
     </view>
   </block>
@@ -92,7 +92,7 @@
 
     <view class="empty" wx:if="{{bookings.length === 0}}">
       <text class="empty__icon">📅</text>
-      <text>暂无预约</text>
+      <view class="empty__text">暂无预约</view>
       <view class="btn-ghost empty__btn" bindtap="goBooking">立即预约</view>
     </view>
   </block>

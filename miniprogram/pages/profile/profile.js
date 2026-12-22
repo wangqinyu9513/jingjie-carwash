@@ -21,6 +21,8 @@ Page({
     dataSourceText: '本机演示数据',
     isStaff: false,
     roleText: '',
+    plates: [],
+    plateSummary: '未绑定',
   },
 
   onShow() {
@@ -38,24 +40,34 @@ Page({
     const userId = auth.userId() || CURRENT_USER
 
     try {
-      const [summary, orders, bookings, notices] = await Promise.all([
+      const [summary, orders, bookings, notices, profile, catalog] = await Promise.all([
         db.getHomeSummary(userId),
         db.listOrders(userId),
         db.listBookings(userId),
         db.listMessages(userId),
+        db.getProfile(userId),
+        db.getCatalog(),
       ])
 
-      const user = (store.getUser && store.getUser(userId)) || {}
+      const plates = (profile && profile.plates) || []
+      const carNo = (profile && profile.carNo) || plates[0] || ''
+      const user = {
+        nickName: (profile && profile.nickName) || '',
+        phone: (profile && profile.phone) || '',
+        carNo,
+      }
 
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
         user,
+        plates,
+        plateSummary: plates.length > 1 ? `${carNo} 等 ${plates.length} 辆` : (carNo || '未绑定'),
         avatarText: (user.nickName || '净').slice(0, 1),
         balanceText: util.money(summary.balance),
         orderCount: (orders || []).filter((o) => o.status === 'done').length,
         bookingCount: (bookings || []).filter((b) => b.status === 'confirmed').length,
         unreadCount: (notices || []).filter((n) => !n.read).length,
-        shop: summary.notices ? store.getShop() : {},
+        shop: (catalog && catalog.shop) || {},
         showDebug: !isCloud,
         dataSourceText: isCloud ? '云端数据' : '本机演示数据',
         isStaff: staff.isStaff(),
@@ -74,7 +86,11 @@ Page({
     wx.navigateTo({ url: '/pages/recharge/recharge' })
   },
 
-  goRecords() {
+  /** 跳记录页并指定 tab：balance 储值流水 / orders 洗车订单 / bookings 我的预约 */
+  goRecords(e) {
+    const tab = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) || 'orders'
+    const app = getApp()
+    if (app && app.globalData) app.globalData.recordsTab = tab
     wx.switchTab({ url: '/pages/records/records' })
   },
 
@@ -91,30 +107,99 @@ Page({
     wx.navigateTo({ url: '/pages/admin/index/index' })
   },
 
-  /** 绑定/修改车牌 */
+  /** 车牌是否合法：5-10 位，只允许汉字 / 字母 / 数字 / · */
+  isValidPlate(p) {
+    const v = String(p || '')
+    return v.length >= 5 && v.length <= 10 && /^[0-9A-Z\u4e00-\u9fa5·]+$/.test(v)
+  },
+
+  /** 保存车牌列表与默认车牌 */
+  async savePlates(plates, carNo) {
+    try {
+      await db.savePlates(plates, carNo)
+      util.toast('车牌已保存')
+      this.load()
+    } catch (e) {
+      util.toast(e.message || '保存失败')
+    }
+  },
+
+  /** 车牌管理：切换默认车牌 / 添加车辆 / 删除车辆（最多 4 辆） */
   async onEditCar() {
-    const user = this.data.user || {}
+    const plates = this.data.plates || []
+    if (!plates.length) {
+      this.addPlate()
+      return
+    }
+    const items = plates.map((p) => `设为默认：${p}`)
+    items.push('＋ 添加车牌')
+    if (plates.length > 1) items.push('删除车牌')
+    wx.showActionSheet({
+      itemList: items,
+      success: (res) => {
+        const idx = res.tapIndex
+        if (idx < plates.length) {
+          if (plates[idx] === this.data.user.carNo) {
+            util.toast('当前已是默认车牌')
+            return
+          }
+          this.savePlates(plates, plates[idx])
+        } else if (idx === plates.length) {
+          this.addPlate()
+        } else {
+          this.chooseDeletePlate()
+        }
+      },
+    })
+  },
+
+  /** 添加一辆车并设为默认车牌 */
+  addPlate() {
+    if ((this.data.plates || []).length >= 4) {
+      util.toast('最多绑定 4 辆车')
+      return
+    }
     wx.showModal({
-      title: '绑定车牌',
+      title: '添加车牌',
       editable: true,
       placeholderText: '例如 苏A·8D6K2',
-      content: user.carNo || '',
       confirmColor: '#0B6E8F',
-      success: async (res) => {
+      success: (res) => {
         if (!res.confirm) return
-        const carNo = (res.content || '').trim().toUpperCase()
-        if (carNo.length < 5) {
-          util.toast('请输入完整车牌号')
+        const plate = String(res.content || '').trim().toUpperCase().replace(/\s+/g, '')
+        if (!this.isValidPlate(plate)) {
+          util.toast('请输入 5-10 位车牌号，如 苏A·8D6K2')
           return
         }
-        try {
-          const userId = auth.userId() || CURRENT_USER
-          if (store.upsertUser) store.upsertUser({ id: userId, carNo })
-          util.toast('车牌已保存')
-          this.load()
-        } catch (e) {
-          util.toast(e.message || '保存失败')
+        const plates = (this.data.plates || []).slice()
+        if (plates.indexOf(plate) >= 0) {
+          util.toast('这个车牌已经添加过了')
+          return
         }
+        plates.push(plate)
+        this.savePlates(plates, plate)
+      },
+    })
+  },
+
+  /** 选择要删除的车牌 */
+  chooseDeletePlate() {
+    const plates = this.data.plates || []
+    wx.showActionSheet({
+      itemList: plates.map((p) => `删除 ${p}`),
+      success: (res) => {
+        const plate = plates[res.tapIndex]
+        wx.showModal({
+          title: '删除车牌',
+          content: `确定删除车牌 ${plate} 吗？`,
+          confirmColor: '#D9534F',
+          success: (m) => {
+            if (!m.confirm) return
+            const rest = plates.filter((p) => p !== plate)
+            const carNo = this.data.user.carNo === plate ? (rest[0] || '') : this.data.user.carNo
+            this.savePlates(rest, carNo)
+          },
+        })
       },
     })
   },

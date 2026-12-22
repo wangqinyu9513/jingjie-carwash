@@ -187,9 +187,25 @@ async function listPhotos() {
   return store.getPhotos()
 }
 
+/** 当前用户资料：车牌列表 plates + 默认车牌 carNo（云/本地同构） */
+async function getProfile(userId) {
+  if (isCloud()) {
+    return call('api', { action: 'user.profile' })
+  }
+  return store.getProfile(userId || 'u_demo_001')
+}
+
 /* ------------------------------------------------------------------ *
  * 写接口
  * ------------------------------------------------------------------ */
+
+/** 保存车牌列表与默认车牌 */
+async function savePlates(plates, carNo) {
+  if (isCloud()) {
+    return call('api', { action: 'user.plates.set', payload: { plates, carNo } })
+  }
+  return store.savePlates('u_demo_001', plates, carNo)
+}
 
 /**
  * 创建订单（含储值扣款）
@@ -438,6 +454,8 @@ module.exports = {
   makeOrderId,
   getCatalog,
   getHomeSummary,
+  getProfile,
+  savePlates,
   listOrders,
   getOrder,
   listBookings,

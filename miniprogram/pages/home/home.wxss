@@ -44,7 +44,7 @@
   letter-spacing: 1rpx;
 }
 
-/* 快捷入口两宫格 */
+/* 快捷入口三宫格：等宽 3 列，图标加圆形底衬，去掉中间过大的空隙 */
 .quick-grid {
   display: flex;
   flex-wrap: wrap;
@@ -52,27 +52,36 @@
   margin-bottom: 8rpx;
 }
 .quick {
-  width: 48%;
+  width: 31.5%;
+  box-sizing: border-box;
   background: #ffffff;
   border: 1rpx solid var(--line);
   border-radius: 20rpx;
-  padding: 24rpx 8rpx;
+  padding: 28rpx 8rpx 24rpx;
   margin-bottom: 20rpx;
   text-align: center;
   box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+  transition: transform 0.12s ease;
 }
 .quick:active {
   background: var(--brand-soft);
+  transform: scale(0.97);
 }
 .quick__icon {
-  font-size: 44rpx;
-  line-height: 1.2;
+  width: 76rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  font-size: 40rpx;
 }
 .quick__text {
   display: block;
-  font-size: 22rpx;
-  color: var(--sub);
-  margin-top: 10rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 12rpx;
 }
 
 /* 工位列表 */
