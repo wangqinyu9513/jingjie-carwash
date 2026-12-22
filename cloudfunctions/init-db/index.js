@@ -29,6 +29,10 @@ const COLLECTIONS = [
   'settings',
   // 门店管理操作日志（谁在什么时候改了工位/订单/余额）
   'admin_logs',
+  // 审计与运营统计（2026-12-22 新增）
+  'audit_logs',
+  'device_usage',
+  'dau_daily',
 ]
 
 const SHOP = {

@@ -102,7 +102,32 @@ App({
     }
   },
 
+  onShow(options) {
+    // 审计/运营：每次进入小程序上报一次访问（云开发由云函数统一计数，本地演示走 storage）
+    this.reportVisit(options || {})
+  },
+
   onError(err) {
     console.error('[净界] 未捕获异常', err)
+  },
+
+  /** 记录访问（fire-and-forget，失败不打扰用户） */
+  reportVisit(options) {
+    const g = this.globalData
+    try {
+      if (g.dataSource === 'cloud') {
+        // 选一个确定存在的 action 携带 visit 标记：云函数会在审计里顺带做 DAU 统计。
+        // onShow 可能被反复触发（切后台回来），5 分钟内不重复上报，避免刷高访问量。
+        const dbMod = require('./utils/db')
+        if (Date.now() - dbMod.lastVisitAt() < 5 * 60 * 1000) return
+        dbMod
+          .call('api', { action: 'catalog.get', payload: { visit: true, scene: (options && options.scene) || '' } })
+          .catch(() => {})
+      } else {
+        require('./utils/store').recordVisitLocal()
+      }
+    } catch (e) {
+      console.warn('[净界] 访问上报失败', e)
+    }
   },
 })

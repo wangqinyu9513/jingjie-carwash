@@ -7,8 +7,9 @@
     "verify": "node scripts/verify.js",
     "test": "node scripts/logic-test.js",
     "test:admin": "node scripts/admin-smoke.js",
+    "test:api": "node scripts/api-audit-test.js",
     "check:template": "node scripts/template-check.js",
-    "check": "npm run verify && npm run check:template && npm test && npm run test:admin",
+    "check": "npm run verify && npm run check:template && npm test && npm run test:admin && npm run test:api",
     "compile": "node scripts/compile-check.js"
   },
   "devDependencies": {

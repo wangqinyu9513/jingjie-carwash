@@ -1,0 +1,215 @@
+.hero__unit {
+  font-size: 26rpx;
+  font-weight: 500;
+  margin-left: 8rpx;
+  opacity: 0.85;
+}
+
+/* 指标卡 */
+.metrics {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+.metric {
+  width: 23.5%;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 20rpx;
+  padding: 22rpx 6rpx;
+  text-align: center;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.metric__num {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #16222E;
+  line-height: 1.2;
+}
+.metric__num--accent { color: #FF7A45; }
+.metric__num--ok { color: #0B6E8F; }
+.metric__num--muted { color: #8A94A6; }
+.metric__label {
+  font-size: 22rpx;
+  color: #8A94A6;
+  margin-top: 8rpx;
+}
+
+/* 角色分布 */
+.role-row { display: flex; justify-content: space-between; }
+.role-item { text-align: center; flex: 1; }
+.role-num {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #16222E;
+}
+.role-num--owner { color: #B45309; }
+.role-num--staff { color: #0B6E8F; }
+.role-num--phone { color: #16A34A; }
+
+/* 日活趋势 */
+.trend {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 220rpx;
+  padding-top: 12rpx;
+}
+.trend__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+.trend__value {
+  font-size: 20rpx;
+  color: #4A5A6A;
+  margin-bottom: 6rpx;
+}
+.trend__track {
+  width: 26rpx;
+  height: 132rpx;
+  background: #F1F5F9;
+  border-radius: 8rpx;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.trend__bar {
+  width: 100%;
+  background: linear-gradient(180deg, #3AA8C9 0%, #0B6E8F 100%);
+  border-radius: 8rpx 8rpx 0 0;
+  min-height: 4rpx;
+}
+.trend__label {
+  font-size: 20rpx;
+  color: #8A94A6;
+  margin-top: 10rpx;
+}
+
+/* 接口排行 */
+.top-row {
+  display: flex;
+  align-items: center;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+.top-row:last-child { border-bottom: none; }
+.top-row__name { font-size: 26rpx; color: #16222E; font-weight: 600; }
+.top-row__bar {
+  height: 10rpx;
+  background: #F1F5F9;
+  border-radius: 5rpx;
+  margin-top: 10rpx;
+  overflow: hidden;
+}
+.top-row__fill {
+  height: 100%;
+  background: #0B6E8F;
+  border-radius: 5rpx;
+}
+.top-row__count {
+  font-size: 24rpx;
+  color: #4A5A6A;
+  margin-left: 16rpx;
+  flex-shrink: 0;
+}
+.top-row__fail {
+  font-size: 22rpx;
+  color: #DC2626;
+  margin-left: 14rpx;
+  flex-shrink: 0;
+}
+
+/* 筛选 */
+.filters { margin-bottom: 8rpx; }
+.tabs { white-space: nowrap; margin-bottom: 12rpx; }
+.tab {
+  display: inline-block;
+  padding: 10rpx 26rpx;
+  margin-right: 12rpx;
+  border-radius: 999rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  color: #4A5A6A;
+  font-size: 24rpx;
+}
+.tab.is-active {
+  background: #0B6E8F;
+  color: #FFFFFF;
+  border-color: #0B6E8F;
+  font-weight: 600;
+}
+
+/* 审计卡 */
+.audit-card {
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 20rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 16rpx;
+  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+}
+.audit-card__top {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10rpx;
+}
+.audit-card__role {
+  font-size: 20rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 8rpx;
+  margin-right: 12rpx;
+}
+.audit-card__role--owner { background: #FEF3C7; color: #B45309; }
+.audit-card__role--staff { background: #E7F3F7; color: #0B6E8F; }
+.audit-card__role--user { background: #EEF2F6; color: #4A5A6A; }
+.audit-card__role--system { background: #F3E8FF; color: #7E22CE; }
+.audit-card__role--visitor { background: #F1F5F9; color: #8A94A6; }
+.audit-card__ok {
+  font-size: 20rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 8rpx;
+  margin-right: 12rpx;
+}
+.audit-card__ok.is-ok { background: #E8F7EE; color: #12813C; }
+.audit-card__ok.is-fail { background: #FEE2E2; color: #B91C1C; }
+.audit-card__time {
+  margin-left: auto;
+  font-size: 20rpx;
+  color: #8A94A6;
+}
+.audit-card__action {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16222E;
+}
+.audit-card__summary {
+  font-size: 24rpx;
+  color: #4A5A6A;
+  margin-top: 8rpx;
+  word-break: break-all;
+}
+.audit-card__err {
+  font-size: 22rpx;
+  color: #DC2626;
+  margin-top: 8rpx;
+  word-break: break-all;
+}
+.audit-card__actor {
+  font-size: 22rpx;
+  color: #8A94A6;
+  margin-top: 6rpx;
+}
+
+.load-more {
+  text-align: center;
+  padding: 20rpx 0;
+  color: #0B6E8F;
+  font-size: 26rpx;
+}
+.center { text-align: center; }
+.loading { text-align: center; color: #8A94A6; padding: 120rpx 0; }

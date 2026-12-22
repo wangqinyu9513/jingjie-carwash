@@ -39,6 +39,9 @@ const C = {
   PHOTOS: 'photos',
   SETTINGS: 'settings',
   ADMIN_LOGS: 'admin_logs',
+  AUDIT_LOGS: 'audit_logs',
+  DEVICE_USAGE: 'device_usage',
+  DAU_DAILY: 'dau_daily',
 }
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -97,13 +100,47 @@ async function ensureUser(oid) {
 
 /** 把 handler 包一层，统一 try/catch 与身份注入 */
 function auth(handler) {
-  return async (payload = {}) => {
+  const wrapped = async (payload = {}) => {
     const oid = openid()
     if (!oid) return fail(401, '未获取到用户身份，请在微信内打开')
     const user = await ensureUser(oid)
     return handler(payload, user, oid)
   }
+  wrapped.isAuth = true
+  return wrapped
 }
+
+/**
+ * 统一的审计中间件：任何 action 执行完（成功或失败）都写一条 audit_logs。
+ * 说明：
+ *   - 只有「带副作用的接口」才记，纯读接口用 READ_ONLY_ACTIONS 过滤（读日志本身不记，避免递归）
+ *   - 写日志不阻塞、不抛错：日志失败绝不影响业务
+ *   - 对 auth 包装过的 handler，从 handler 上挂的 lastUser 拿操作者信息
+ */
+const READ_ONLY_ACTIONS = new Set([
+  'catalog.get',
+  'user.profile',
+  'home.summary',
+  'order.list',
+  'order.get',
+  'booking.list',
+  'balance.logs',
+  'queue.list',
+  'message.list',
+  'photo.list',
+  'staff.whoami',
+  'admin.summary',
+  'admin.bays',
+  'admin.queue',
+  'admin.orders',
+  'admin.members',
+  'admin.logs',
+  'admin.audit.list',
+  'admin.audit.overview',
+  'admin.member.logs',
+  'admin.analytics.overview',
+  'member.analytics.report',
+])
 
 /* ------------------------------ 登录 ------------------------------ */
 
@@ -808,6 +845,178 @@ async function audit(user, action, detail) {
   }
 }
 
+/* ------------------------------ 审计日志 ------------------------------ */
+
+/**
+ * 审计记录（与旧版 admin_logs 区分）：
+ *   - 记录所有角色（用户 / 店员 / 店主）对接口的调用，成功与失败都记
+ *   - 记录 errorCode / errorMsg，方便排查「用户说点了没反应」这类问题
+ *   - 写日志本身失败绝不影响业务（fire-and-forget）
+ */
+const AUDIT_RESULT_TEXT = { ok: '成功', fail: '失败' }
+
+function shortText(v, max) {
+  const s = typeof v === 'string' ? v : JSON.stringify(v === undefined ? '' : v)
+  const t = String(s || '')
+  return t.length > max ? t.slice(0, max) + '…' : t
+}
+
+/** 从入参与返回值中提炼「做了什么」的摘要，便于后台一眼看懂 */
+function auditSummary(action, payload, result) {
+  const p = payload || {}
+  const d = (result && result.data) || {}
+  const parts = []
+  const push = (k, v) => {
+    if (v === undefined || v === null || v === '') return
+    parts.push(`${k}=${shortText(v, 40)}`)
+  }
+  push('orderId', p.orderId || d.orderId || d.id)
+  push('bayId', p.bayId || d.bayId || p.bay)
+  push('carNo', p.carNo)
+  push('serviceId', p.serviceId)
+  push('amount', p.amount)
+  push('phone', p.phone ? maskPhone(p.phone) : undefined)
+  push('plates', p.plates)
+  push('userId', p.userId)
+  push('reason', p.reason)
+  push('title', p.title)
+  push('action', p.action)
+  return parts.join(' ')
+}
+
+function maskPhone(v) {
+  const s = String(v || '')
+  return /^1\d{10}$/.test(s) ? s.slice(0, 3) + '****' + s.slice(-4) : s
+}
+
+/** 写入一条审计日志（永不抛错） */
+async function writeAudit(entry) {
+  try {
+    await db.collection(C.AUDIT_LOGS).add({
+      data: Object.assign(
+        {
+          action: '',
+          actorRole: 'visitor',
+          actorId: '',
+          actorName: '',
+          openid: '',
+          ok: true,
+          errorCode: 0,
+          errorMsg: '',
+          summary: '',
+          time: now(),
+        },
+        entry
+      ),
+    })
+  } catch (e) {
+    console.warn('[audit] 写入审计日志失败', e)
+  }
+}
+
+/** 按角色归类，审计里能一眼区分 用户 / 店员 / 店主 */
+function roleOf(user) {
+  if (!user) return 'visitor'
+  if (user.role === 'owner') return 'owner'
+  if (user.role === 'staff') return 'staff'
+  return 'user'
+}
+
+/** 当前用户：只信任 openid，用于访问统计里区分 用户/店员/店主 */
+async function lookupUser(oid) {
+  if (!oid) return null
+  try {
+    const res = await db.collection(C.USERS).where({ _openid: oid }).limit(1).get()
+    return (res.data && res.data[0]) || null
+  } catch (e) {
+    return null
+  }
+}
+
+/**
+ * 访问统计（DAU / 使用时长）：
+ *   - device_usage：按 openid 一条文档，记录首次、最近访问与累计活跃秒数
+ *   - dau_daily：按天一条文档，记录当天独立访客与调用次数（doc 主键 = 日期，免索引）
+ * 活跃间隔超过 10 分钟视为新会话，间隔 < 120 秒视为连续使用，把秒数累加。
+ */
+const VISIT_GAP_MS = 10 * 60 * 1000
+const VISIT_CONTINUOUS_MS = 120 * 1000
+
+async function recordVisit(oid, user, payload) {
+  if (!oid) return
+  const t = now()
+  const day = dayKey(t)
+  const isVisitStart = !!(payload && payload.visit) // 小程序 onShow 时前端会上报 visit:true
+  const role = user ? roleOf(user) : 'user'
+  const name = (user && (user.nickName || '')) || ''
+
+  // 1) 设备/用户维度：一条文档
+  const usageId = 'u_' + oid
+  let prev = null
+  try {
+    const r = await db.collection(C.DEVICE_USAGE).doc(usageId).get()
+    prev = (r && r.data) || null
+  } catch (e) {
+    prev = null
+  }
+  let activeSeconds = Number((prev && prev.activeSeconds) || 0)
+  if (prev && prev.lastAt) {
+    const gap = t - prev.lastAt
+    if (gap > 0 && gap <= VISIT_CONTINUOUS_MS) activeSeconds += Math.round(gap / 1000)
+  }
+  const usageDoc = {
+    openid: oid,
+    userId: (user && user._id) || '',
+    role,
+    lastAt: t,
+    lastDay: day,
+    firstAt: (prev && prev.firstAt) || t,
+    activeSeconds,
+    visits: Number((prev && prev.visits) || 0) + (isVisitStart ? 1 : 0),
+    lastScene: (payload && payload.scene) || '',
+    lastPage: (payload && payload.page) || '',
+  }
+  try {
+    await db.collection(C.DEVICE_USAGE).doc(usageId).set({ data: usageDoc })
+  } catch (e) {
+    await db.collection(C.DEVICE_USAGE).add({ data: Object.assign({ _id: usageId }, usageDoc) }).catch(() => {})
+  }
+
+  // 2) 按天聚合：doc 主键就是日期，天然唯一，无需查询索引
+  const dailyId = day
+  let dl = null
+  try {
+    const r2 = await db.collection(C.DAU_DAILY).doc(dailyId).get()
+    dl = (r2 && r2.data) || null
+  } catch (e) {
+    dl = null
+  }
+  const daily = {
+    day,
+    users: Array.isArray(dl && dl.users) ? dl.users.slice() : [],
+    uniqueVisitors: Number((dl && dl.uniqueVisitors) || 0),
+    calls: Number((dl && dl.calls) || 0) + 1,
+    updatedAt: t,
+  }
+  if (daily.users.indexOf(oid) < 0) {
+    daily.users.push(oid)
+    daily.uniqueVisitors = daily.users.length
+  }
+  if (daily.users.length > 2000) daily.users = daily.users.slice(-2000)
+  try {
+    await db.collection(C.DAU_DAILY).doc(dailyId).set({ data: daily })
+  } catch (e) {
+    await db.collection(C.DAU_DAILY).add({ data: Object.assign({ _id: dailyId }, daily) }).catch(() => {})
+  }
+}
+
+/** 当天的日期键（北京时间），用于用户访问统计 */
+function dayKey(ts) {
+  const d = new Date((ts || now()) + 8 * 3600 * 1000)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
+}
+
 async function staffWhoAmI(payload, user) {
   const r = user.role || ''
   return ok({ role: r, isStaff: r === 'owner' || r === 'staff', nickName: user.nickName || '' })
@@ -1361,6 +1570,201 @@ async function adminLogs(payload, user) {
   return ok(res.data || [])
 }
 
+/* ------------------------------ 审计与运营分析 ------------------------------ */
+
+/** 审计日志列表：支持按角色 / 结果 / action 前缀 / 关键词筛选，带分页 */
+async function adminAuditList(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const limit = Math.min(Number(payload.limit) || 30, 100)
+  const skip = Math.max(Number(payload.skip) || 0, 0)
+  const where = {}
+  if (payload.role) where.actorRole = payload.role
+  if (payload.action) where.action = payload.action
+  if (payload.ok === true || payload.ok === 'true') where.ok = true
+  if (payload.ok === false || payload.ok === 'false') where.ok = false
+
+  let res
+  try {
+    res = await db
+      .collection(C.AUDIT_LOGS)
+      .where(where)
+      .orderBy('time', 'desc')
+      .skip(skip)
+      .limit(limit)
+      .get()
+  } catch (e) {
+    res = { data: [] }
+  }
+  let data = res.data || []
+  // 关键词（操作人 / 摘要 / 错误信息）在服务端二次过滤，避免依赖模糊查询索引
+  const kw = String(payload.keyword || '').trim()
+  if (kw) {
+    const k = kw.toLowerCase()
+    data = data.filter((a) =>
+      [a.actorName, a.summary, a.errorMsg, a.action].join(' ').toLowerCase().indexOf(k) > -1
+    )
+  }
+
+  // 兼容：把旧版 admin_logs（管理端单独留下的操作）也一并展示出来
+  let legacy = []
+  try {
+    const r = await db.collection(C.ADMIN_LOGS).orderBy('time', 'desc').limit(30).get()
+    legacy = (r.data || []).map((l) => ({
+      _id: l._id || '',
+      id: (l._id || 'legacy_' + l.time) + '',
+      action: l.action || '',
+      detail: l.detail || '',
+      operatorName: l.operatorName || 'staff',
+      time: l.time || 0,
+    }))
+  } catch (e) {
+    legacy = []
+  }
+
+  return ok({
+    list: data,
+    legacy,
+    hasMore: data.length >= limit,
+    total: data.length,
+  })
+}
+
+/** 近 N 天按天补齐（用于日活折线图，缺的日子补 0） */
+function fillDays(days, count) {
+  const out = []
+  const t = now()
+  for (let i = count - 1; i >= 0; i--) {
+    const d = dayKey(t - i * 86400 * 1000)
+    const hit = days.find((x) => x.day === d)
+    out.push({ day: d, users: hit ? hit.uniqueVisitors : 0, calls: hit ? hit.calls : 0 })
+  }
+  return out
+}
+
+/** 运营分析总览：用户访问、日活趋势、功能使用排行、角色分布、成功/失败率 */
+async function adminAnalyticsOverview(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const range = Math.min(Math.max(Number(payload.days) || 7, 1), 30)
+  const t = now()
+  const since = t - range * 86400 * 1000
+
+  // 1) 用户数（users 全表）
+  const [usersRes, dauRes, usageRes, auditRes] = await Promise.all([
+    db.collection(C.USERS).limit(1000).get().catch(() => ({ data: [] })),
+    db.collection(C.DAU_DAILY).orderBy('day', 'desc').limit(range).get().catch(() => ({ data: [] })),
+    db.collection(C.DEVICE_USAGE).limit(1000).get().catch(() => ({ data: [] })),
+    db.collection(C.AUDIT_LOGS).where({ time: _.gte(since) }).limit(1000).get().catch(() => ({ data: [] })),
+  ])
+
+  const users = usersRes.data || []
+  const today = dayKey(t)
+  const todayRow = (dauRes.data || []).find((x) => x.day === today) || { uniqueVisitors: 0, calls: 0 }
+  const dauSeries = fillDays(
+    (dauRes.data || []).slice().reverse(),
+    range
+  )
+  // 最近一天有访问的独立用户（近似 WAU）
+  const activeSet = new Set()
+  ;(usageRes.data || []).forEach((u) => {
+    if (u.lastAt && u.lastAt >= t - 7 * 86400 * 1000) activeSet.add(u.openid || u._id)
+  })
+
+  // 使用时长：所有用户累计活跃秒；今日活跃秒按下发时间估算（lastAt 在今天的累计计 1）
+  const totalSeconds = (usageRes.data || []).reduce((s, u) => s + parseFloat(u.activeSeconds || 0), 0)
+  const avgSeconds = (usageRes.data || []).length
+    ? Math.round(totalSeconds / usageRes.data.length)
+    : 0
+
+  // 角色分布
+  const roleCount = { owner: 0, staff: 0, user: 0 }
+  users.forEach((u) => {
+    const r = u.role === 'owner' ? 'owner' : u.role === 'staff' ? 'staff' : 'user'
+    roleCount[r] += 1
+  })
+
+  // 审计聚合：成功/失败率、按 action 排行、按角色排行
+  const audits = auditRes.data || []
+  let okCount = 0
+  const actionStat = {}
+  audits.forEach((a) => {
+    if (a.ok) okCount += 1
+    const k = a.action || 'unknown'
+    if (!actionStat[k]) actionStat[k] = { action: k, total: 0, fail: 0 }
+    actionStat[k].total += 1
+    if (!a.ok) actionStat[k].fail += 1
+  })
+  const actionTop = Object.values(actionStat)
+    .sort((x, y) => y.total - x.total)
+    .slice(0, 12)
+
+  return ok({
+    generatedAt: t,
+    range,
+    // 用户与访问
+    users: {
+      total: users.length,
+      todayNew: users.filter((u) => u.createdAt && dayKey(u.createdAt) === today).length,
+      withPhone: users.filter((u) => !!u.phone).length,
+      withPlates: users.filter((u) => (u.plates && u.plates.length) || u.carNo).length,
+      roles: roleCount,
+    },
+    visits: {
+      todayUsers: todayRow.uniqueVisitors || 0,
+      todayCalls: todayRow.calls || 0,
+      weekActiveUsers: activeSet.size,
+      avgSessionSeconds: avgSeconds,
+      totalActiveSeconds: Math.round(totalSeconds),
+      trend: dauSeries,
+    },
+    audit: {
+      total: audits.length,
+      ok: okCount,
+      fail: audits.length - okCount,
+      successRate: audits.length ? Math.round((okCount / audits.length) * 100) : 0,
+      actionTop,
+    },
+  })
+}
+
+/** 会员视角的访问报告：某用户最近访问、累计时长、有效会话数 */
+async function memberAnalyticsReport(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const target = String(payload.userId || user._id)
+  let row = null
+  try {
+    const r = await db.collection(C.DEVICE_USAGE).doc('u_' + (payload.openid || '')).get()
+    row = (r && r.data) || null
+  } catch (e) {
+    row = null
+  }
+  // 兜底：按 userId 反查一次（按表内字段匹配，避免依赖 openid 传参）
+  if (!row) {
+    try {
+      const r2 = await db
+        .collection(C.DEVICE_USAGE)
+        .where({ userId: target })
+        .limit(1)
+        .get()
+      row = (r2.data && r2.data[0]) || null
+    } catch (e) {
+      row = null
+    }
+  }
+  return ok({
+    userId: target,
+    lastAt: row ? row.lastAt : 0,
+    firstAt: row ? row.firstAt : 0,
+    activeSeconds: row ? Number(row.activeSeconds || 0) : 0,
+    visits: row ? Number(row.visits || 0) : 0,
+    lastPage: row ? row.lastPage || '' : '',
+  })
+}
+
 /* ------------------------------ 路由表 ------------------------------ */
 
 const ROUTES = {
@@ -1406,6 +1810,24 @@ const ROUTES = {
   'admin.member.adjust': auth(adminMemberAdjust),
   'admin.member.logs': auth(adminMemberLogs),
   'admin.logs': auth(adminLogs),
+  'admin.audit.list': auth(adminAuditList),
+  'admin.analytics.overview': auth(adminAnalyticsOverview),
+  'member.analytics.report': auth(memberAnalyticsReport),
+}
+
+/** 系统级事件：不依赖某个用户的操作（如崩溃），单独记录 */
+async function logSystemEvent(action, detail) {
+  await writeAudit({
+    action,
+    actorRole: 'system',
+    actorId: '',
+    actorName: '系统',
+    openid: '',
+    ok: false,
+    errorCode: 500,
+    errorMsg: String(detail || ''),
+    summary: shortText(detail, 200),
+  })
 }
 
 exports.main = async (event = {}) => {
@@ -1415,12 +1837,52 @@ exports.main = async (event = {}) => {
   const handler = ROUTES[action]
   if (!handler) return fail(404, `未知接口：${action}`)
 
+  const oid = openid()
+  let result
+  let userForAudit = null
   try {
-    const result = await handler(payload, null, openid())
-    return result
+    if (handler.isAuth) {
+      // auth 包装过的 handler：先查一次用户角色，仅用于审计标色，不改变业务语义
+      try {
+        const u0 = await ensureUser(oid)
+        userForAudit = u0
+      } catch (e) {
+        userForAudit = null
+      }
+    }
+    result = await handler(payload || {}, null, oid)
   } catch (e) {
     console.error(`[api] ${action} 执行异常`, e)
-    // 不把内部错误细节透出给前端，避免泄露实现
-    return fail(500, '服务异常，请稍后重试')
+    result = fail(500, '服务异常，请稍后重试')
+    await logSystemEvent('system.error', `${action}: ${e && e.message ? e.message : e}`)
+    return result
   }
+
+  // 审计：只记录有副作用的 action（读接口不记，避免噪音；日志本身也不记，避免递归）
+  if (!READ_ONLY_ACTIONS.has(action)) {
+    const okFlag = result && result.code === 0
+    await writeAudit({
+      action,
+      actorRole: roleOf(userForAudit),
+      actorId: (userForAudit && userForAudit._id) || '',
+      actorName: (userForAudit && (userForAudit.nickName || userForAudit.phone || userForAudit._openid || '')) || '',
+      openid: oid || '',
+      ok: !!okFlag,
+      errorCode: (result && result.code) || 0,
+      errorMsg: (result && result.message) || '',
+      summary: auditSummary(action, payload || {}, result),
+      time: now(),
+    })
+  }
+
+  // 用户访问统计：无论读写，只要是认证用户调用就计入当日 DAU 与时长
+  if (action !== 'admin.analytics.overview' && action !== 'member.analytics.report') {
+    try {
+      await recordVisit(oid, userForAudit, payload || {})
+    } catch (e) {
+      console.warn('[audit] 访问统计写入失败', e)
+    }
+  }
+
+  return result
 }

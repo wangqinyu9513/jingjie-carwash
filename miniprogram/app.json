@@ -70,7 +70,8 @@
         "queue/queue",
         "bays/bays",
         "orders/orders",
-        "members/members"
+        "members/members",
+        "audit/audit"
       ]
     }
   ],

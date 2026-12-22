@@ -681,6 +681,23 @@ function logAdmin(db, action, detail) {
     time: now(),
   })
   if (db.adminLogs.length > 200) db.adminLogs = db.adminLogs.slice(0, 200)
+
+  // 同步写进审计日志（本地演示模式），这样「审计中心」能看到完整的店员/店主操作
+  ensureAudit(db)
+  const a = localActor()
+  db.auditLogs.unshift({
+    id: 'au' + now() + Math.floor(Math.random() * 1000),
+    action,
+    actorRole: a.role,
+    actorId: a.id,
+    actorName: a.name,
+    ok: true,
+    errorCode: 0,
+    errorMsg: '',
+    summary: detail || '',
+    time: now(),
+  })
+  if (db.auditLogs.length > 500) db.auditLogs = db.auditLogs.slice(0, 500)
 }
 
 /** 今天 00:00 的时间戳 */
@@ -1117,6 +1134,221 @@ function adminLogs(limit) {
   return clone((db.adminLogs || []).slice(0, limit || 30))
 }
 
+/* ---------------------------- 审计与运营分析（本地演示模式） ---------------------------- */
+
+const VISIT_CONTINUOUS_MS = 120 * 1000
+const VISIT_GAP_MS = 10 * 60 * 1000
+
+/** 本地演示：每次写操作记一条审计（时间正序追加，读时倒序） */
+function ensureAudit(db) {
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = []
+  if (!db.deviceUsage) db.deviceUsage = {}
+  if (!db.dauDaily) db.dauDaily = {}
+
+  // 首次升级：把管理操作日志补进审计，避免演示数据里表是空的
+  if (!db.auditSeeded) {
+    db.auditSeeded = true
+    ;(db.adminLogs || []).forEach((l) => {
+      db.auditLogs.push({
+        id: 'au_' + (l.id || now()),
+        action: l.action,
+        actorRole: 'staff',
+        actorId: '',
+        actorName: l.operator || 'staff',
+        ok: true,
+        errorCode: 0,
+        errorMsg: '',
+        summary: l.detail || '',
+        time: l.time || now(),
+      })
+    })
+  }
+  return db
+}
+
+/** 当前本地用户角色（本地演示：默认 owner） */
+function localRole() {
+  try {
+    const r = wx.getStorageSync('jingjie_staff_role')
+    return r || 'owner'
+  } catch (e) {
+    return 'owner'
+  }
+}
+
+function localActor() {
+  return { id: 'u_demo_001', name: '本机演示', role: localRole() }
+}
+
+function recordAudit(action, okFlag, errorMsg, summary) {
+  const db = ensureAudit(read())
+  const a = localActor()
+  db.auditLogs.unshift({
+    id: 'au' + now() + Math.floor(Math.random() * 1000),
+    action,
+    actorRole: a.role,
+    actorId: a.id,
+    actorName: a.name,
+    ok: !!okFlag,
+    errorCode: okFlag ? 0 : 1,
+    errorMsg: errorMsg || '',
+    summary: summary || '',
+    time: now(),
+  })
+  if (db.auditLogs.length > 500) db.auditLogs = db.auditLogs.slice(0, 500)
+  write(db)
+}
+
+/** 记录一次本地访问（演示模式用） */
+function recordVisitLocal() {
+  const db = ensureAudit(read())
+  const t = now()
+  const day = localDayKey(t)
+  const key = 'u_demo_001'
+  const prev = db.deviceUsage[key] || null
+  let sec = Number((prev && prev.activeSeconds) || 0)
+  if (prev && prev.lastAt && t - prev.lastAt <= VISIT_CONTINUOUS_MS) {
+    sec += Math.round((t - prev.lastAt) / 1000)
+  }
+  db.deviceUsage[key] = {
+    openid: 'demo_openid',
+    userId: key,
+    role: localRole(),
+    lastAt: t,
+    firstAt: (prev && prev.firstAt) || t,
+    activeSeconds: sec,
+    visits: Number((prev && prev.visits) || 0) + 1,
+  }
+  const d = db.dauDaily[day] || { day, users: [], uniqueVisitors: 0, calls: 0 }
+  d.calls += 1
+  if (d.users.indexOf(key) < 0) d.users.push(key)
+  d.uniqueVisitors = d.users.length
+  d.updatedAt = t
+  db.dauDaily[day] = d
+  write(db)
+}
+
+function localDayKey(ts) {
+  const d = new Date((ts || now()) + 8 * 3600 * 1000)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
+}
+
+function adminAuditList(payload) {
+  const p = payload || {}
+  const db = ensureAudit(read())
+  let list = (db.auditLogs || []).slice()
+  if (p.role) list = list.filter((a) => a.actorRole === p.role)
+  if (p.action) list = list.filter((a) => a.action === p.action)
+  if (p.ok === true || p.ok === 'true') list = list.filter((a) => a.ok)
+  if (p.ok === false || p.ok === 'false') list = list.filter((a) => !a.ok)
+  const kw = String(p.keyword || '').trim().toLowerCase()
+  if (kw) {
+    list = list.filter((a) =>
+      [a.actorName, a.summary, a.errorMsg, a.action].join(' ').toLowerCase().indexOf(kw) > -1
+    )
+  }
+  list.sort((a, b) => b.time - a.time)
+  const skip = Math.max(Number(p.skip) || 0, 0)
+  const limit = Math.min(Number(p.limit) || 30, 100)
+  return {
+    list: clone(list.slice(skip, skip + limit)),
+    legacy: clone((db.adminLogs || []).slice(0, 30).map((l) => ({
+      id: l.id,
+      action: l.action,
+      detail: l.detail,
+      operatorName: l.operator || 'staff',
+      time: l.time,
+    }))),
+    hasMore: list.length > skip + limit,
+    total: list.length,
+  }
+}
+
+function adminAnalytics(payload) {
+  const p = payload || {}
+  const range = Math.min(Math.max(Number(p.days) || 7, 1), 30)
+  const db = ensureAudit(read())
+  const t = now()
+  const since = t - range * 86400 * 1000
+  const users = Object.keys(db.users || {}).map((k) => db.users[k])
+  const today = localDayKey(t)
+
+  // 近 N 天补零
+  const trend = []
+  for (let i = range - 1; i >= 0; i--) {
+    const d = localDayKey(t - i * 86400 * 1000)
+    const row = db.dauDaily[d] || { uniqueVisitors: 0, calls: 0 }
+    trend.push({ day: d, users: row.uniqueVisitors || 0, calls: row.calls || 0 })
+  }
+
+  const audits = (db.auditLogs || []).filter((a) => a.time >= since)
+  let okCount = 0
+  const actionStat = {}
+  audits.forEach((a) => {
+    if (a.ok) okCount += 1
+    const k = a.action || 'unknown'
+    if (!actionStat[k]) actionStat[k] = { action: k, total: 0, fail: 0 }
+    actionStat[k].total += 1
+    if (!a.ok) actionStat[k].fail += 1
+  })
+  const actionTop = Object.values(actionStat)
+    .sort((x, y) => y.total - x.total)
+    .slice(0, 12)
+
+  const usage = Object.keys(db.deviceUsage || {}).map((k) => db.deviceUsage[k])
+  const totalSeconds = usage.reduce((s, u) => s + Number(u.activeSeconds || 0), 0)
+  const avgSeconds = usage.length ? Math.round(totalSeconds / usage.length) : 0
+  const activeSet = new Set(usage.filter((u) => u.lastAt && u.lastAt >= t - 7 * 86400 * 1000).map((u) => u.openid || u.userId))
+
+  // 演示种子：用户账号数按 users 表，今天访问数按 dauDaily
+  const todayRow = db.dauDaily[today] || { uniqueVisitors: 0, calls: 0 }
+  const roleCount = { owner: 0, staff: 0, user: 0 }
+  users.forEach((u) => {
+    const r = u.role === 'owner' ? 'owner' : u.role === 'staff' ? 'staff' : 'user'
+    roleCount[r] += 1
+  })
+  return {
+    generatedAt: t,
+    range,
+    users: {
+      total: users.length,
+      todayNew: users.filter((u) => u.createdAt && localDayKey(u.createdAt) === today).length,
+      withPhone: users.filter((u) => !!u.phone).length,
+      withPlates: users.filter((u) => (u.plates && u.plates.length) || u.carNo).length,
+      roles: roleCount,
+    },
+    visits: {
+      todayUsers: todayRow.uniqueVisitors || 0,
+      todayCalls: todayRow.calls || 0,
+      weekActiveUsers: activeSet.size,
+      avgSessionSeconds: avgSeconds,
+      totalActiveSeconds: Math.round(totalSeconds),
+      trend,
+    },
+    audit: {
+      total: audits.length,
+      ok: okCount,
+      fail: audits.length - okCount,
+      successRate: audits.length ? Math.round((okCount / audits.length) * 100) : 0,
+      actionTop,
+    },
+  }
+}
+
+function memberAnalytics(userId) {
+  const db = ensureAudit(read())
+  const row = db.deviceUsage['u_demo_001'] || db.deviceUsage[userId] || null
+  return {
+    userId: userId || 'u_demo_001',
+    lastAt: row ? row.lastAt : 0,
+    firstAt: row ? row.firstAt : 0,
+    activeSeconds: row ? Number(row.activeSeconds || 0) : 0,
+    visits: row ? Number(row.visits || 0) : 0,
+    lastPage: '',
+  }
+}
+
 /* ---------------------------- 调试工具 ---------------------------- */
 
 /** 一键重置演示数据（「我的 - 设置」里可调用） */
@@ -1174,4 +1406,9 @@ module.exports = {
   adjustBalance,
   memberLogs,
   adminLogs,
+  adminAuditList,
+  adminAnalytics,
+  memberAnalytics,
+  recordAudit,
+  recordVisitLocal,
 }

@@ -25,6 +25,7 @@ const COLLECTIONS = {
 }
 
 let cloudReady = false
+let lastVisitAt = 0
 
 function app() {
   return getApp()
@@ -72,6 +73,10 @@ function withId(v) {
 async function call(name, data) {
   ensureCloud()
   const res = await wx.cloud.callFunction({ name, data })
+  // 访问上报：只在首次进入小程序（app.onShow）时带 payload.visit，计入 DAU
+  if (data && data.payload && data.payload.visit) {
+    lastVisitAt = Date.now()
+  }
   const result = (res && res.result) || {}
   if (result.code !== 0) {
     const err = new Error(result.message || '服务异常')
@@ -447,10 +452,36 @@ async function adminLogs(limit) {
   return store.adminLogs(limit)
 }
 
+/** 审计日志列表（支持 role/ok/action/keyword/limit/skip 筛选） */
+async function adminAuditList(payload) {
+  const p = payload || {}
+  if (isCloud()) {
+    return call('api', { action: 'admin.audit.list', payload: p })
+  }
+  return store.adminAuditList(p)
+}
+
+/** 运营分析总览：用户访问、日活趋势、功能使用、成功率 */
+async function adminAnalytics(payload) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.analytics.overview', payload: payload || {} })
+  }
+  return store.adminAnalytics(payload || {})
+}
+
+/** 某会员的访问报告 */
+async function memberAnalytics(userId) {
+  if (isCloud()) {
+    return call('api', { action: 'member.analytics.report', payload: { userId } })
+  }
+  return store.memberAnalytics(userId)
+}
+
 module.exports = {
   COLLECTIONS,
   isCloud,
   call,
+  lastVisitAt: () => lastVisitAt,
   makeOrderId,
   getCatalog,
   getHomeSummary,
@@ -492,4 +523,7 @@ module.exports = {
   adjustBalance,
   memberLogs,
   adminLogs,
+  adminAuditList,
+  adminAnalytics,
+  memberAnalytics,
 }

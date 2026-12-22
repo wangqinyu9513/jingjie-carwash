@@ -114,3 +114,6 @@
 }
 
 .loading { padding: 200rpx 0; text-align: center; color: #8A94A6; font-size: 26rpx; }
+
+.grid__icon--purple { background: #F3E8FF; color: #7E22CE; }
+.admin-logs__more { color: #0B6E8F; }

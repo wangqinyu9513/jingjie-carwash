@@ -1,0 +1,143 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 顶部：运营指标 -->
+  <view class="hero">
+    <view class="hero__label">运营总览 · 近 {{range}} 天</view>
+    <view class="hero__value">{{ana.visits.todayUsers}}<text class="hero__unit">人今日访问</text></view>
+    <view class="hero__sub">累计用户 {{ana.users.total}} · 本周活跃 {{ana.visits.weekActiveUsers}} · 成功率 {{ana.audit.successRate}}%</view>
+  </view>
+
+  <!-- 指标卡：用户 / 访问 / 时长 / 审计 -->
+  <view class="metrics">
+    <view class="metric">
+      <view class="metric__num">{{ana.users.total}}</view>
+      <view class="metric__label">注册用户</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--accent">{{ana.visits.todayCalls}}</view>
+      <view class="metric__label">今日调用</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--ok">{{ana.visits.avgSessionSeconds}}</view>
+      <view class="metric__label">人均活跃(秒)</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--muted">{{ana.audit.fail}}</view>
+      <view class="metric__label">失败次数</view>
+    </view>
+  </view>
+
+  <!-- 角色分布 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">用户角色分布</text>
+      <text class="section-more">共 {{ana.users.total}} 人</text>
+    </view>
+    <view class="role-row">
+      <view class="role-item">
+        <view class="role-num role-num--owner">{{ana.users.roles.owner}}</view>
+        <view class="t-tiny">店主</view>
+      </view>
+      <view class="role-item">
+        <view class="role-num role-num--staff">{{ana.users.roles.staff}}</view>
+        <view class="t-tiny">店员</view>
+      </view>
+      <view class="role-item">
+        <view class="role-num">{{ana.users.roles.user}}</view>
+        <view class="t-tiny">普通用户</view>
+      </view>
+      <view class="role-item">
+        <view class="role-num role-num--phone">{{ana.users.withPhone}}</view>
+        <view class="t-tiny">已绑手机</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 日活趋势 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">日活趋势（访问用户数）</text>
+      <text class="section-more">近 {{range}} 天</text>
+    </view>
+    <view class="trend">
+      <view class="trend__col" wx:for="{{trend}}" wx:key="day">
+        <view class="trend__value">{{item.users}}</view>
+        <view class="trend__track">
+          <view class="trend__bar" style="height:{{item.percent}}%"></view>
+        </view>
+        <view class="trend__label">{{item.label}}</view>
+      </view>
+    </view>
+    <view class="t-tiny" wx:if="{{trend.length === 0}}">暂无访问数据（用户访问小程序后自动统计）</view>
+  </view>
+
+  <!-- 功能使用排行 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">接口调用排行（按次数）</text>
+      <text class="section-more">近 {{range}} 天</text>
+    </view>
+    <view class="top-row" wx:for="{{actionTop}}" wx:key="action">
+      <view class="flex1">
+        <view class="top-row__name">{{item.label}}</view>
+        <view class="top-row__bar"><view class="top-row__fill" style="width:{{item.percent}}%"></view></view>
+      </view>
+      <view class="top-row__count">{{item.total}} 次</view>
+      <view class="top-row__fail" wx:if="{{item.fail > 0}}">失败 {{item.fail}}</view>
+    </view>
+    <view class="t-tiny" wx:if="{{actionTop.length === 0}}">暂无调用记录</view>
+  </view>
+
+  <!-- 筛选：角色 / 结果 -->
+  <view class="section-head">
+    <text class="section-title">审计日志</text>
+    <text class="section-more" bindtap="onRefresh">刷新 ›</text>
+  </view>
+  <view class="filters">
+    <scroll-view class="tabs" scroll-x enable-flex>
+      <view
+        class="tab {{role === item.value ? 'is-active' : ''}}"
+        wx:for="{{roleTabs}}"
+        wx:key="value"
+        data-value="{{item.value}}"
+        bindtap="onRole"
+      >{{item.label}}</view>
+    </scroll-view>
+    <scroll-view class="tabs" scroll-x enable-flex>
+      <view
+        class="tab {{ok === item.value ? 'is-active' : ''}}"
+        wx:for="{{okTabs}}"
+        wx:key="value"
+        data-value="{{item.value}}"
+        bindtap="onOk"
+      >{{item.label}}</view>
+    </scroll-view>
+  </view>
+
+  <!-- 审计日志列表 -->
+  <view class="audit-card" wx:for="{{list}}" wx:key="id">
+    <view class="audit-card__top">
+      <text class="audit-card__role audit-card__role--{{item.roleClass}}">{{item.roleText}}</text>
+      <text class="audit-card__ok {{item.ok ? 'is-ok' : 'is-fail'}}">{{item.ok ? '成功' : '失败'}}</text>
+      <text class="audit-card__time">{{item.timeText}}</text>
+    </view>
+    <view class="audit-card__action">{{item.actionText}}</view>
+    <view class="audit-card__summary" wx:if="{{item.summary}}">{{item.summary}}</view>
+    <view class="audit-card__err" wx:if="{{!item.ok && item.errorMsg}}">错误 {{item.errorCode}}：{{item.errorMsg}}</view>
+    <view class="audit-card__actor">操作人：{{item.actorName || '未识别'}}</view>
+  </view>
+
+  <view class="card empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">🕵️</text>
+    <view>{{loading ? '加载中…' : '暂无审计记录'}}</view>
+    <view class="t-tiny mt16">用户的登录、下单、开门，店员与店主的操作都会记录在这里</view>
+  </view>
+
+  <view class="load-more" wx:if="{{hasMore}}" bindtap="onMore">{{loading ? '加载中…' : '加载更多'}}</view>
+  <view class="t-tiny center" wx:elif="{{list.length > 0}}">已显示全部</view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>
