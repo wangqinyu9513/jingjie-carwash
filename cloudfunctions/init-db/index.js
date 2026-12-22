@@ -112,9 +112,9 @@ const SERVICES = [
 ]
 
 const BAYS = [
-  { _id: 'bay_1', name: '1 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 1 },
-  { _id: 'bay_2', name: '2 号自助工位', type: 'self', status: 'idle', orderId: null, sort: 2 },
-  { _id: 'bay_3', name: '3 号人工工位', type: 'manual', status: 'idle', orderId: null, sort: 3 },
+  { _id: 'bay_1', name: '1号工位', type: 'self', status: 'idle', orderId: null, sort: 1 },
+  { _id: 'bay_2', name: '2号工位', type: 'self', status: 'idle', orderId: null, sort: 2 },
+  { _id: 'bay_3', name: '3号工位', type: 'manual', status: 'idle', orderId: null, sort: 3 },
 ]
 
 const MESSAGES = [

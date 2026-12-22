@@ -7,7 +7,7 @@ Page({
     shop: {},
     bays: [],
     idleCount: 0,
-    balanceText: '0.00',
+    banners: [],
     runningOrder: null,
     runningStatusLabel: '',
     countdownText: '00:00',
@@ -41,15 +41,58 @@ Page({
   async loadStatic() {
     try {
       const catalog = await db.getCatalog()
-      this.setData({
-        shop: catalog.shop,
-        bays: catalog.bays,
-        idleCount: catalog.bays.filter((b) => b.status === 'idle').length,
-        hotServices: (catalog.services || []).slice(0, 3),
-      })
+      const bays = this.withDisplayName(catalog.bays)
+      this.setData(
+        {
+          shop: catalog.shop,
+          bays,
+          idleCount: bays.filter((b) => b.status === 'idle').length,
+          hotServices: (catalog.services || []).slice(0, 3),
+        },
+        () => this.buildBanners()
+      )
     } catch (e) {
       util.toast(e.message || '门店信息加载失败')
     }
+  },
+
+  /** 工位按顺序显示为「1号工位 / 2号工位 / 3号工位」，不区分自助/人工 */
+  withDisplayName(list) {
+    return (list || []).map((b, i) => ({ ...b, displayName: `${i + 1}号工位` }))
+  },
+
+  /** 拼装首页轮播：门店主视觉 + 最新公告（广告式 banner，可左右滑动） */
+  buildBanners() {
+    const shop = this.data.shop || {}
+    const bays = this.data.bays || []
+    const notices = this.data.notices || []
+    const idle = bays.filter((b) => b.status === 'idle').length
+    const icons = { activity: '🎉', system: '🛠️', notice: '📢' }
+
+    const banners = []
+    if (shop.branch) {
+      banners.push({
+        id: 'shop',
+        kind: 'shop',
+        icon: '🚿',
+        tag: shop.branch,
+        title: shop.name || '净界自助洗车',
+        sub: `${shop.hours || '营业中'} · ${bays.length} 个工位 · 空闲 ${idle} 个`,
+        cta: '查看门店公告',
+      })
+    }
+    notices.forEach((n) => {
+      banners.push({
+        id: n.id || n._id,
+        kind: n.type || 'notice',
+        icon: icons[n.type] || '📢',
+        tag: n.typeText || '公告',
+        title: n.title || '',
+        sub: String(n.content || n.timeText || '').slice(0, 28),
+        cta: '查看详情',
+      })
+    })
+    this.setData({ banners })
   },
 
   /** 手动点「刷新」：真正重新拉取工位状态，并给出反馈 */
@@ -74,22 +117,23 @@ Page({
     try {
       const summary = await db.getHomeSummary(userId)
       const running = summary.runningOrder
-      const bays = summary.bays || []
+      const bays = this.withDisplayName(summary.bays)
       const notices = (summary.notices || []).slice(0, 3).map((n) => ({
         ...n,
+        id: n.id || n._id,
         typeText: n.type === 'activity' ? '活动' : n.type === 'system' ? '系统' : '公告',
         timeText: util.fromNow(n.time),
       }))
 
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
-        balanceText: util.money(summary.balance),
         bays,
         idleCount: bays.filter((b) => b.status === 'idle').length,
         runningOrder: running,
         runningStatusLabel: running ? util.orderStatus(running.status).label : '',
         notices,
       })
+      this.buildBanners()
       this.startCountdown()
       return true
     } catch (e) {
@@ -133,10 +177,6 @@ Page({
 
   goLogin() {
     wx.navigateTo({ url: '/pages/login/login' })
-  },
-
-  goRecharge() {
-    wx.navigateTo({ url: '/pages/recharge/recharge' })
   },
 
   goRecords() {
@@ -195,6 +235,11 @@ Page({
 
   goQueue() {
     wx.navigateTo({ url: '/pages/queue/queue' })
+  },
+
+  /** 点击广告轮播（门店卡 / 公告卡）→ 消息页看公告全文 */
+  onBannerTap() {
+    this.goMessages()
   },
 
   goMessages() {

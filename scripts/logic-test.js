@@ -254,7 +254,7 @@ store.callQueue('q1', 'bay_1')
 const q1 = store.adminQueue()
 assertEqual(q1.called.length, 1, '叫号后进入「已叫号」')
 assertEqual(q1.waiting.length, 1, '等待队列减少 1 位')
-assertEqual(q1.called[0].bayName, '1 号自助工位', '叫号带出指定工位名')
+assertEqual(q1.called[0].bayName, '1号工位', '叫号带出指定工位名')
 expectThrow(() => store.callQueue('q1', 'bay_1'), 'QUEUE_STATUS_INVALID', '重复叫号被拒绝')
 
 store.startQueueService('q1')
