@@ -54,14 +54,16 @@
 /* 快捷入口 */
 .grid {
   display: flex;
+  flex-wrap: wrap;
   background: #FFFFFF;
   border: 1rpx solid #E6ECF1;
   border-radius: 24rpx;
-  padding: 28rpx 0;
+  padding: 28rpx 0 10rpx;
   margin-bottom: 24rpx;
   box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
 }
-.grid__item { flex: 1; text-align: center; position: relative; }
+/* 6 个入口按 3 列 × 2 行排，避免挤在一行字太小 */
+.grid__item { width: 33.3333%; text-align: center; position: relative; margin-bottom: 18rpx; }
 .grid__icon {
   width: 76rpx; height: 76rpx; margin: 0 auto 12rpx;
   border-radius: 22rpx; line-height: 76rpx;

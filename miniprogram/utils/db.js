@@ -455,11 +455,18 @@ async function refundOrder(orderId, reason) {
 }
 
 /** 会员查询 */
-async function searchMembers(keyword) {
+/**
+ * 会员查询
+ * @param {string} keyword 手机号 / 昵称 / 车牌
+ * @param {{from?:string,to?:string}} [range] 时间区间 YYYY-MM-DD
+ */
+async function searchMembers(keyword, range) {
+  const from = (range && range.from) || ''
+  const to = (range && range.to) || ''
   if (isCloud()) {
-    return call('api', { action: 'admin.members', payload: { keyword } })
+    return call('api', { action: 'admin.members', payload: { keyword, from, to } })
   }
-  return store.searchMembers(keyword)
+  return store.searchMembers(keyword, { from, to })
 }
 
 /** 调整余额（必须带原因） */

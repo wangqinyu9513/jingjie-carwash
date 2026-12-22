@@ -366,6 +366,45 @@ const noticesNow = store.getNotices()
 assert(noticesNow.length >= 2, 'getNotices 返回公告')
 store.reset()
 
+console.log('\n【18】会员管理 · 时间区间筛选（本地演示模式）')
+{
+  const bjDay = (ts) => new Date(ts + 8 * 3600000).toISOString().slice(0, 10)
+  store.reset()
+  const nowTs = Date.now()
+  const today = bjDay(nowTs)
+  const day3 = bjDay(nowTs - 3 * 86400000)
+
+  const allM = store.searchMembers('')
+  assertEqual(allM.length, 1, '不传区间返回全部会员')
+  assertEqual(allM[0].orderCount, 3, '不传区间按全部订单统计（种子 3 单）')
+  assertEqual(allM[0].totalSpent, 140, '不传区间累计消费 12+39+89=140')
+
+  const todayM = store.searchMembers('', { from: today, to: today })
+  assertEqual(todayM.length, 1, '今天有消费的会员被筛出')
+  assertEqual(todayM[0].orderCount, 1, '今天区间只算今天 1 单')
+  assertEqual(todayM[0].totalSpent, 12, '今天区间消费合计 12 元')
+
+  const last3 = store.searchMembers('', { from: day3, to: today })
+  assertEqual(last3[0].orderCount, 2, '近 3 天区间 2 单（3 天前 + 今天）')
+  assertEqual(last3[0].totalSpent, 51, '近 3 天区间消费合计 12+39=51')
+
+  const farM = store.searchMembers('', { from: '2020-01-01', to: '2020-01-02' })
+  assertEqual(farM.length, 0, '区间内没有消费记录时不返回会员')
+
+  const combo = store.searchMembers('8D6K2', { from: today, to: today })
+  assertEqual(combo.length, 1, '关键词 + 时间区间可组合（车牌兜底命中）')
+
+  const noRange = store.searchMembers('', { from: '', to: '' })
+  assertEqual(noRange.length, 1, '空区间视为不限')
+
+  // 只传开始或只传结束
+  const onlyFrom = store.searchMembers('', { from: day3 })
+  assertEqual(onlyFrom[0].orderCount, 2, '只传开始日期：统计从现在起（含今天）')
+  const onlyTo = store.searchMembers('', { to: day3 })
+  assertEqual(onlyTo[0].orderCount, 2, '只传结束日期：统计到该日为止（3 天前 + 12 天前）')
+  store.reset()
+}
+
 /* ------------------ 5. 汇总 ------------------ */
 console.log('\n' + '='.repeat(52))
 console.log(`通过 ${pass} 项，失败 ${fail} 项`)

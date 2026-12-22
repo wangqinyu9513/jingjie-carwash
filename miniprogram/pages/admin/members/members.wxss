@@ -21,6 +21,42 @@
   border-radius: 18rpx; background: #E6ECF1; color: #7B8797; font-size: 26rpx;
 }
 
+/* 时间区间 */
+.range {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+.range__pick { flex: 1; }
+.range__box {
+  height: 72rpx; line-height: 72rpx;
+  padding: 0 18rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  color: #1F2D3D;
+  text-align: center;
+}
+.range__box.is-empty { color: #9AA6B5; }
+.range__sep { padding: 0 14rpx; font-size: 24rpx; color: #8A94A6; flex-shrink: 0; }
+.range__clear {
+  margin-left: 14rpx; flex-shrink: 0;
+  font-size: 24rpx; color: #0B6E8F;
+  padding: 0 4rpx;
+}
+.range-chips { display: flex; margin-bottom: 22rpx; }
+.range-chip {
+  font-size: 23rpx; color: #4A5A6A;
+  background: #F0F4F8;
+  border-radius: 999rpx;
+  padding: 8rpx 20rpx;
+  margin-right: 14rpx;
+}
+.range-chip.is-active {
+  background: #E7F3F7; color: #0B6E8F; font-weight: 600;
+}
+
 /* 汇总 */
 .member-sum {
   display: flex;
@@ -36,7 +72,7 @@
   position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
   width: 1rpx; background: #EEF2F6;
 }
-.member-sum__num { font-size: 40rpx; font-weight: 700; line-height: 1.2; }
+.member-sum__num { font-size: 34rpx; font-weight: 700; line-height: 1.2; }
 .member-sum__num--accent { color: #FF7A45; }
 .member-sum__label { font-size: 22rpx; color: #8A94A6; margin-top: 6rpx; }
 

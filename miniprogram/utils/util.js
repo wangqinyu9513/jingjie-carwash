@@ -20,6 +20,22 @@ function formatDate(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/**
+ * 'YYYY-MM-DD' → 当天北京时间 00:00:00.000 的时间戳（无效/空返回 0）
+ * 用 UTC+8 计算，避免用户手机时区不同导致筛选边界偏移
+ */
+function dayStart(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim())
+  if (!m) return 0
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - 8 * 3600000
+}
+
+/** 'YYYY-MM-DD' → 当天北京时间 23:59:59.999；无效/空返回 0 */
+function dayEnd(dateStr) {
+  const s = dayStart(dateStr)
+  return s ? s + 86400000 - 1 : 0
+}
+
 /** 时间戳 → 11-14 09:30 */
 function formatDateTime(ts) {
   if (!ts) return ''
@@ -134,6 +150,8 @@ module.exports = {
   pad,
   money,
   formatDate,
+  dayStart,
+  dayEnd,
   formatDateTime,
   formatClock,
   fromNow,

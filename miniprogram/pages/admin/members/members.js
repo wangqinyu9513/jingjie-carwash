@@ -6,8 +6,15 @@ Page({
   data: {
     ready: false,
     keyword: '',
+    // 时间区间筛选（YYYY-MM-DD，按订单消费时间，北京时间自然日）
+    fromDate: '',
+    toDate: '',
+    today: '',
+    quick: '',
+    hasRange: false,
     members: [],
     totalBalance: '0.00',
+    totalSpent: '0.00',
 
     // 弹层
     current: null,
@@ -23,7 +30,7 @@ Page({
   async onLoad() {
     const allowed = await staff.guard()
     if (!allowed) return
-    this.setData({ ready: true })
+    this.setData({ ready: true, today: util.formatDate(Date.now()) })
     this.load()
   },
 
@@ -33,7 +40,9 @@ Page({
 
   async load() {
     try {
-      const list = await db.searchMembers(this.data.keyword)
+      const from = this.data.fromDate || ''
+      const to = this.data.toDate || ''
+      const list = await db.searchMembers(this.data.keyword, { from, to })
       this.loadedOnce = true
 
       const members = (list || []).map((u) => ({
@@ -45,13 +54,17 @@ Page({
         balance: Number(u.balance || 0),
         balanceText: util.money(u.balance),
         orderCount: u.orderCount || 0,
+        spent: Number(u.totalSpent || 0),
         spentText: util.money(u.totalSpent),
         lastText: u.lastOrderAt ? '最近消费 ' + util.fromNow(u.lastOrderAt) : '暂无消费',
       }))
 
+      // 合计随筛选结果一起变：会员数、储值余额合计、消费合计（选了区间就是区间内消费）
       this.setData({
         members,
+        hasRange: !!(from || to),
         totalBalance: util.money(members.reduce((s, m) => s + m.balance, 0)),
+        totalSpent: util.money(members.reduce((s, m) => s + m.spent, 0)),
       })
 
       // 详情弹层开着时同步刷新，避免余额显示旧值
@@ -74,6 +87,42 @@ Page({
 
   onClear() {
     this.setData({ keyword: '' }, () => this.load())
+  },
+
+  /* ---------------- 时间区间 ---------------- */
+
+  onFromChange(e) {
+    const v = e.detail.value || ''
+    // 开始日期不能晚于结束日期：结束日期更早时自动清掉
+    const to = this.data.toDate && this.data.toDate < v ? '' : this.data.toDate
+    this.setData({ fromDate: v, toDate: to, quick: '' }, () => this.load())
+  },
+
+  onToChange(e) {
+    const v = e.detail.value || ''
+    const from = this.data.fromDate && this.data.fromDate > v ? '' : this.data.fromDate
+    this.setData({ toDate: v, fromDate: from, quick: '' }, () => this.load())
+  },
+
+  onClearDate() {
+    this.setData({ fromDate: '', toDate: '', quick: '' }, () => this.load())
+  },
+
+  /** 快捷区间：今天 / 近 7 天 / 近 30 天 / 本月 */
+  onQuickRange(e) {
+    const q = e.currentTarget.dataset.quick
+    const now = Date.now()
+    const today = util.formatDate(now)
+    let from = ''
+    if (q === 'today') from = today
+    else if (q === '7d') from = util.formatDate(now - 6 * 86400000)
+    else if (q === '30d') from = util.formatDate(now - 29 * 86400000)
+    else if (q === 'month') {
+      const d = new Date(now)
+      from = util.formatDate(new Date(d.getFullYear(), d.getMonth(), 1).getTime())
+    }
+    if (!from) return
+    this.setData({ fromDate: from, toDate: today, quick: q }, () => this.load())
   },
 
   async onOpen(e) {

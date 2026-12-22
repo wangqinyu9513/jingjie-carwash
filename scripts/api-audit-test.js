@@ -34,20 +34,22 @@ const command = {
   inc: (v) => cmd('inc', v),
   in: (v) => cmd('in', v),
   eq: (v) => cmd('eq', v),
-  or: (...args) => cmd('or', args),
-  and: (...args) => cmd('and', args),
+  or: (...args) => cmd('or', args.length === 1 && Array.isArray(args[0]) ? args[0] : args),
+  and: (...args) => cmd('and', args.length === 1 && Array.isArray(args[0]) ? args[0] : args),
 }
 command.aggregate = {}
 
 function matchValue(actual, expect) {
+  if (expect instanceof RegExp) return typeof actual === 'string' && expect.test(actual)
   if (expect && typeof expect === 'object' && expect[CMD]) {
     const { [CMD]: op, val } = expect
     if (op === 'gte') return actual >= val
     if (op === 'gt') return actual > val
     if (op === 'in') return Array.isArray(val) && val.indexOf(actual) > -1
     if (op === 'eq') return actual === val
-    if (op === 'or') return val.some((c) => matchDoc(actual, c))
-    if (op === 'and') return val.every((c) => matchDoc(actual, c))
+    const matchOne = (c) => (c && c[CMD] ? matchValue(actual, c) : matchDoc(actual, c))
+    if (op === 'or') return Array.isArray(val) && val.some(matchOne)
+    if (op === 'and') return Array.isArray(val) && val.every(matchOne)
     return false
   }
   return actual === expect
@@ -55,6 +57,8 @@ function matchValue(actual, expect) {
 
 function matchDoc(doc, cond) {
   if (!cond) return true
+  // 顶层命令对象：where(_.or([...])) 这类整条件式
+  if (cond[CMD]) return matchValue(doc, cond)
   for (const k of Object.keys(cond)) {
     if (k === '$or') {
       if (!cond[k].some((c) => matchDoc(doc, c))) return false
@@ -171,6 +175,8 @@ class Collection extends Query {
 const fakeDb = {
   command,
   collection: (name) => new Collection(name),
+  // 真实 SDK 的 db.RegExp({ regexp, options }) 在 where 里做正则匹配
+  RegExp: ({ regexp, options }) => new RegExp(regexp, options || ''),
 }
 
 /* ------------------ 2. 假 wx-server-sdk ------------------ */
@@ -417,6 +423,48 @@ async function main() {
   assert(auditRows().some((r) => r.action === 'admin.notice.delete' && r.actorRole === 'owner' && r.ok === true), '调用审计 action=admin.notice.delete 且角色 owner')
   const noId = await api.main({ action: 'admin.notice.pin', payload: {} })
   assert(noId.code === 400, '缺少 id 置顶返回 400', noId.code)
+
+  section('【12】会员查询时间区间：from/to 按北京时间自然日过滤并重算统计')
+  seed()
+  currentOpenid = 'oid_owner'
+  coll('users').set('u_range', {
+    _id: 'u_range', _openid: 'oid_range', nickName: '区间用户', role: '', balance: 30,
+    createdAt: Date.parse('2025-12-01T00:00:00+08:00'),
+  })
+  coll('orders').set('o_r1', { _id: 'o_r1', userId: 'u_range', serviceId: 'svc_self', price: 20, status: 'done', createdAt: Date.parse('2026-01-10T12:00:00+08:00') })
+  coll('orders').set('o_r2', { _id: 'o_r2', userId: 'u_range', serviceId: 'svc_self', price: 30, status: 'done', createdAt: Date.parse('2026-02-15T12:00:00+08:00') })
+  coll('orders').set('o_r3', { _id: 'o_r3', userId: 'u_range', serviceId: 'svc_self', price: 99, status: 'cancelled', createdAt: Date.parse('2026-01-20T12:00:00+08:00') })
+
+  const allMembers = await api.main({ action: 'admin.members', payload: {} })
+  const ur = allMembers.data.find((m) => m.id === 'u_range')
+  assert(!!ur, '不传区间也返回该会员')
+  assert(ur && ur.orderCount === 2 && ur.totalSpent === 50, '不传区间统计全部非取消订单', ur && `${ur.orderCount}/${ur.totalSpent}`)
+  assert(ur && ur.lastOrderAt === Date.parse('2026-02-15T12:00:00+08:00'), 'lastOrderAt 取最近一单时间')
+
+  const jan = await api.main({ action: 'admin.members', payload: { from: '2026-01-01', to: '2026-01-31' } })
+  assert(jan.code === 0 && jan.data.length === 1 && jan.data[0].id === 'u_range', '1 月区间只返回有消费的会员', jan.data && jan.data.length)
+  assert(jan.data[0].orderCount === 1 && jan.data[0].totalSpent === 20, '1 月区间只统计 1 月订单（取消单不算）', `${jan.data[0].orderCount}/${jan.data[0].totalSpent}`)
+
+  const jan10 = await api.main({ action: 'admin.members', payload: { from: '2026-01-10', to: '2026-01-10' } })
+  assert(jan10.data.length === 1 && jan10.data[0].orderCount === 1, '按北京时间自然日边界：2026-01-10 当天订单包含在内', jan10.data && jan10.data.length)
+
+  const feb = await api.main({ action: 'admin.members', payload: { from: '2026-02-01' } })
+  const urFeb = feb.data.find((m) => m.id === 'u_range')
+  assert(!!urFeb && urFeb.totalSpent === 30 && urFeb.orderCount === 1, '只传 from：从该日期起统计（只算 2 月那单）', urFeb && `${urFeb.orderCount}/${urFeb.totalSpent}`)
+  assert(!feb.data.some((m) => m.id === 'u_owner'), '没消费的会员不出现在区间结果里')
+
+  const toJan = await api.main({ action: 'admin.members', payload: { to: '2026-01-31' } })
+  assert(toJan.data.length === 1 && toJan.data[0].orderCount === 1, '只传 to：统计到该日期为止', toJan.data && toJan.data.length)
+
+  const none = await api.main({ action: 'admin.members', payload: { from: '2026-03-01', to: '2026-03-31' } })
+  assert(none.code === 0 && none.data.length === 0, '区间内无消费返回空列表', none.data && none.data.length)
+
+  const janKw = await api.main({ action: 'admin.members', payload: { keyword: '区间', from: '2026-01-01', to: '2026-01-31' } })
+  assert(janKw.data.length === 1 && janKw.data[0].id === 'u_range', '关键词与时间区间可组合', janKw.data && janKw.data.length)
+
+  currentOpenid = 'oid_user'
+  const userMembers = await api.main({ action: 'admin.members', payload: { from: '2026-01-01', to: '2026-01-31' } })
+  assert(userMembers.code !== 0, '普通用户不能查会员', userMembers.code)
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

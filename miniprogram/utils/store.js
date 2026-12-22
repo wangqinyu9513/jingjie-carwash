@@ -9,6 +9,8 @@
  * 这样页面代码在两种数据源之间切换时无需改动。
  */
 
+const util = require('./util')
+
 const KEY = 'jingjie_db_v1'
 
 /* ---------------------------- 基础读写 ---------------------------- */
@@ -1149,7 +1151,13 @@ function refundOrder(orderId, reason) {
  * 会员查询
  * @param {string} keyword 手机号 / 昵称 / 车牌，留空返回最近注册的 20 位
  */
-function searchMembers(keyword) {
+/**
+ * 会员查询。
+ * @param {string} keyword 手机号 / 昵称 / 车牌
+ * @param {{from?:string,to?:string}} range 可选时间区间（YYYY-MM-DD，按订单创建时间的北京时间自然日）
+ *   传了区间 → 只返回区间内有消费的会员，orderCount/totalSpent 也按区间内订单统计
+ */
+function searchMembers(keyword, range) {
   const db = read()
   const kw = (keyword || '').trim().toUpperCase()
   let users = Object.keys(db.users || {}).map((k) => db.users[k])
@@ -1168,10 +1176,22 @@ function searchMembers(keyword) {
     users = users.filter((u) => hit[u.id])
   }
 
+  const from = util.dayStart(range && range.from)
+  const to = util.dayEnd(range && range.to)
+  const hasRange = !!(from || to)
+
   users.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
 
-  return users.slice(0, 30).map((u) => {
-    const mine = db.orders.filter((o) => o.userId === u.id && o.status !== 'cancelled')
+  let rows = users.map((u) => {
+    const all = db.orders.filter((o) => o.userId === u.id && o.status !== 'cancelled')
+    const mine = hasRange
+      ? all.filter((o) => {
+          const t = o.createdAt || 0
+          if (from && t < from) return false
+          if (to && t > to) return false
+          return true
+        })
+      : all
     const logs = db.balanceLogs.filter((l) => l.userId === u.id)
     return clone(
       Object.assign({}, u, {
@@ -1182,6 +1202,11 @@ function searchMembers(keyword) {
       })
     )
   })
+
+  // 指定了时间区间：只保留区间内有消费的会员（没消费的不算）
+  if (hasRange) rows = rows.filter((r) => r.orderCount > 0)
+
+  return rows.slice(0, 30)
 }
 
 /**

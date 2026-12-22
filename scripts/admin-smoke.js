@@ -210,6 +210,35 @@ async function run() {
     check(p.data.current.balance === before, '金额为空时不写库')
     p.closeSheet()
     check(p.data.current === null, '关闭弹层正常')
+
+    // 时间区间筛选：合计随区间重算
+    p.onQuickRange({ currentTarget: { dataset: { quick: '7d' } } })
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.hasRange === true && !!p.data.fromDate && p.data.toDate === p.data.today, '点「近 7 天」自动写入起止日期')
+    check(p.data.members.length === 1 && p.data.members[0].orderCount === 2, '近 7 天只统计区间内 2 单', p.data.members[0] && p.data.members[0].orderCount)
+    check(p.data.totalSpent === '51.00', '区间消费合计随区间更新为 51.00', p.data.totalSpent)
+
+    p.onQuickRange({ currentTarget: { dataset: { quick: 'today' } } })
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.members[0].orderCount === 1 && p.data.totalSpent === '12.00', '切到「今天」合计变为 12.00 / 1 单', p.data.totalSpent)
+
+    p.onClearDate()
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.hasRange === false && p.data.fromDate === '' && p.data.toDate === '', '清除后恢复不限时间')
+    check(p.data.members[0].orderCount === 3 && p.data.totalSpent === '140.00', '清除后合计恢复全量 140.00', p.data.totalSpent)
+
+    // 手动改日期：开始日期晚于结束日期时自动清掉结束日期
+    p.setData({ fromDate: '2026-12-10', toDate: '2026-12-20' })
+    p.onFromChange({ detail: { value: '2026-12-25' } })
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.fromDate === '2026-12-25' && p.data.toDate === '', '开始日期晚于结束日期时自动清空结束日期')
+
+    // 空区间：列表为空、合计归零
+    p.setData({ fromDate: '2020-01-01', toDate: '2020-01-02' })
+    await p.load()
+    check(p.data.members.length === 0 && p.data.totalSpent === '0.00', '区间内无消费时列表为空、合计归零')
+    p.setData({ fromDate: '', toDate: '', quick: '' })
+    await p.load()
   }
 
   console.log('\n【5.1】公告管理 pages/admin/notices')

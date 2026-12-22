@@ -1563,11 +1563,28 @@ async function adminOrderRefund(payload, user) {
 
 /* ---------- 会员 ---------- */
 
+/** 'YYYY-MM-DD' → 当天北京时间 00:00 时间戳（无效/空返回 0） */
+function dayStart(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').trim())
+  if (!m) return 0
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - 8 * 3600000
+}
+
+/**
+ * 会员查询
+ * payload: { keyword, from, to }
+ *   from / to 为 'YYYY-MM-DD'（北京时间自然日），传了就只返回区间内有消费的会员，
+ *   orderCount / totalSpent / lastOrderAt 也按区间内订单统计
+ */
 async function adminMembers(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
 
   const kw = String(payload.keyword || '').trim()
+  const from = dayStart(payload.from)
+  const toStart = dayStart(payload.to)
+  const to = toStart ? toStart + 86400000 - 1 : 0
+  const hasRange = !!(from || to)
   let users = []
 
   if (kw) {
@@ -1599,21 +1616,31 @@ async function adminMembers(payload, user) {
   let orders = []
   if (users.length) {
     const ids = users.map((u) => u._id)
-    const or = await db.collection(C.ORDERS).where({ userId: _.in(ids) }).limit(1000).get()
-    orders = or.data || []
+    // 按时间倒序取最近 1000 条；时间区间在内存里按北京时间自然日过滤（与本地 store 一致）
+    const or = await db.collection(C.ORDERS).where({ userId: _.in(ids) }).orderBy('createdAt', 'desc').limit(1000).get()
+    orders = (or.data || []).filter((o) => {
+      if (o.status === 'cancelled') return false
+      const t = o.createdAt || 0
+      if (from && t < from) return false
+      if (to && t > to) return false
+      return true
+    })
   }
 
-  return ok(
-    users.map((u) => {
-      const mine = orders.filter((o) => o.userId === u._id && o.status !== 'cancelled')
-      return Object.assign({}, u, {
-        id: u._id,
-        orderCount: mine.length,
-        totalSpent: sumPrice(mine),
-        lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
-      })
+  let rows = users.map((u) => {
+    const mine = orders.filter((o) => o.userId === u._id)
+    return Object.assign({}, u, {
+      id: u._id,
+      orderCount: mine.length,
+      totalSpent: sumPrice(mine),
+      lastOrderAt: mine.length ? Math.max.apply(null, mine.map((o) => o.createdAt)) : 0,
     })
-  )
+  })
+
+  // 指定了时间区间：只保留区间内有消费的会员
+  if (hasRange) rows = rows.filter((r) => r.orderCount > 0)
+
+  return ok(rows)
 }
 
 async function adminMemberAdjust(payload, user) {

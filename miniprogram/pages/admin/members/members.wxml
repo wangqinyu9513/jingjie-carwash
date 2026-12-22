@@ -14,15 +14,37 @@
     <view class="search__clear" wx:if="{{keyword}}" bindtap="onClear">×</view>
   </view>
 
-  <!-- 汇总 -->
+  <!-- 时间区间筛选：按消费时间，选完即查 -->
+  <view class="range">
+    <picker class="range__pick" mode="date" value="{{fromDate || today}}" end="{{toDate || today}}" bindchange="onFromChange">
+      <view class="range__box {{fromDate ? '' : 'is-empty'}}">{{fromDate ? fromDate : '开始日期'}}</view>
+    </picker>
+    <view class="range__sep">至</view>
+    <picker class="range__pick" mode="date" value="{{toDate || today}}" start="{{fromDate}}" end="{{today}}" bindchange="onToChange">
+      <view class="range__box {{toDate ? '' : 'is-empty'}}">{{toDate ? toDate : '结束日期'}}</view>
+    </picker>
+    <view class="range__clear" wx:if="{{fromDate || toDate}}" bindtap="onClearDate">清除</view>
+  </view>
+  <view class="range-chips">
+    <view class="range-chip {{quick === 'today' ? 'is-active' : ''}}" data-quick="today" bindtap="onQuickRange">今天</view>
+    <view class="range-chip {{quick === '7d' ? 'is-active' : ''}}" data-quick="7d" bindtap="onQuickRange">近 7 天</view>
+    <view class="range-chip {{quick === '30d' ? 'is-active' : ''}}" data-quick="30d" bindtap="onQuickRange">近 30 天</view>
+    <view class="range-chip {{quick === 'month' ? 'is-active' : ''}}" data-quick="month" bindtap="onQuickRange">本月</view>
+  </view>
+
+  <!-- 汇总（随筛选条件变化） -->
   <view class="member-sum">
     <view class="member-sum__item">
       <view class="member-sum__num">{{members.length}}</view>
       <view class="member-sum__label">位会员</view>
     </view>
     <view class="member-sum__item">
-      <view class="member-sum__num member-sum__num--accent">¥{{totalBalance}}</view>
+      <view class="member-sum__num">¥{{totalBalance}}</view>
       <view class="member-sum__label">储值余额合计</view>
+    </view>
+    <view class="member-sum__item">
+      <view class="member-sum__num member-sum__num--accent">¥{{totalSpent}}</view>
+      <view class="member-sum__label">{{hasRange ? '区间消费合计' : '累计消费合计'}}</view>
     </view>
   </view>
 
@@ -43,7 +65,7 @@
     </view>
 
     <view class="member-stats">
-      <text>消费 {{item.orderCount}} 次</text>
+      <text>{{hasRange ? '区间' : ''}}消费 {{item.orderCount}} 次</text>
       <text class="dot">·</text>
       <text>累计 ¥{{item.spentText}}</text>
       <text class="dot">·</text>
@@ -53,8 +75,8 @@
 
   <view class="card empty" wx:if="{{members.length === 0}}">
     <text class="empty__icon">👤</text>
-    <view>{{keyword ? '没有匹配的会员' : '还没有会员数据'}}</view>
-    <view class="t-tiny mt16">用户首次登录后会自动建档</view>
+    <view>{{keyword ? '没有匹配的会员' : (hasRange ? '该时间段内没有消费的会员' : '还没有会员数据')}}</view>
+    <view class="t-tiny mt16">{{hasRange ? '换个时间区间试试，或清除筛选查看全部' : '用户首次登录后会自动建档'}}</view>
   </view>
 
 </view>
@@ -79,7 +101,7 @@
   <view class="sheet__balance">
     <view class="sheet__balance-label">当前储值余额</view>
     <view class="sheet__balance-num">¥{{current.balanceText}}</view>
-    <view class="sheet__balance-sub">累计消费 ¥{{current.spentText}} · 共 {{current.orderCount}} 单</view>
+    <view class="sheet__balance-sub">{{hasRange ? '区间消费' : '累计消费'}} ¥{{current.spentText}} · 共 {{current.orderCount}} 单</view>
   </view>
 
   <!-- 余额调整 -->
