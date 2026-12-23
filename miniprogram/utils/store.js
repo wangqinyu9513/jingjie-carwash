@@ -657,9 +657,67 @@ function hasBoundPlate(u) {
   return plates.length > 0 || !!String(u.carNo || '').trim()
 }
 
+/** 扫码开门计费规则（与云端 api 一致，方案 A） */
+const GATE_BILLING = {
+  serviceId: 'svc_self',
+  ratePerMin: 0.3,
+  windowMs: 60 * 1000,
+}
+
+function round2(n) {
+  return Math.round(Number(n || 0) * 100) / 100
+}
+
+/** 时长费：不足 1 分钟按 1 分钟，向上取整（0 秒也按 1 分钟） */
+function calcGateTimeFee(seconds) {
+  const mins = Math.max(1, Math.ceil(Math.max(0, Number(seconds) || 0) / 60))
+  return round2(mins * GATE_BILLING.ratePerMin)
+}
+
+/**
+ * 扣储值：先扣储值余额（本金），不足再扣赠送余额。
+ * allowNegative=true 时合计不足部分记欠费（本金余额可为负，下次开门前需充值补足）。
+ * 直接修改传入的 db / u（调用方统一 write）。
+ */
+function gateCharge(db, u, amount, opts) {
+  const need = round2(amount)
+  const principal = Number(u.balance || 0)
+  const gift = Number(u.giftBalance || 0)
+  const total = round2(principal + gift)
+  if (total < need && !opts.allowNegative) {
+    return { ok: false, total, short: round2(need - total) }
+  }
+  const availP = Math.max(principal, 0)
+  const availG = Math.max(gift, 0)
+  const useP = Math.min(availP, need)
+  let rem = round2(need - useP)
+  const useG = Math.min(availG, rem)
+  rem = round2(rem - useG)
+  const debt = opts.allowNegative ? Math.max(0, rem) : 0
+
+  u.balance = round2(principal - useP - debt)
+  u.giftBalance = round2(gift - useG)
+  db.balanceLogs.unshift({
+    id: 'bl' + now() + Math.floor(Math.random() * 1000),
+    userId: u.id,
+    type: 'consume',
+    amount: -need,
+    balance: u.balance,
+    giftBalance: u.giftBalance,
+    bonus: useG,
+    debt,
+    title: opts.title || '储值消费',
+    time: now(),
+    orderId: opts.orderId || '',
+  })
+  return { ok: true, usePrincipal: round2(useP + debt), useGift: useG, debt, total }
+}
+
 /**
  * 扫码 / 点工位：只读判定（与云端 gate.scan 同构）
- * mode: start（空闲 → 占用并开始计时）/ finish（当前使用中 → 停止计时并开门）
+ * mode: start（空闲 → 下单扣基础价并开始计费）/ reopen（本人使用中且 60 秒内 → 开门，计费不停止）
+ *       / finish（本人使用中且超过 60 秒 → 停止计费并开门）
+ * noConfirm: 60 秒内首次重开 → 前端免确认直接开（仅一次）；resetBilling: 重新开始计费
  */
 function gateScan(p) {
   const db = read()
@@ -669,25 +727,53 @@ function gateScan(p) {
   const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
   const mine = !!((bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId))
   const plate = hasBoundPlate(u)
+  const service = db.services.find((s) => s.id === GATE_BILLING.serviceId)
+  const basePrice = service ? Number(service.price || 0) : 0
+  const total = round2(Number(u.balance || 0) + Number(u.giftBalance || 0))
+
+  const t = now()
+  const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
+  const startedAt = rawStart || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const gap = bay.lastOpenAt ? t - bay.lastOpenAt : null
+  const withinMinute = !!(bay.lastOpenBy === p.userId && gap !== null && gap <= GATE_BILLING.windowMs)
+  const reopenUsed = !!bay.reopenUsed
+  const isGateOrder = !!(order && order.gateBilling)
 
   let canOpen = false
   let mode = ''
   let reason = ''
+  let needRecharge = 0
+  let noConfirm = false
+  let resetBilling = false
+
   if (bay.status === 'disabled') reason = 'disabled'
+  else if (!plate) reason = 'no_plate'
   else if (bay.status === 'idle') {
-    canOpen = true
-    mode = 'start'
+    if (total < basePrice) {
+      reason = 'balance'
+      needRecharge = round2(basePrice - total)
+    } else {
+      canOpen = true
+      mode = 'start'
+    }
   } else if (mine) {
     canOpen = true
-    mode = 'finish'
-  } else reason = 'busy'
-  if (!plate) {
-    canOpen = false
-    reason = 'no_plate'
+    if (withinMinute && !reopenUsed) {
+      mode = 'reopen'
+      noConfirm = true
+      resetBilling = true
+    } else if (withinMinute) {
+      mode = 'reopen'
+    } else {
+      mode = 'finish'
+    }
+  } else {
+    reason = 'busy'
   }
 
-  const t = now()
-  const startedAt = bay.startedAt || (order && order.startedAt) || null
+  const timeFee = isGateOrder ? calcGateTimeFee(usedSeconds) : 0
+  const base = order ? Number(order.basePrice != null ? order.basePrice : order.price || 0) : basePrice
   return {
     bayId: bay.id,
     bayName: bay.name,
@@ -697,15 +783,27 @@ function gateScan(p) {
     canOpen,
     mode,
     reason,
-    withinMinute: !!(bay.lastOpenBy === p.userId && bay.lastOpenAt && t - bay.lastOpenAt < 60 * 1000),
+    needRecharge,
+    noConfirm,
+    resetBilling,
+    withinMinute,
+    reopenUsed,
+    serviceName: service ? service.name : '',
+    basePrice,
+    ratePerMin: GATE_BILLING.ratePerMin,
     startedAt,
-    usedSeconds: startedAt ? Math.max(0, Math.floor((t - startedAt) / 1000)) : 0,
+    usedSeconds,
+    timeFee,
+    totalFee: isGateOrder ? round2(base + timeFee) : order ? Number(order.price || 0) : 0,
   }
 }
 
 /**
- * 扫码 / 点工位开门（本地模拟：不真发 MQTT，只改工位状态并写 doorLogs）
- *   空闲 → 占用 + 开始计时；使用中且本人 → 停止计时 + 释放工位；他人使用中 → 拒绝
+ * 扫码 / 点工位开门（本地模拟：不真发 MQTT，只改库并写 doorLogs；规则与云端 gate.open 同构）
+ *   空闲 → 校验余额 ≥ 基础价 → 扣基础价（先储值余额后赠送余额）→ 建单 + 占位 + 开始计费
+ *   本人使用中 + 60 秒内 + 未用过 → 开门，计费不停止，重置计费起点（免确认仅一次）
+ *   本人使用中 + 60 秒内 + 已用过 → 只开门，计费不停止、不重置
+ *   本人使用中 + 超过 60 秒 → 结算时长费（0.3 元/分钟）→ 追加扣款（不足记欠费）→ 订单完成 → 释放工位
  */
 function gateOpen(p) {
   const db = read()
@@ -713,51 +811,180 @@ function gateOpen(p) {
   if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
   const u = db.users[p.userId]
   if (!u || !hasBoundPlate(u)) fail('PLATE_REQUIRED', '请先绑定车牌后再开门')
+  if (u.giftBalance === undefined) u.giftBalance = 0
   if (bay.status === 'disabled') fail('BAY_DISABLED', '该工位已停用，暂不能开门')
 
   const t = now()
   const gateId = gateIdOf(bay)
   let mode = ''
+  let resetBilling = false
   let usedSeconds = 0
+  let timeFee = 0
+  let totalPrice = 0
+  let basePrice = 0
   let orderId = null
+  let newOrder = null
 
   if (bay.status === 'idle') {
-    mode = 'start'
+    const service = db.services.find((s) => s.id === GATE_BILLING.serviceId)
+    if (!service) fail('SERVICE_NOT_FOUND', '默认服务项目不存在')
+    basePrice = Number(service.price || 0)
+    const total = round2(Number(u.balance || 0) + Number(u.giftBalance || 0))
+    if (total < basePrice) fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${round2(basePrice - total).toFixed(2)}`)
+
+    orderId = 'JJ' + t + Math.floor(Math.random() * 1000)
+    const paid = gateCharge(db, u, basePrice, {
+      title: `${service.name}（开门基础价）`,
+      orderId,
+    })
+    if (!paid.ok) fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${(paid.short || 0).toFixed(2)}`)
+
+    newOrder = {
+      id: orderId,
+      userId: p.userId,
+      serviceId: service.id,
+      serviceName: service.name,
+      price: basePrice,
+      basePrice,
+      ratePerMin: GATE_BILLING.ratePerMin,
+      timeFee: 0,
+      totalPrice: basePrice,
+      bayId: bay.id,
+      bayName: bay.name,
+      carNo: u.carNo || '',
+      payMethod: 'balance',
+      status: 'in_progress',
+      source: 'gate',
+      gateBilling: true,
+      gate: gateId,
+      createdAt: t,
+      startedAt: t,
+      billingStartAt: t,
+      finishedAt: null,
+      duration: service.duration,
+      photos: [],
+      balanceUsed: paid.usePrincipal,
+      giftUsed: paid.useGift,
+      debt: 0,
+      reopenUsed: false,
+    }
     bay.status = 'busy'
     bay.occupiedBy = p.userId
-    bay.orderId = null
+    bay.orderId = orderId
     bay.startedAt = t
     bay.lastOpenAt = t
     bay.lastOpenBy = p.userId
+    bay.reopenUsed = false
+    mode = 'start'
   } else {
     const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
     const mine = (bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId)
     if (!mine) fail('BAY_BUSY', '该工位正在使用中，暂不能开门')
-    mode = 'finish'
-    if (order && order.userId === p.userId) orderId = order.id
-    usedSeconds = bay.startedAt ? Math.max(0, Math.floor((t - bay.startedAt) / 1000)) : 0
-    bay.status = 'idle'
-    bay.occupiedBy = null
-    bay.orderId = null
-    bay.startedAt = null
-    bay.lastOpenAt = t
-    bay.lastOpenBy = p.userId
-    if (orderId) {
-      const o = db.orders.find((x) => x.id === orderId)
-      if (o) {
-        o.status = 'done'
-        o.finishedAt = t
+    orderId = order ? order.id : null
+
+    const gap = bay.lastOpenAt ? t - bay.lastOpenAt : null
+    const recent = !!(bay.lastOpenBy === p.userId && gap !== null && gap <= GATE_BILLING.windowMs)
+    const reopenUsed = !!bay.reopenUsed
+    if (recent && !reopenUsed) {
+      mode = 'reopen'
+      resetBilling = true
+    } else if (recent) {
+      mode = 'reopen'
+    } else {
+      mode = 'finish'
+    }
+
+    if (mode === 'reopen') {
+      bay.lastOpenAt = t
+      bay.lastOpenBy = p.userId
+      bay.reopenUsed = true
+      if (resetBilling) {
+        bay.startedAt = t
+        if (order) {
+          order.billingStartAt = t
+          order.startedAt = t
+          order.reopenUsed = true
+        }
+      } else if (order) {
+        order.reopenUsed = true
       }
+      basePrice = order ? Number(order.basePrice != null ? order.basePrice : order.price || 0) : 0
+      totalPrice = order ? Number(order.price || 0) : 0
+      usedSeconds = 0
+    } else {
+      const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
+      usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+      if (order && order.gateBilling) {
+        timeFee = calcGateTimeFee(usedSeconds)
+        const mins = Math.max(1, Math.ceil(usedSeconds / 60))
+        const paid = gateCharge(db, u, timeFee, {
+          allowNegative: true,
+          title: `${order.serviceName} · 时长费 ${mins} 分钟`,
+          orderId: order.id,
+        })
+        const base = Number(order.basePrice != null ? order.basePrice : order.price || 0)
+        basePrice = base
+        totalPrice = round2(base + timeFee)
+        order.status = 'done'
+        order.finishedAt = t
+        order.usedSeconds = usedSeconds
+        order.timeFee = timeFee
+        order.totalPrice = totalPrice
+        order.price = totalPrice
+        order.balanceUsed = round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0))
+        order.giftUsed = round2(Number(order.giftUsed || 0) + (paid.ok ? paid.useGift : 0))
+        order.debt = round2(Number(order.debt || 0) + (paid.ok ? paid.debt : 0))
+      } else if (order) {
+        order.status = 'done'
+        order.finishedAt = t
+        order.usedSeconds = usedSeconds
+        basePrice = Number(order.price || 0)
+        totalPrice = Number(order.price || 0)
+      }
+      bay.status = 'idle'
+      bay.occupiedBy = null
+      bay.orderId = null
+      bay.startedAt = null
+      bay.lastOpenAt = t
+      bay.lastOpenBy = p.userId
+      bay.lastDurationMs = rawStart ? Math.max(0, t - rawStart) : null
+      bay.reopenUsed = false
     }
   }
 
+  if (newOrder) db.orders.unshift(newOrder)
+
   const reqId = 'GO' + t + Math.floor(Math.random() * 1000)
   db.doorLogs.unshift({
-    id: 'd' + t, type: 'gate', userId: p.userId, bayId: bay.id, gateId, mode,
-    source: p.source === 'scan' ? 'scan' : 'click', reqId, ok: true, time: t,
+    id: 'd' + t,
+    type: 'gate',
+    userId: p.userId,
+    bayId: bay.id,
+    gateId,
+    mode,
+    resetBilling,
+    source: p.source === 'scan' ? 'scan' : 'click',
+    reqId,
+    ok: true,
+    timeFee,
+    time: t,
   })
   write(db)
-  return { bayId: bay.id, bayName: bay.name, gateId, mode, reqId, opened: true, usedSeconds }
+  return {
+    bayId: bay.id,
+    bayName: bay.name,
+    gateId,
+    mode,
+    reqId,
+    opened: true,
+    resetBilling,
+    orderId,
+    basePrice,
+    timeFee,
+    totalPrice,
+    usedSeconds,
+    startedAt: mode === 'start' || (mode === 'reopen' && resetBilling) ? t : null,
+  }
 }
 
 /* ---------------------------- 预约 ---------------------------- */

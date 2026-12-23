@@ -543,72 +543,153 @@ async function main() {
   const u4 = coll('users').get('u_user')
   assert(u4.giftBalance === 45 && u4.balance === 29, '强制释放退款：赠 20 回赠金、19 回本金', JSON.stringify([u4.balance, u4.giftBalance]))
 
-  section('【14】扫码 / 点击开门：gate.scan / gate.open → 门禁桥接 → door_logs')
+  section('【14】扫码 / 点击开门：方案A计费（基础价 + 0.3 元/分钟）、60 秒重开、未充值不开门')
   seed()
   currentOpenid = 'oid_user'
+  const realNow14 = Date.now
+  let offset14 = 0
+  Date.now = () => realNow14() + offset14
+
   // 未绑车牌：先提示绑车牌，不能开门
-  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: [], carNo: '' }))
-  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', orderId: null, sort: 1, gateId: '1' })
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: [], carNo: '', balance: 0, giftBalance: 0 }))
   const s0 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
   assert(s0.code === 0 && s0.data.hasPlate === false && s0.data.canOpen === false && s0.data.reason === 'no_plate', '未绑车牌：gate.scan 返回 no_plate', JSON.stringify(s0.data))
   const g0 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
   assert(g0.code === 400, '未绑车牌不能开门', g0.code)
 
-  // 绑定车牌后扫空闲工位：可开门 start
-  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: ['苏A12345'], carNo: '苏A12345' }))
-  const s1 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
-  assert(s1.code === 0 && s1.data.canOpen === true && s1.data.mode === 'start' && s1.data.gateId === '1', '空闲工位 canOpen + mode=start + gateId=1', JSON.stringify(s1.data))
+  // 已绑车牌但未充值（余额 0）：不能开门，提示还需充值基础价 12
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: ['苏A12345'], carNo: '苏A12345', balance: 0, giftBalance: 0 }))
+  const sBal = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(sBal.code === 0 && sBal.data.canOpen === false && sBal.data.reason === 'balance' && sBal.data.needRecharge === 12 && sBal.data.basePrice === 12, '未充值：reason=balance，还需充值 12 元（基础价）', JSON.stringify(sBal.data))
+  gateCalls = []
+  const gBal = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(gBal.code === 402 && /还需充值/.test(gBal.message || ''), '余额不足开门返回 402 并提示还需充值', gBal.code + ' ' + gBal.message)
+  assert(gateCalls.length === 0, '余额不足不会下发 MQTT')
+  assert(coll('bays').get('bay_1').status === 'idle', '余额不足不占用工位')
 
-  // 开门：占位 + 开始计时 + 调桥接（带令牌）+ 写 door_logs
+  // 充值到 50：扫空闲工位可开门 start；开门扣基础价 12、建单、占位、开始计费、调桥接
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 50, giftBalance: 0 }))
+  const s1 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s1.code === 0 && s1.data.canOpen === true && s1.data.mode === 'start' && s1.data.gateId === '1' && s1.data.basePrice === 12 && s1.data.ratePerMin === 0.3, '空闲工位 canOpen + mode=start + 基础价 12 + 0.3 元/分钟', JSON.stringify(s1.data))
+
   gateCalls = []
   const g1 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
-  assert(g1.code === 0 && g1.data.mode === 'start' && g1.data.opened === true, 'gate.open 成功', JSON.stringify(g1))
+  assert(g1.code === 0 && g1.data.mode === 'start' && g1.data.opened === true && g1.data.basePrice === 12 && g1.data.totalPrice === 12, 'gate.open 成功（start，基础价 12）', JSON.stringify(g1))
   assert(gateCalls.length === 1 && /\/api\/door\/open$/.test(gateCalls[0].url) && JSON.parse(gateCalls[0].opts.body).gate === '1', '桥接被调用且 gate=1（1 号门）', gateCalls.length)
   assert(gateCalls[0].opts.headers['X-Gate-Token'] === 'test-gate-token', '桥接请求带 X-Gate-Token')
+  const uAfterStart = coll('users').get('u_user')
+  assert(uAfterStart.balance === 38 && (uAfterStart.giftBalance || 0) === 0, '开门扣基础价 12 → 余额 38', JSON.stringify([uAfterStart.balance, uAfterStart.giftBalance]))
   const bay1 = coll('bays').get('bay_1')
-  assert(bay1.status === 'busy' && bay1.occupiedBy === 'u_user' && !!bay1.startedAt, '工位占用并记录开始计时')
+  const orderId1 = g1.data.orderId
+  assert(bay1.status === 'busy' && bay1.occupiedBy === 'u_user' && bay1.orderId === orderId1 && bay1.reopenUsed === false, '工位占用并挂单，免确认机会未用', JSON.stringify(bay1))
+  const oDoc1 = coll('orders').get(orderId1)
+  assert(oDoc1 && oDoc1.status === 'in_progress' && oDoc1.gateBilling === true && oDoc1.basePrice === 12 && oDoc1.price === 12 && oDoc1.balanceUsed === 12 && oDoc1.giftUsed === 0, '生成进行中订单：gateBilling + 基础价 12', oDoc1 && JSON.stringify(oDoc1))
   const dl1 = Array.from(coll('door_logs').values())
   assert(dl1.length === 1 && dl1[0].type === 'gate' && dl1[0].ok === true && dl1[0].mode === 'start', 'door_logs 写入 1 条成功记录', JSON.stringify(dl1[0]))
 
-  // 1 分钟内同一用户再次扫码 → withinMinute + finish
-  const s2 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
-  assert(s2.data.withinMinute === true && s2.data.mode === 'finish', '1 分钟内再次扫码 withinMinute=true + mode=finish', JSON.stringify(s2.data))
-
   // 他人使用中：不可开门
   currentOpenid = 'oid_other'
-  coll('users').set('u_other', { _id: 'u_other', _openid: 'oid_other', nickName: '别人', plates: ['苏A99999'], carNo: '苏A99999', balance: 0 })
+  coll('users').set('u_other', { _id: 'u_other', _openid: 'oid_other', nickName: '别人', plates: ['苏A99999'], carNo: '苏A99999', balance: 50, giftBalance: 0 })
   const s3 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
   assert(s3.data.canOpen === false && s3.data.reason === 'busy', '他人使用中 reason=busy（不予开门）')
   const g3 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
   assert(g3.code === 403, '他人使用中开门被拒（403）', g3.code)
 
-  // 本人再次开门：停止计费并释放工位
+  // 使用 20 秒后同一人同一门再次扫码（60 秒内）：免确认直接开门，计费不停止，重新开始计费（仅一次）
   currentOpenid = 'oid_user'
-  const g4 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
-  assert(g4.code === 0 && g4.data.mode === 'finish', '本人再次开门 mode=finish', JSON.stringify(g4))
-  const bay2 = coll('bays').get('bay_1')
-  assert(bay2.status === 'idle' && bay2.occupiedBy === null && bay2.startedAt === null, '停止计时并释放工位')
-  assert(coll('door_logs').size === 2, '两次开门写 2 条 door_logs 记录')
+  offset14 += 20000
+  const s2 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s2.code === 0 && s2.data.withinMinute === true && s2.data.mode === 'reopen' && s2.data.noConfirm === true && s2.data.resetBilling === true && s2.data.usedSeconds === 20, '60 秒内首次重开：noConfirm + resetBilling + 已用 20 秒', JSON.stringify(s2.data))
+  const g2 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g2.code === 0 && g2.data.mode === 'reopen' && g2.data.resetBilling === true, '首次 60 秒内重开 = 重新开始计费（reopen + resetBilling）', JSON.stringify(g2))
+  assert(coll('users').get('u_user').balance === 38, '重开不加收费用（计费不停止）')
+  const bay1b = coll('bays').get('bay_1')
+  const oDoc1b = coll('orders').get(orderId1)
+  assert(bay1b.reopenUsed === true && bay1b.startedAt === g2.data.startedAt && oDoc1b.billingStartAt === g2.data.startedAt, '计费起点重置为本次开门时间，免确认已用', JSON.stringify([bay1b.startedAt, oDoc1b.billingStartAt, g2.data.startedAt]))
+  assert(oDoc1b.status === 'in_progress', '重开时订单仍进行中')
 
-  // 桥接失败：回滚占位 + 写失败日志 + 返回 502
+  // 再过 10 秒（仍 60 秒内，但免确认已用）：仍是 reopen，但需确认；只开门，计费不停止、不重置计时
+  offset14 += 10000
+  const s2b = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s2b.data.mode === 'reopen' && s2b.data.noConfirm === false && s2b.data.resetBilling === false, '免确认仅一次：之后 60 秒内仍 reopen，但需确认且不重置计时', JSON.stringify(s2b.data))
+  const startedBefore = coll('bays').get('bay_1').startedAt
+  const g2b = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(g2b.code === 0 && g2b.data.mode === 'reopen' && g2b.data.resetBilling === false, '已用免确认后重开：只开门 mode=reopen', JSON.stringify(g2b))
+  assert(coll('bays').get('bay_1').startedAt === startedBefore && coll('users').get('u_user').balance === 38, '只开门：计费起点不动、不扣费')
+
+  // 超过 60 秒（距上次开门 61 秒，距计费起点 71 秒）：确认后停止计费并开门，时长费 0.3 元/分钟（不足 1 分钟按 1 分钟）
+  offset14 += 61000
+  const s4 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s4.code === 0 && s4.data.withinMinute === false && s4.data.mode === 'finish' && s4.data.usedSeconds === 71 && s4.data.timeFee === 0.6, '超过 60 秒：mode=finish，71 秒 → 时长费 0.6 元', JSON.stringify(s4.data))
+  const g4 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g4.code === 0 && g4.data.mode === 'finish' && g4.data.usedSeconds === 71 && g4.data.timeFee === 0.6 && g4.data.totalPrice === 12.6, '停止计费并开门：本单合计 12.6 元', JSON.stringify(g4))
+  assert(coll('users').get('u_user').balance === 37.4, '追加扣时长费 0.6 → 余额 37.4', coll('users').get('u_user').balance)
+  const oDoc1d = coll('orders').get(orderId1)
+  assert(oDoc1d.status === 'done' && oDoc1d.price === 12.6 && oDoc1d.totalPrice === 12.6 && oDoc1d.timeFee === 0.6 && oDoc1d.usedSeconds === 71, '订单 done：price=12.6、timeFee=0.6', JSON.stringify(oDoc1d))
+  const bay2 = coll('bays').get('bay_1')
+  assert(bay2.status === 'idle' && bay2.occupiedBy === null && bay2.orderId === null && bay2.startedAt === null, '停止计费并释放工位')
+  assert(coll('door_logs').size === 4, '4 次开门写 4 条 door_logs 记录')
+
+  // 余额不足扣时长费：扣成欠费（负余额），下次开门前需充值补足（欠费 + 基础价）
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 12, giftBalance: 0 }))
+  const g5 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(g5.code === 0 && coll('users').get('u_user').balance === 0, '余额刚好 12：扣完基础价后为 0', JSON.stringify(g5))
+  offset14 += 300000
+  const s5 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s5.data.mode === 'finish' && s5.data.timeFee === 1.5, '5 分钟 → 时长费 1.5 元', JSON.stringify(s5.data))
+  const g6 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(g6.code === 0 && g6.data.timeFee === 1.5 && g6.data.totalPrice === 13.5, '余额不足也能停止计费并开门（本单 13.5）', JSON.stringify(g6))
+  assert(coll('users').get('u_user').balance === -1.5, '余额不足 → 扣成欠费 -1.5', coll('users').get('u_user').balance)
+  assert(coll('orders').get(g6.data.orderId).debt === 1.5, '订单记录欠费 1.5')
+  const s6 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s6.data.canOpen === false && s6.data.reason === 'balance' && s6.data.needRecharge === 13.5, '欠费未补：不能开门，还需充值 13.5（欠费 1.5 + 基础价 12）', JSON.stringify(s6.data))
+  const g7 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(g7.code === 402, '欠费未补开门被拒（402）', g7.code)
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 12, giftBalance: 0 }))
+  const s7 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s7.data.canOpen === true, '充值补足欠费 + 基础价后可开门')
+
+  // 扣款顺序：先储值余额（本金）再赠送余额
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 5, giftBalance: 20 }))
+  offset14 += 1000
+  const g8 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g8.code === 0, '赠金用户开门成功', g8.code)
+  const uGift = coll('users').get('u_user')
+  assert(uGift.balance === 0 && uGift.giftBalance === 13, '基础价 12：先扣本金 5、不足 7 扣赠送（20→13）', JSON.stringify([uGift.balance, uGift.giftBalance]))
+  assert(coll('orders').get(g8.data.orderId).balanceUsed === 5 && coll('orders').get(g8.data.orderId).giftUsed === 7, '订单记录 balanceUsed=5 / giftUsed=7')
+
+  // 桥接失败：回滚（退款、删单、释放工位、写失败日志）+ 返回 502
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 20, giftBalance: 13 }))
+  coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'idle', orderId: null, sort: 3, gateId: '3' })
+  const orderCountBefore = coll('orders').size
+  const logCountBefore = coll('door_logs').size
   gateFetchFail = true
-  const g5 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
-  assert(g5.code === 502, '桥接失败返回 502', g5.code)
-  assert(coll('bays').get('bay_1').status === 'idle', '下发失败回滚工位为空闲')
-  assert(coll('door_logs').size === 3 && Array.from(coll('door_logs').values()).some((x) => x.ok === false), '失败也写 door_logs 记录')
+  const gFail = await api.main({ action: 'gate.open', payload: { bayId: 'bay_3', source: 'scan' } })
+  assert(gFail.code === 502, '桥接失败返回 502', gFail.code)
+  assert(coll('bays').get('bay_3').status === 'idle' && !coll('bays').get('bay_3').orderId, '下发失败回滚工位为空闲')
+  const uFail = coll('users').get('u_user')
+  assert(uFail.balance === 20 && uFail.giftBalance === 13, '下发失败退回基础价（余额恢复 20/13）', JSON.stringify([uFail.balance, uFail.giftBalance]))
+  assert(coll('orders').size === orderCountBefore, '下发失败删除订单，不留僵尸单', coll('orders').size - orderCountBefore)
+  assert(coll('door_logs').size === logCountBefore + 1 && Array.from(coll('door_logs').values()).some((x) => x.ok === false), '失败也写 door_logs 记录')
   gateFetchFail = false
 
-  // 原有订单流程占用的工位：扫码再次开门 = 停止计费（订单置 done + 释放工位）
-  const ord3 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1' } })
-  assert(ord3.code === 0, '原下单流程成功（占 bay_1）')
-  const g6 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
-  assert(g6.code === 0 && g6.data.mode === 'finish', '订单占用工位扫码 = 停止计费并开门', JSON.stringify(g6))
+  // 原订单流程占用的工位：扫码再次开门 = 停止计费（订单置 done + 释放工位，不追加时长费）
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'idle', orderId: null, sort: 2, gateId: '2' })
+  const balBeforeLegacy = coll('users').get('u_user').balance
+  const ord3 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_2' } })
+  assert(ord3.code === 0, '原下单流程成功（占 bay_2）')
+  offset14 += 1000
+  const g9 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_2', source: 'scan' } })
+  assert(g9.code === 0 && g9.data.mode === 'finish', '订单占用工位扫码 = 停止计费并开门', JSON.stringify(g9))
+  assert(g9.data.timeFee === 0 && coll('users').get('u_user').balance === balBeforeLegacy - 12, '普通订单不追加时长费', JSON.stringify([g9.data.timeFee, coll('users').get('u_user').balance]))
   assert(coll('orders').get(ord3.data._id).status === 'done', '停止计费后订单置为 done')
-  assert(coll('bays').get('bay_1').status === 'idle', '订单工位释放为空闲')
+  assert(coll('bays').get('bay_2').status === 'idle', '订单工位释放为空闲')
 
   // 诊断接口 gate.ping：配置了令牌且桥接可达
   const gp = await api.main({ action: 'gate.ping', payload: {} })
   assert(gp.code === 0 && gp.data.configured === true && gp.data.bridgeOk === true, 'gate.ping 报告已配置且桥接可达', JSON.stringify(gp.data))
+
+  Date.now = realNow14
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

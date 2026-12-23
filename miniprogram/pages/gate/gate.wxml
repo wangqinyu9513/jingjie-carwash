@@ -29,7 +29,7 @@
   <!-- 已开门 -->
   <view class="card" wx:elif="{{state === 'opened'}}">
     <view class="row row--between">
-      <text class="tag {{mode === 'finish' ? 'tag--ok' : 'tag--accent'}}">{{mode === 'finish' ? '停止计费 · 开门' : '开始计时 · 开门'}}</text>
+      <text class="tag {{mode === 'finish' ? 'tag--ok' : 'tag--accent'}}">{{mode === 'finish' ? '停止计费 · 开门' : mode === 'reopen' ? '开门 · 计费继续' : '开始计费 · 开门'}}</text>
     </view>
     <view class="t-title mt16">{{resultText}}</view>
     <view class="t-sub mt8">{{resultSub}}</view>

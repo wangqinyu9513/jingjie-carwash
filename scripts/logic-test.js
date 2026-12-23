@@ -461,59 +461,153 @@ store.reset()
   store.reset()
 }
 
-console.log('\n【20】扫码 / 点击工位开门（gateScan / gateOpen 本地模拟）')
+console.log('\n【20】扫码 / 点击开门：方案A计费（基础价 + 0.3 元/分钟）、60 秒重开、未充值不开门')
 store.reset()
 {
-  // 未绑定车牌 → 先引导绑车牌，不能开门
-  store.upsertUser({ id: 'u_demo_001', carNo: '', plates: [] })
-  let s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  const realNow = Date.now
+  let offset = 0
+  Date.now = () => realNow() + offset
+
+  // 未绑车牌 → 先引导绑车牌
+  store.upsertUser({ id: 'u_noplate', nickName: '无牌', balance: 100, giftBalance: 0, carNo: '', plates: [] })
+  let s = store.gateScan({ userId: 'u_noplate', bayId: 'bay_1' })
   assertEqual(s.hasPlate, false, '未绑定车牌 hasPlate=false')
   assertEqual(s.reason, 'no_plate', '未绑车牌 reason=no_plate')
-  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1' }), 'PLATE_REQUIRED', '未绑车牌不能开门')
+  expectThrow(() => store.gateOpen({ userId: 'u_noplate', bayId: 'bay_1' }), 'PLATE_REQUIRED', '未绑车牌不能开门')
 
-  // 绑定车牌后扫空闲工位：可开门，mode=start
-  store.upsertUser({ id: 'u_demo_001', carNo: '苏A·8D6K2', plates: ['苏A·8D6K2'] })
-  s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  // 已绑车牌但余额 0（未充值）：只能看，不能开门
+  store.upsertUser({ id: 'u_gate', nickName: '开门用户', balance: 0, giftBalance: 0, carNo: '苏A·G8T01', plates: ['苏A·G8T01'] })
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.hasPlate, true, '已绑车牌 hasPlate=true')
-  assertEqual(s.canOpen, true, '空闲工位可开门')
+  assertEqual(s.canOpen, false, '余额 0 未充值：不能开门')
+  assertEqual(s.reason, 'balance', '未充值 reason=balance')
+  assertEqual(s.needRecharge, 12, '还需充值 = 基础价 12 元')
+  expectThrow(() => store.gateOpen({ userId: 'u_gate', bayId: 'bay_1' }), 'BALANCE_NOT_ENOUGH', '未充值开门被拒')
+  assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '余额不足不占用工位')
+
+  // 充值 50 → 扫空闲工位：扣基础价 12，生成订单并开始计费
+  store.recharge({ userId: 'u_gate', amount: 50 })
+  assertEqual(store.getBalance('u_gate'), 50, '充值 50 到账')
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.canOpen, true, '余额充足可开门')
   assertEqual(s.mode, 'start', '空闲工位 mode=start')
   assertEqual(s.gateId, '1', 'bay_1 对应 1 号门')
+  assertEqual(s.basePrice, 12, '基础价取「自助精洗」12 元')
 
-  // 开门：占用工位 + 从这次开门开始计时
-  const g1 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1', source: 'scan' })
+  const g1 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'scan' })
   assertEqual(g1.mode, 'start', '空闲开门 mode=start')
   assertEqual(g1.opened, true, '开门成功')
+  assertEqual(store.getBalance('u_gate'), 38, '开门扣基础价 12 → 38')
+  const o1 = store.getOrder(g1.orderId)
+  assertEqual(o1.status, 'in_progress', '开门即生成进行中订单')
+  assertEqual(o1.gateBilling, true, '订单标记门禁计费')
+  assertEqual(o1.basePrice, 12, '订单记录基础价 12')
   const b1 = store.getBays().find((b) => b.id === 'bay_1')
   assertEqual(b1.status, 'busy', '开门后工位占用')
-  assertEqual(!!b1.startedAt, true, '开门即开始计时')
+  assertEqual(b1.startedAt, g1.startedAt, '开门即开始计时')
+  assertEqual(b1.reopenUsed, false, '免确认重开机会初始未用')
 
-  // 1 分钟内同一用户再次扫码 → withinMinute（前端免确认直接开）
-  s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
-  assertEqual(s.withinMinute, true, '1 分钟内再次扫码 withinMinute=true')
-  assertEqual(s.mode, 'finish', '本人占用的工位再次扫码 mode=finish')
-
-  // 他人扫同一使用中的工位：不予开门
-  store.upsertUser({ id: 'u_other', carNo: '苏A·OTHER', plates: ['苏A·OTHER'], balance: 50 })
-  const so = store.gateScan({ userId: 'u_other', bayId: 'bay_1' })
-  assertEqual(so.canOpen, false, '他人使用中不可开门')
-  assertEqual(so.reason, 'busy', '他人使用中 reason=busy')
+  // 他人使用中：不可开门
+  store.upsertUser({ id: 'u_other', nickName: '别人', balance: 50, giftBalance: 0, carNo: '苏A·OTHER', plates: ['苏A·OTHER'] })
+  s = store.gateScan({ userId: 'u_other', bayId: 'bay_1' })
+  assertEqual(s.canOpen, false, '他人使用中不可开门')
+  assertEqual(s.reason, 'busy', '他人使用中 reason=busy')
   expectThrow(() => store.gateOpen({ userId: 'u_other', bayId: 'bay_1' }), 'BAY_BUSY', '他人使用中开门被拒')
 
-  // 本人再次开门（点击/扫码）：停止计时并释放工位
-  const g2 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1', source: 'click' })
-  assertEqual(g2.mode, 'finish', '再次开门 mode=finish')
-  const b2 = store.getBays().find((b) => b.id === 'bay_1')
-  assertEqual(b2.status, 'idle', '停止计费后工位空闲')
-  assertEqual(b2.startedAt, null, '停止计时清空 startedAt')
-  assertEqual(store.read().doorLogs.filter((l) => l.type === 'gate').length, 2, '两次开门都写入 doorLogs 记录')
+  // 使用 20 秒后同一人同一门再次扫码（60 秒内）：免确认直接开门，计费不停止，重新开始计费（仅一次）
+  offset += 20000
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.withinMinute, true, '60 秒内 withinMinute=true')
+  assertEqual(s.mode, 'reopen', '60 秒内本人 mode=reopen（不停止计费）')
+  assertEqual(s.noConfirm, true, '首次 60 秒内重开免确认')
+  assertEqual(s.resetBilling, true, '重开重新开始计费')
+  assertEqual(s.usedSeconds, 20, '重开前已用 20 秒')
 
-  // 原订单流程占用的工位（bay_2 挂着 u_demo_001 的进行中订单）也可扫码停止计费
+  const g2 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'scan' })
+  assertEqual(g2.mode, 'reopen', '重开模式 reopen')
+  assertEqual(g2.resetBilling, true, '第一次重开重置计费起点')
+  assertEqual(store.getBalance('u_gate'), 38, '重开不加收费用')
+  assertEqual(store.getOrder(o1.id).status, 'in_progress', '重开时订单仍在进行中（计费不停止）')
+  const b2 = store.getBays().find((b) => b.id === 'bay_1')
+  assertEqual(b2.reopenUsed, true, '免确认重开机会已用掉')
+  assertEqual(b2.startedAt, g2.startedAt, '计费起点重置为本次开门时间')
+
+  // 再过 10 秒（仍在 60 秒内，但免确认已用）：还需确认；只开门，计费不停止、不重置计时
+  offset += 10000
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.mode, 'reopen', '已用免确认后 60 秒内仍为 reopen')
+  assertEqual(s.noConfirm, false, '免确认仅一次，之后需确认')
+  assertEqual(s.resetBilling, false, '之后不再重新计时')
+  const startedBefore = b2.startedAt
+  const g3 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'click' })
+  assertEqual(g3.mode, 'reopen', '点击再次开门 mode=reopen')
+  assertEqual(g3.resetBilling, false, '只开门不重置计费')
+  assertEqual(store.getBays().find((b) => b.id === 'bay_1').startedAt, startedBefore, '计费起点保持不变')
+  assertEqual(store.getBalance('u_gate'), 38, '只开门不扣费')
+
+  // 超过 60 秒（距上次开门 61 秒，距计费起点 71 秒）：确认后停止计费并开门，时长费 0.3 元/分钟（不足 1 分钟按 1 分钟）
+  offset += 61000
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.withinMinute, false, '超过 60 秒 withinMinute=false')
+  assertEqual(s.mode, 'finish', '超过 60 秒 mode=finish（停止计费）')
+  assertEqual(s.usedSeconds, 71, '已用 71 秒（从最后计费起点算）')
+  assertEqual(s.timeFee, 0.6, '时长费 0.6 元（71 秒按 2 分钟）')
+
+  const g4 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'scan' })
+  assertEqual(g4.mode, 'finish', '停止计费并开门 mode=finish')
+  assertEqual(g4.usedSeconds, 71, '返回本次使用 71 秒')
+  assertEqual(g4.timeFee, 0.6, '时长费 0.6 元')
+  assertEqual(g4.totalPrice, 12.6, '本单合计 = 基础 12 + 时长 0.6 = 12.6')
+  assertEqual(store.getBalance('u_gate'), 37.4, '追加扣时长费 0.6 → 37.4')
+  const o1d = store.getOrder(o1.id)
+  assertEqual(o1d.status, 'done', '停止计费后订单 done')
+  assertEqual(o1d.price, 12.6, '订单价格更新为合计 12.6')
+  assertEqual(o1d.finishedAt, store.getBays().find((b) => b.id === 'bay_1').lastOpenAt, '订单记录结束时间')
+  const bIdle = store.getBays().find((b) => b.id === 'bay_1')
+  assertEqual(bIdle.status, 'idle', '停止计费后工位空闲')
+  assertEqual(bIdle.startedAt, null, '停止计时清空 startedAt')
+  assertEqual(store.read().doorLogs.filter((l) => l.type === 'gate').length, 4, '4 次开门都写 doorLogs')
+
+  // 余额不足扣时长费：扣成负（记欠费），下次开门前需充值补足（欠费 + 基础价）
+  store.upsertUser({ id: 'u_gate', balance: 12, giftBalance: 0 })
+  const g5 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'click' })
+  assertEqual(g5.mode, 'start', '调整余额为 12 后可再次开门')
+  assertEqual(store.getBalance('u_gate'), 0, '刚好扣完基础价 12 → 0')
+  offset += 300000 // 5 分钟
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.timeFee, 1.5, '5 分钟时长费 1.5 元')
+  const g6 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'click' })
+  assertEqual(g6.timeFee, 1.5, '停止计费扣 1.5 元')
+  assertEqual(store.getBalance('u_gate'), -1.5, '余额不足 → 扣成欠费 -1.5')
+  assertEqual(store.getOrder(g6.orderId).debt, 1.5, '订单记录欠费 1.5')
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.reason, 'balance', '欠费未补：不能再次开门')
+  assertEqual(s.needRecharge, 13.5, '还需充值 = 欠费 1.5 + 基础价 12 = 13.5')
+  expectThrow(() => store.gateOpen({ userId: 'u_gate', bayId: 'bay_1' }), 'BALANCE_NOT_ENOUGH', '欠费未补开门被拒')
+  store.recharge({ userId: 'u_gate', amount: 13.5 })
+  s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
+  assertEqual(s.canOpen, true, '充值补足欠费 + 基础价后可开门')
+
+  // 扣款顺序：先储值余额（本金）再赠送余额
+  store.upsertUser({ id: 'u_gift_gate', nickName: '赠金用户', balance: 5, giftBalance: 20, carNo: '苏A·GG01', plates: ['苏A·GG01'] })
+  const gg = store.gateOpen({ userId: 'u_gift_gate', bayId: 'bay_1', source: 'scan' })
+  assertEqual(gg.mode, 'start', '赠金用户可开门')
+  assertEqual(store.getBalance('u_gift_gate'), 0, '基础价 12：先扣本金 5 → 0')
+  assertEqual(store.getGiftBalance('u_gift_gate'), 13, '不足 7 再从赠送余额扣（20-7=13）')
+
+  // 原订单流程占用的工位（demo 单 JJDEMO0001，非门禁计费）：本人扫码停止计费并释放，不追加时长费
+  store.upsertUser({ id: 'u_demo_001', carNo: '苏A·8D6K2', plates: ['苏A·8D6K2'] })
   s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_2' })
   assertEqual(s.mode, 'finish', '订单使用中的工位：本人扫码 mode=finish')
-  const g3 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_2', source: 'scan' })
-  assertEqual(g3.mode, 'finish', '订单工位扫码开门=停止计费')
+  const legacyBal = store.getBalance('u_demo_001')
+  const g7 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_2', source: 'scan' })
+  assertEqual(g7.mode, 'finish', '订单工位扫码开门=停止计费')
+  assertEqual(g7.timeFee, 0, '普通订单不额外收时长费')
+  assertEqual(store.getBalance('u_demo_001'), legacyBal, '普通订单停止不追加扣款')
   assertEqual(store.getOrder('JJDEMO0001').status, 'done', '停止计费后订单置为完成')
   assertEqual(store.getBays().find((b) => b.id === 'bay_2').status, 'idle', '订单工位释放为空闲')
+
+  Date.now = realNow
   store.reset()
 }
 

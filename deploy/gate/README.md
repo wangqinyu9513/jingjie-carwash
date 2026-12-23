@@ -59,7 +59,11 @@ curl http://127.0.0.1:50000/health
 `type(open/ack/status/start) / gate / bay / reqId / source / userId / ok / topic / payload / ts / time`。
 超过 5MB 自动轮转为 `.1`。
 
-## 五、上线前必须改
+## 五、上线前必须改 / 安全加固
 
 - `GATE_TOKEN`、`MQTT_PASS` 用随机值，`X-Gate-Token` 只放云函数环境变量/代码，不外泄。
-- 建议给 1883 加白名单或 TLS（设备支持时）；当前测试期 `0.0.0.0/0` 放行 + 账号密码。
+- `mosquitto.conf` 已加 `allow_anonymous false` + `max_connections 20` + `max_keepalive 120`（防连接耗尽/降暴力尝试面）。
+- 1883 当前 `0.0.0.0/0` 临时放行：**设备出口 IP 固定后，防火墙只放行该 IP**；设备支持 TLS 时改 8883 + 证书。
+- 50000 为 HTTP 桥接（token 鉴权）；云函数出口 IP 不固定，勿关。
+- 服务器 SSH（22/15122）仅放行固定 IP；建议改 SSH 密钥登录并关闭密码登录（当前 `PasswordAuthentication yes`）。
+- 设备协议建议见 `docs/10-扫码开门与门禁MQTT.md` 第六节：每门独立 topic、`ack/status`、QoS1 不 retain、设备按 `reqId` 幂等、每设备独立账号 + ACL。

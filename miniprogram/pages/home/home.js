@@ -199,7 +199,12 @@ Page({
   },
 
   /**
-   * 点击工位：空闲 → 确认后开门（开始计时）；使用中且是本人 → 确认后停止计费并开门；他人使用中 → 提示
+   * 点击工位（与扫码同规则，但点击一律弹确认）：
+   *   - 空闲：余额不足（未充值）→ 提示充值；否则确认「是否开门并开始计费」→ 扣基础价 + 开始计费
+   *   - 本人使用中 + 60 秒内首次：确认后开门，计费不停止并重新开始计费（仅一次）
+   *   - 本人使用中 + 60 秒内再次：确认后只开门，计费不停止、不重置
+   *   - 本人使用中 + 超过 60 秒：确认后停止计费（时长费 0.3 元/分钟）并开门
+   *   - 他人使用中 / 停用：提示不能开门
    */
   async onBayTap(e) {
     const bayId = e.currentTarget.dataset.id
@@ -217,24 +222,51 @@ Page({
       }
       if (!s.canOpen) {
         util.toast(
-          s.reason === 'busy' ? '该工位正在使用中' : s.reason === 'disabled' ? '该工位已停用' : '当前暂不能开门'
+          s.reason === 'busy'
+            ? '该工位正在使用中'
+            : s.reason === 'disabled'
+            ? '该工位已停用'
+            : s.reason === 'balance'
+            ? `余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}`
+            : '当前暂不能开门'
         )
         return
       }
       const isFinish = s.mode === 'finish'
-      const yes = await util.confirm(
-        isFinish
-          ? `你正在使用${s.bayName}，确认后将停止计时并打开车门。`
-          : `${s.bayName}当前空闲，确认开门后开始计时。`,
-        isFinish ? '停止计费并开门？' : '是否开门？'
-      )
+      const isReopen = s.mode === 'reopen'
+      let content = ''
+      let title = ''
+      if (isFinish) {
+        const fee = s.timeFee ? `，当前时长费约 ¥${Number(s.timeFee).toFixed(2)}` : ''
+        content = `你正在使用${s.bayName}，已用时 ${Math.floor(Number(s.usedSeconds || 0) / 60)} 分 ${Number(s.usedSeconds || 0) % 60} 秒${fee}。确认后将停止计费并打开车门。`
+        title = '停止计费并开门？'
+      } else if (isReopen) {
+        content = s.resetBilling
+          ? `${s.bayName}计费中，60 秒内再次开门：计费不停止、重新开始计费（免确认机会仅一次）。`
+          : `${s.bayName}计费中，再次开门仅开门：计费不停止，也不重新计时。`
+        title = '是否开门？'
+      } else {
+        content = `${s.bayName}当前空闲。确认开门后开始计费：「${s.serviceName || '自助精洗'}」基础价 ¥${Number(s.basePrice || 0).toFixed(2)} + 时长费 ¥${Number(s.ratePerMin || 0.3)}/分钟（不足 1 分钟按 1 分钟）。`
+        title = '是否开门并开始计费？'
+      }
+      const yes = await util.confirm(content, title)
       if (!yes) return
 
       wx.showLoading({ title: '正在开门', mask: true })
       try {
         const r = await db.gateOpen(userId, { bayId, source: 'click' })
         wx.hideLoading()
-        util.toast(r.mode === 'finish' ? '已停止计费并开门' : '已开门，开始计时')
+        if (r.mode === 'finish') {
+          util.toast(
+            r.timeFee
+              ? `已停止计费并开门，本单 ¥${Number(r.totalPrice || 0).toFixed(2)}`
+              : '已停止计费并开门'
+          )
+        } else if (r.mode === 'reopen') {
+          util.toast(r.resetBilling ? '已开门，重新开始计费' : '已开门，计费继续')
+        } else {
+          util.toast(`已开门，开始计费 ¥${Number(r.basePrice || 0).toFixed(2)}`)
+        }
         wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
       } catch (err) {
         wx.hideLoading()
