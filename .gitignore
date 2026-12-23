@@ -21,3 +21,8 @@ __pycache__/
 # 本机技能缓存目录（与项目无关）
 .agents/
 skills-lock.json
+
+# 门禁服务部署：密钥与实际运行日志不进仓库
+deploy/gate/.env
+deploy/gate/mosquitto/passwd
+deploy/gate/data/

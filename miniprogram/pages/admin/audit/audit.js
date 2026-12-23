@@ -12,6 +12,7 @@ const ACTION_LABEL = {
   'order.finish': '结束洗车',
   'order.cancel': '取消订单',
   'door.open': '开门核验',
+  'gate.open': '扫码/点击开门',
   'booking.create': '创建预约',
   'booking.cancel': '取消预约',
   'queue.take': '现场取号',

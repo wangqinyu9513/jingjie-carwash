@@ -5,6 +5,7 @@
     "pages/records/records",
     "pages/profile/profile",
     "pages/door/door",
+    "pages/gate/gate",
     "pages/booking/booking",
     "pages/queue/queue",
     "pages/recharge/recharge",

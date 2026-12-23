@@ -199,6 +199,17 @@ Module._load = function (request, parent, isMain) {
   return origLoad.apply(this, arguments)
 }
 
+// 门禁桥接桩：记录调用参数并模拟成功；gateFetchFail=true 时模拟网络失败
+let gateCalls = []
+let gateFetchFail = false
+global.fetch = async (url, opts) => {
+  gateCalls.push({ url, opts })
+  if (gateFetchFail) throw new Error('connect ETIMEDOUT')
+  const body = JSON.parse((opts && opts.body) || '{}')
+  return { json: async () => ({ code: 0, published: true, topic: `jingjie/gate/${body.gate}/cmd` }) }
+}
+process.env.GATE_TOKEN = 'test-gate-token'
+
 const api = require(path.resolve(__dirname, '../cloudfunctions/api/index.js'))
 Module._load = origLoad
 
@@ -467,7 +478,7 @@ async function main() {
   const userMembers = await api.main({ action: 'admin.members', payload: { from: '2026-01-01', to: '2026-01-31' } })
   assert(userMembers.code !== 0, '普通用户不能查会员', userMembers.code)
 
-  section('【13】赠送余额：先扣赠金、退款按来源、会员列表返回 giftBalance')
+  section('【13】余额扣款顺序：先扣储值余额、不足再扣赠送余额、退款按来源')
   seed()
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 100, giftBalance: 30 }))
@@ -476,46 +487,128 @@ async function main() {
   const hs = await api.main({ action: 'home.summary', payload: {} })
   assert(hs.data.balance === 100 && hs.data.giftBalance === 30 && hs.data.totalBalance === 130, 'home.summary 同时返回本金/赠送/合计', JSON.stringify([hs.data.balance, hs.data.giftBalance, hs.data.totalBalance]))
 
-  // 买 39 元：先扣 30 赠送，再扣 9 本金
+  // 买 39 元：先扣储值余额 39，赠送余额不动
   const ord = await api.main({ action: 'order.create', payload: { serviceId: 'svc_manual_basic', bayId: 'bay_1' } })
   assert(ord.code === 0, '余额支付下单成功', ord.code)
   const u1 = coll('users').get('u_user')
-  assert(u1.giftBalance === 0 && u1.balance === 91, '先扣完赠送余额 30，再扣本金 9', JSON.stringify([u1.balance, u1.giftBalance]))
+  assert(u1.giftBalance === 30 && u1.balance === 61, '先扣储值余额 39，赠送余额 30 不动', JSON.stringify([u1.balance, u1.giftBalance]))
   const oDoc = coll('orders').get(ord.data._id)
-  assert(oDoc && oDoc.giftUsed === 30 && oDoc.price === 39, '订单记录 giftUsed=30', oDoc && oDoc.giftUsed)
+  assert(oDoc && oDoc.balanceUsed === 39 && oDoc.giftUsed === 0 && oDoc.price === 39, '订单记录 balanceUsed=39 / giftUsed=0', oDoc && JSON.stringify([oDoc.balanceUsed, oDoc.giftUsed]))
 
-  // 取消订单：30 退回赠送余额，9 退回本金
+  // 取消订单：39 退回储值余额
   const cancel = await api.main({ action: 'order.cancel', payload: { orderId: ord.data._id } })
   assert(cancel.code === 0, '取消订单成功')
   const u2 = coll('users').get('u_user')
-  assert(u2.giftBalance === 30 && u2.balance === 100, '取消订单按来源退回：赠 30 本金 9', JSON.stringify([u2.balance, u2.giftBalance]))
+  assert(u2.giftBalance === 30 && u2.balance === 100, '取消订单退回储值余额 39', JSON.stringify([u2.balance, u2.giftBalance]))
 
-  // 赠送余额够付时只扣赠送
+  // 储值余额不足时，差额从赠送余额扣：本金 10 / 赠送 30 买 12 元
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 10, giftBalance: 30 }))
   coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1 })
   const ord2 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1' } })
   assert(ord2.code === 0, '12 元订单成功')
   const u3 = coll('users').get('u_user')
-  assert(u3.giftBalance === 18 && u3.balance === 100, '赠送余额够付时本金不动（赠 18 / 本金 100）', JSON.stringify([u3.balance, u3.giftBalance]))
+  assert(u3.balance === 0 && u3.giftBalance === 28, '本金 10 不够 12：本金清零 + 赠送扣 2', JSON.stringify([u3.balance, u3.giftBalance]))
+  const oDoc2 = coll('orders').get(ord2.data._id)
+  assert(oDoc2 && oDoc2.balanceUsed === 10 && oDoc2.giftUsed === 2, '订单记录 balanceUsed=10 / giftUsed=2', oDoc2 && JSON.stringify([oDoc2.balanceUsed, oDoc2.giftUsed]))
+
+  // 取消 ord2：按来源退回 → 10 回本金、2 回赠送
+  await api.main({ action: 'order.cancel', payload: { orderId: ord2.data._id } })
+  const u3b = coll('users').get('u_user')
+  assert(u3b.balance === 10 && u3b.giftBalance === 30, '取消订单按来源退回：本金 10 赠送 2', JSON.stringify([u3b.balance, u3b.giftBalance]))
+
+  // 合计不足：本金 10 + 赠送 30 = 40 买 39 够 → 换 10+5=15 买 39 被拦并提示还需充值
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 10, giftBalance: 5 }))
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1 })
+  const poor = await api.main({ action: 'order.create', payload: { serviceId: 'svc_manual_basic', bayId: 'bay_1' } })
+  assert(poor.code === 402 && /还需充值/.test(poor.message || ''), '余额不足提示还需充值', poor.code + ' ' + poor.message)
+  assert(coll('bays').get('bay_1').status === 'idle', '余额不足回滚工位为空闲')
 
   // 会员列表返回 giftBalance / totalBalance
   currentOpenid = 'oid_owner'
   const ml = await api.main({ action: 'admin.members', payload: {} })
   const mu = ml.data.find((x) => x.id === 'u_user')
-  assert(mu && mu.giftBalance === 18 && mu.totalBalance === 118, 'admin.members 返回 giftBalance 与 totalBalance', mu && JSON.stringify([mu.giftBalance, mu.totalBalance]))
+  assert(mu && mu.giftBalance === 5 && mu.totalBalance === 15, 'admin.members 返回 giftBalance 与 totalBalance', mu && JSON.stringify([mu.giftBalance, mu.totalBalance]))
 
   // 调整赠送余额
   const adjGift = await api.main({ action: 'admin.member.adjust', payload: { userId: 'u_user', amount: 20, reason: '活动赠送', kind: 'gift' } })
-  assert(adjGift.code === 0 && adjGift.data.giftBalance === 38 && adjGift.data.balance === 100, '调整赠送余额不影响本金', adjGift.data && JSON.stringify(adjGift.data))
-  const adjNeg = await api.main({ action: 'admin.member.adjust', payload: { userId: 'u_user', amount: -50, reason: '扣爆', kind: 'gift' } })
+  assert(adjGift.code === 0 && adjGift.data.giftBalance === 25 && adjGift.data.balance === 10, '调整赠送余额不影响本金', adjGift.data && JSON.stringify(adjGift.data))
+  const adjNeg = await api.main({ action: 'admin.member.adjust', payload: { userId: 'u_user', amount: -100, reason: '扣爆', kind: 'gift' } })
   assert(adjNeg.code !== 0, '赠送余额扣成负数被拒')
 
-  // 管理员强制释放工位：订单退款也按来源
-  coll('orders').set('o_gift', { _id: 'o_gift', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_manual_basic', serviceName: '人工普洗', price: 39, status: 'paid', bayId: 'bay_2', payMethod: 'balance', giftUsed: 20, createdAt: Date.now() })
+  // 管理员强制释放工位：订单退款也按来源（giftUsed=20 回赠金 / 19 回本金）
+  coll('orders').set('o_gift', { _id: 'o_gift', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_manual_basic', serviceName: '人工普洗', price: 39, status: 'paid', bayId: 'bay_2', payMethod: 'balance', balanceUsed: 19, giftUsed: 20, createdAt: Date.now() })
   coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'busy', orderId: 'o_gift', sort: 2 })
   const rel = await api.main({ action: 'admin.bay.release', payload: { bayId: 'bay_2', reason: '测试释放' } })
   assert(rel.code === 0, '强制释放工位成功', rel.code)
   const u4 = coll('users').get('u_user')
-  assert(u4.giftBalance === 58 && u4.balance === 119, '强制释放退款：赠 20 回赠金、19 回本金', JSON.stringify([u4.balance, u4.giftBalance]))
+  assert(u4.giftBalance === 45 && u4.balance === 29, '强制释放退款：赠 20 回赠金、19 回本金', JSON.stringify([u4.balance, u4.giftBalance]))
+
+  section('【14】扫码 / 点击开门：gate.scan / gate.open → 门禁桥接 → door_logs')
+  seed()
+  currentOpenid = 'oid_user'
+  // 未绑车牌：先提示绑车牌，不能开门
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: [], carNo: '' }))
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', orderId: null, sort: 1, gateId: '1' })
+  const s0 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s0.code === 0 && s0.data.hasPlate === false && s0.data.canOpen === false && s0.data.reason === 'no_plate', '未绑车牌：gate.scan 返回 no_plate', JSON.stringify(s0.data))
+  const g0 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(g0.code === 400, '未绑车牌不能开门', g0.code)
+
+  // 绑定车牌后扫空闲工位：可开门 start
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { plates: ['苏A12345'], carNo: '苏A12345' }))
+  const s1 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s1.code === 0 && s1.data.canOpen === true && s1.data.mode === 'start' && s1.data.gateId === '1', '空闲工位 canOpen + mode=start + gateId=1', JSON.stringify(s1.data))
+
+  // 开门：占位 + 开始计时 + 调桥接（带令牌）+ 写 door_logs
+  gateCalls = []
+  const g1 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g1.code === 0 && g1.data.mode === 'start' && g1.data.opened === true, 'gate.open 成功', JSON.stringify(g1))
+  assert(gateCalls.length === 1 && /\/api\/door\/open$/.test(gateCalls[0].url) && JSON.parse(gateCalls[0].opts.body).gate === '1', '桥接被调用且 gate=1（1 号门）', gateCalls.length)
+  assert(gateCalls[0].opts.headers['X-Gate-Token'] === 'test-gate-token', '桥接请求带 X-Gate-Token')
+  const bay1 = coll('bays').get('bay_1')
+  assert(bay1.status === 'busy' && bay1.occupiedBy === 'u_user' && !!bay1.startedAt, '工位占用并记录开始计时')
+  const dl1 = Array.from(coll('door_logs').values())
+  assert(dl1.length === 1 && dl1[0].type === 'gate' && dl1[0].ok === true && dl1[0].mode === 'start', 'door_logs 写入 1 条成功记录', JSON.stringify(dl1[0]))
+
+  // 1 分钟内同一用户再次扫码 → withinMinute + finish
+  const s2 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s2.data.withinMinute === true && s2.data.mode === 'finish', '1 分钟内再次扫码 withinMinute=true + mode=finish', JSON.stringify(s2.data))
+
+  // 他人使用中：不可开门
+  currentOpenid = 'oid_other'
+  coll('users').set('u_other', { _id: 'u_other', _openid: 'oid_other', nickName: '别人', plates: ['苏A99999'], carNo: '苏A99999', balance: 0 })
+  const s3 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s3.data.canOpen === false && s3.data.reason === 'busy', '他人使用中 reason=busy（不予开门）')
+  const g3 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(g3.code === 403, '他人使用中开门被拒（403）', g3.code)
+
+  // 本人再次开门：停止计费并释放工位
+  currentOpenid = 'oid_user'
+  const g4 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(g4.code === 0 && g4.data.mode === 'finish', '本人再次开门 mode=finish', JSON.stringify(g4))
+  const bay2 = coll('bays').get('bay_1')
+  assert(bay2.status === 'idle' && bay2.occupiedBy === null && bay2.startedAt === null, '停止计时并释放工位')
+  assert(coll('door_logs').size === 2, '两次开门写 2 条 door_logs 记录')
+
+  // 桥接失败：回滚占位 + 写失败日志 + 返回 502
+  gateFetchFail = true
+  const g5 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g5.code === 502, '桥接失败返回 502', g5.code)
+  assert(coll('bays').get('bay_1').status === 'idle', '下发失败回滚工位为空闲')
+  assert(coll('door_logs').size === 3 && Array.from(coll('door_logs').values()).some((x) => x.ok === false), '失败也写 door_logs 记录')
+  gateFetchFail = false
+
+  // 原有订单流程占用的工位：扫码再次开门 = 停止计费（订单置 done + 释放工位）
+  const ord3 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1' } })
+  assert(ord3.code === 0, '原下单流程成功（占 bay_1）')
+  const g6 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'scan' } })
+  assert(g6.code === 0 && g6.data.mode === 'finish', '订单占用工位扫码 = 停止计费并开门', JSON.stringify(g6))
+  assert(coll('orders').get(ord3.data._id).status === 'done', '停止计费后订单置为 done')
+  assert(coll('bays').get('bay_1').status === 'idle', '订单工位释放为空闲')
+
+  // 诊断接口 gate.ping：配置了令牌且桥接可达
+  const gp = await api.main({ action: 'gate.ping', payload: {} })
+  assert(gp.code === 0 && gp.data.configured === true && gp.data.bridgeOk === true, 'gate.ping 报告已配置且桥接可达', JSON.stringify(gp.data))
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

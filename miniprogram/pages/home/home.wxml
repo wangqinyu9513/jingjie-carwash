@@ -86,7 +86,7 @@
   </view>
   <!-- 三列等宽：1号工位 / 2号工位 / 3号工位，状态在名称下方 -->
   <view class="bay-grid">
-    <view class="bay-cell {{item.status === 'idle' ? 'is-idle' : 'is-busy'}}" wx:for="{{bays}}" wx:key="id">
+    <view class="bay-cell {{item.status === 'idle' ? 'is-idle' : 'is-busy'}}" wx:for="{{bays}}" wx:key="id" data-id="{{item.id}}" bindtap="onBayTap">
       <view class="bay-cell__dot"></view>
       <view class="bay-cell__name">{{item.displayName}}</view>
       <text class="bay-cell__state">{{item.status === 'idle' ? '空闲' : '占用'}}</text>

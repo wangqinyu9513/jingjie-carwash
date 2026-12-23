@@ -199,11 +199,59 @@ Page({
   },
 
   /**
+   * 点击工位：空闲 → 确认后开门（开始计时）；使用中且是本人 → 确认后停止计费并开门；他人使用中 → 提示
+   */
+  async onBayTap(e) {
+    const bayId = e.currentTarget.dataset.id
+    if (!bayId) return
+    const logged = await auth.requireLogin('开门需要先登录')
+    if (!logged) return
+
+    const userId = auth.userId() || 'u_demo_001'
+    try {
+      const s = await db.gateScan(userId, bayId)
+      if (!s.hasPlate) {
+        const go = await util.confirm('开门前请先在「我的」里绑定车牌', '未绑定车牌')
+        if (go) wx.switchTab({ url: '/pages/profile/profile' })
+        return
+      }
+      if (!s.canOpen) {
+        util.toast(
+          s.reason === 'busy' ? '该工位正在使用中' : s.reason === 'disabled' ? '该工位已停用' : '当前暂不能开门'
+        )
+        return
+      }
+      const isFinish = s.mode === 'finish'
+      const yes = await util.confirm(
+        isFinish
+          ? `你正在使用${s.bayName}，确认后将停止计时并打开车门。`
+          : `${s.bayName}当前空闲，确认开门后开始计时。`,
+        isFinish ? '停止计费并开门？' : '是否开门？'
+      )
+      if (!yes) return
+
+      wx.showLoading({ title: '正在开门', mask: true })
+      try {
+        const r = await db.gateOpen(userId, { bayId, source: 'click' })
+        wx.hideLoading()
+        util.toast(r.mode === 'finish' ? '已停止计费并开门' : '已开门，开始计时')
+        wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
+      } catch (err) {
+        wx.hideLoading()
+        util.toast((err && err.message) || '开门失败，请稍后重试')
+      }
+      this.refresh()
+    } catch (err) {
+      util.toast((err && err.message) || '操作失败，请稍后重试')
+    }
+  },
+
+  /**
    * 扫码开门：调用相机扫门店工位/订单二维码。
    * 支持的二维码内容：
    *   1) 纯订单号：JJ20261221xxxx
    *   2) 链接/文本含 orderId=JJxxx（如 pages/door/door?orderId=JJxxx）
-   *   3) 含 bayId=xx 或 bay:xx → 当作工位码，进下单页预选该工位
+   *   3) 门码：含 bay=bay_1 / bayId=bay_1 / bay:bay_1 / 纯 bay_1 → 进扫码开门页
    */
   onScanDoor() {
     wx.scanCode({
@@ -231,13 +279,14 @@ Page({
       wx.navigateTo({ url: `/pages/door/door?orderId=${orderId}` })
       return
     }
-    // 工位码：URL 参数 bayId= 或 bay:xxx
-    const b = text.match(/[?&]bayId=([^&#]+)/) || text.match(/^bay[:=](.+)$/)
+    // 门码：URL 参数 bay= / bayId=，或 bay:xxx / bay_1 → 扫码开门页
+    const b = text.match(/[?&]bay(?:Id)?=([^&#]+)/) || text.match(/^bay[:=](.+)$/) || text.match(/^bay_\w+$/)
     if (b) {
-      wx.navigateTo({ url: `/pages/checkout/checkout?bayId=${decodeURIComponent(b[1])}` })
+      const bayId = b[1] ? decodeURIComponent(b[1]) : text
+      wx.navigateTo({ url: `/pages/gate/gate?bay=${bayId}` })
       return
     }
-    util.toast('未识别的二维码，请扫工位码或订单码')
+    util.toast('未识别的二维码，请扫门码或订单码')
   },
 
   goBooking() {

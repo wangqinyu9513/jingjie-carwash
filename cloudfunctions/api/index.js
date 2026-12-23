@@ -121,6 +121,8 @@ const READ_ONLY_ACTIONS = new Set([
   'catalog.get',
   'user.profile',
   'home.summary',
+  'gate.scan',
+  'gate.ping',
   'order.list',
   'order.get',
   'booking.list',
@@ -384,34 +386,36 @@ async function orderCreate(payload, user) {
     photos: [],
   }
 
-  // 储值支付：先扣赠送余额，不足部分再扣储值本金；余额不足会回滚工位
+  // 储值支付：先扣储值余额（balance），不足部分再扣赠送余额（giftBalance）；合计不足提示充值并回滚工位
   if (payMethod === 'balance') {
     const price = Number(service.price || 0)
-    const gift = Number(user.giftBalance || 0)
     const principal = Number(user.balance || 0)
-    if (Math.round((gift + principal) * 100) / 100 < price) {
+    const gift = Number(user.giftBalance || 0)
+    const total = Math.round((principal + gift) * 100) / 100
+    if (total < price) {
       await db.collection(C.BAYS).doc(bayId).update({ data: { status: 'idle' } })
-      return fail(402, '储值余额不足')
+      return fail(402, `储值余额不足，还需充值 ¥${(price - total).toFixed(2)}`)
     }
-    const useGift = Math.min(gift, price)
-    const usePrincipal = Math.round((price - useGift) * 100) / 100
-    // 条件更新：赠送余额够用则只扣赠送；否则赠送清零 + 本金扣差额
+    const usePrincipal = Math.min(principal, price)
+    const useGift = Math.round((price - usePrincipal) * 100) / 100
+    // 条件更新：储值余额够用则只扣储值；否则储值清零 + 赠送余额扣差额
     let deduct
-    if (usePrincipal <= 0) {
+    if (useGift <= 0) {
       deduct = await db
         .collection(C.USERS)
-        .where({ _id: user._id, giftBalance: _.gte(price) })
-        .update({ data: { giftBalance: _.inc(-price) } })
+        .where({ _id: user._id, balance: _.gte(price) })
+        .update({ data: { balance: _.inc(-price) } })
     } else {
       deduct = await db
         .collection(C.USERS)
-        .where({ _id: user._id, balance: _.gte(usePrincipal) })
+        .where({ _id: user._id, giftBalance: _.gte(useGift) })
         .update({ data: { balance: _.inc(-usePrincipal), giftBalance: _.inc(-useGift) } })
     }
     if (!deduct.stats || deduct.stats.updated === 0) {
       await db.collection(C.BAYS).doc(bayId).update({ data: { status: 'idle' } })
       return fail(402, '余额不足，请充值后再试')
     }
+    order.balanceUsed = usePrincipal
     order.giftUsed = useGift
     await db.collection(C.BALANCE_LOGS).add({
       data: {
@@ -445,7 +449,7 @@ async function orderCreate(payload, user) {
     await db
       .collection(C.BAYS)
       .doc(bayId)
-      .update({ data: { status: 'idle', orderId: null } })
+      .update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
       .catch(() => {})
     return fail(502, '微信支付下单失败，请稍后重试或改用储值余额')
   }
@@ -497,7 +501,7 @@ async function orderFinish(payload, user) {
   await db
     .collection(C.BAYS)
     .where({ orderId })
-    .update({ data: { status: 'idle', orderId: null } })
+    .update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
   return ok({ orderId, status: 'done' })
 }
 
@@ -518,7 +522,7 @@ async function orderCancel(payload, user) {
   await db
     .collection(C.BAYS)
     .where({ orderId })
-    .update({ data: { status: 'idle', orderId: null } })
+    .update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
 
   // 已支付的退回储值：当时用了赠送余额的部分退回赠送余额
   if (wasPaid && order.payMethod === 'balance') {
@@ -586,6 +590,236 @@ async function doorOpen(payload, user) {
     bayName: order.bayName,
     expiresIn: 30,
   })
+}
+
+/* ------------------------------ 扫码开门（门禁 MQTT） ------------------------------ */
+
+/**
+ * 门禁桥接服务（部署在 43.142.248.231:50000，见 deploy/gate/README.md）
+ *   GATE_BRIDGE_URL / GATE_TOKEN 通过云函数环境变量注入，代码不写死密钥（E-04）。
+ */
+const GATE_BRIDGE = {
+  url: (process.env.GATE_BRIDGE_URL || 'http://43.142.248.231:50000').replace(/\/+$/, ''),
+  token: process.env.GATE_TOKEN || '',
+  timeoutMs: 8000,
+}
+
+/** 调门禁桥接（Node 20 内置 fetch） */
+async function postGateBridge(path, body) {
+  if (!GATE_BRIDGE.token) return { code: 500, msg: '门禁桥接令牌未配置（云函数环境变量 GATE_TOKEN）' }
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), GATE_BRIDGE.timeoutMs)
+  try {
+    const res = await fetch(GATE_BRIDGE.url + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Gate-Token': GATE_BRIDGE.token },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    })
+    return (await res.json().catch(() => null)) || { code: 502, msg: '门禁桥接无响应' }
+  } catch (e) {
+    return { code: 502, msg: (e && e.message) || '门禁桥接请求失败' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 门号：优先 bays.gateId，老数据按工位 id 末尾数字兜底（bay_1 → "1"） */
+function gateIdOf(bay) {
+  if (bay && bay.gateId) return String(bay.gateId)
+  const m = String((bay && bay._id) || '').match(/(\d+)$/)
+  return m ? String(Number(m[1])) : '1'
+}
+
+/** 是否已绑定车牌（扫码开门前置条件） */
+function hasBoundPlate(user) {
+  const plates = Array.isArray(user.plates) ? user.plates.filter((p) => String(p || '').trim()) : []
+  return plates.length > 0 || !!String(user.carNo || '').trim()
+}
+
+/**
+ * 扫码 / 点工位：只读判定「能不能开门、开了算开始还是结束」，不写库、不下发。
+ * 返回：
+ *   hasPlate        是否已绑定车牌（未绑定先引导去绑定）
+ *   canOpen / mode  mode: start（空闲 → 占用并开始计时）/ finish（当前使用中 → 停止计时并开门）
+ *   reason          no_plate / busy / disabled
+ *   withinMinute    开门后 1 分钟内同一用户再次扫码 → 可免确认直接开门
+ *   startedAt / usedSeconds  本次占用开始时间与已用秒数
+ */
+async function gateScan(payload, user) {
+  const bayId = payload.bayId
+  if (!bayId) return fail(400, '缺少工位参数')
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  const gateId = gateIdOf(bay)
+  const plate = hasBoundPlate(user)
+
+  // 占用者判定：扫码占用记录 occupiedBy，或订单流程（door.open）下的订单归属人
+  let order = null
+  if (bay.orderId) {
+    const or = await db.collection(C.ORDERS).doc(bay.orderId).get().catch(() => null)
+    order = or && or.data ? or.data : null
+  }
+  const mine = !!((bay.occupiedBy && bay.occupiedBy === user._id) || (order && order.userId === user._id))
+
+  let canOpen = false
+  let mode = ''
+  let reason = ''
+  if (bay.status === 'disabled') {
+    reason = 'disabled'
+  } else if (bay.status === 'idle') {
+    canOpen = true
+    mode = 'start'
+  } else if (mine) {
+    canOpen = true
+    mode = 'finish'
+  } else {
+    reason = 'busy'
+  }
+  if (!plate) {
+    canOpen = false
+    reason = 'no_plate'
+  }
+
+  const t = now()
+  const startedAt = bay.startedAt || (order && order.startedAt) || null
+  const withinMinute = !!(bay.lastOpenBy === user._id && bay.lastOpenAt && t - bay.lastOpenAt < 60 * 1000)
+  return ok({
+    bayId,
+    bayName: bay.name,
+    gateId,
+    status: bay.status,
+    hasPlate: plate,
+    canOpen,
+    mode,
+    reason,
+    withinMinute,
+    startedAt,
+    usedSeconds: startedAt ? Math.max(0, Math.floor((t - startedAt) / 1000)) : 0,
+  })
+}
+
+/**
+ * 扫码 / 点工位开门：
+ *   空闲 → 占用 + 从这次开门开始计时（mode=start）
+ *   使用中且是本人 → 停止计时 / 停止计费 + 释放工位 + 开门（mode=finish）
+ *   使用中且是他人 → 拒绝（403）
+ *   已停用 → 拒绝
+ * 顺序：先条件更新工位状态（防并发）→ 调桥接 MQTT 下发 → 失败回滚 → 写 door_logs 留痕
+ */
+async function gateOpen(payload, user) {
+  const bayId = payload.bayId
+  const source = payload.source === 'scan' ? 'scan' : 'click'
+  if (!bayId) return fail(400, '缺少工位参数')
+  if (!hasBoundPlate(user)) return fail(400, '请先绑定车牌后再开门')
+
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  if (bay.status === 'disabled') return fail(400, '该工位已停用，暂不能开门')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  let mode = ''
+  let orderId = null
+
+  if (bay.status === 'idle') {
+    // 空闲：占用并开始计时；where status='idle' 条件更新，并发下只有一人占得到
+    const up = await db
+      .collection(C.BAYS)
+      .where({ _id: bayId, status: 'idle' })
+      .update({ data: { status: 'busy', occupiedBy: user._id, orderId: null, startedAt: t, lastOpenAt: t, lastOpenBy: user._id } })
+    if (!up.stats || up.stats.updated === 0) return fail(409, '该工位刚被占用，请刷新后重试')
+    mode = 'start'
+  } else {
+    // 使用中：只允许当前使用中的用户（扫码占用者 / 订单归属人）
+    let mine = !!(bay.occupiedBy && bay.occupiedBy === user._id)
+    if (bay.orderId) {
+      const or = await db.collection(C.ORDERS).doc(bay.orderId).get().catch(() => null)
+      const order = or && or.data
+      if (order && order.userId === user._id) {
+        mine = true
+        orderId = bay.orderId
+      }
+    }
+    if (!mine) return fail(403, '该工位正在使用中，暂不能开门')
+    mode = 'finish'
+  }
+
+  const reqId = makeNo('GO')
+  const bridge = await postGateBridge('/api/door/open', {
+    gate: gateId,
+    bayId,
+    action: 'open',
+    reqId,
+    source,
+    userId: user._id,
+  })
+  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+
+  if (!opened) {
+    // 下发失败：回滚工位状态，避免「状态变了但门没开」
+    if (mode === 'start') {
+      await db
+        .collection(C.BAYS)
+        .where({ _id: bayId, occupiedBy: user._id, status: 'busy' })
+        .update({ data: { status: 'idle', occupiedBy: null, startedAt: null, lastOpenAt: null, lastOpenBy: null } })
+        .catch(() => {})
+    }
+    await db.collection(C.DOOR_LOGS).add({
+      data: {
+        _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
+        ok: false, error: (bridge && bridge.msg) || '下发失败', time: t,
+      },
+    })
+    return fail(502, '开门指令发送失败，请稍后重试')
+  }
+
+  if (mode === 'finish') {
+    // 停止计时 / 停止计费：释放工位；若工位挂着订单，同步结束订单
+    const usedMs = bay.startedAt ? Math.max(0, t - bay.startedAt) : null
+    await db.collection(C.BAYS).doc(bayId).update({
+      data: {
+        status: 'idle', occupiedBy: null, orderId: null, startedAt: null,
+        lastOpenAt: t, lastOpenBy: user._id, lastDurationMs: usedMs,
+      },
+    })
+    if (orderId) {
+      await db.collection(C.ORDERS).doc(orderId).update({ data: { status: 'done', finishedAt: t } }).catch(() => {})
+    }
+  }
+
+  await db.collection(C.DOOR_LOGS).add({
+    data: {
+      _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
+      ok: true, topic: (bridge && bridge.topic) || '', time: t,
+    },
+  })
+
+  return ok({
+    bayId,
+    bayName: bay.name,
+    gateId,
+    mode,
+    reqId,
+    opened: true,
+    startedAt: mode === 'start' ? t : null,
+    usedSeconds: mode === 'finish' && bay.startedAt ? Math.floor((t - bay.startedAt) / 1000) : 0,
+  })
+}
+
+/** 门禁桥接健康检查（诊断用，不回显令牌） */
+async function gatePing() {
+  const base = { configured: !!GATE_BRIDGE.token, url: GATE_BRIDGE.url }
+  if (!GATE_BRIDGE.token) return ok({ ...base, bridgeOk: false, error: 'GATE_TOKEN 未配置' })
+  try {
+    const res = await fetch(GATE_BRIDGE.url + '/health')
+    const json = await res.json()
+    return ok({ ...base, bridgeOk: true, mqttConnected: !!json.mqttConnected, gates: json.gates || [] })
+  } catch (e) {
+    return ok({ ...base, bridgeOk: false, error: (e && e.message) || 'unreachable' })
+  }
 }
 
 /* ------------------------------ 预约 ------------------------------ */
@@ -1330,7 +1564,7 @@ async function adminBayRelease(payload, user) {
   }
 
   await db.collection(C.BAYS).doc(bayId).update({
-    data: { status: bay.status === 'disabled' ? 'disabled' : 'idle', orderId: null },
+    data: { status: bay.status === 'disabled' ? 'disabled' : 'idle', orderId: null, occupiedBy: null, startedAt: null },
   })
   await audit(user, 'bay.release', `${bay.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
   return ok({ bayId, released: true })
@@ -1482,7 +1716,7 @@ async function adminQueueFinish(payload, user) {
     await db
       .collection(C.BAYS)
       .where({ _id: q.data.bayId, status: 'busy', orderId: '' })
-      .update({ data: { status: 'idle' } })
+      .update({ data: { status: 'idle', occupiedBy: null, startedAt: null } })
   }
   await audit(user, 'queue.finish', `${q.data.no} 完成服务`)
   return ok({ queueId, status: 'done' })
@@ -1560,7 +1794,7 @@ async function adminOrderRefund(payload, user) {
     await db.collection(C.ORDERS).doc(orderId).update({
       data: { status: 'cancelled', cancelReason: reason || '门店退款', cancelledAt: now() },
     })
-    await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null } })
+    await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
   }
 
   if (isBalance) {
@@ -1947,6 +2181,9 @@ const ROUTES = {
   'order.finish': auth(orderFinish),
   'order.cancel': auth(orderCancel),
   'door.open': auth(doorOpen),
+  'gate.scan': auth(gateScan),
+  'gate.open': auth(gateOpen),
+  'gate.ping': gatePing,
   'booking.create': auth(bookingCreate),
   'booking.list': auth(bookingList),
   'booking.cancel': auth(bookingCancel),

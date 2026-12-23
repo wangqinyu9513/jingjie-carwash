@@ -78,9 +78,9 @@ function seed() {
       ],
     },
     bays: [
-      { id: 'bay_1', name: '1号工位', type: 'self', status: 'idle', orderId: null },
-      { id: 'bay_2', name: '2号工位', type: 'self', status: 'busy', orderId: 'JJDEMO0001' },
-      { id: 'bay_3', name: '3号工位', type: 'manual', status: 'idle', orderId: null },
+      { id: 'bay_1', name: '1号工位', type: 'self', status: 'idle', orderId: null, gateId: '1', occupiedBy: null, startedAt: null, lastOpenAt: null, lastOpenBy: null },
+      { id: 'bay_2', name: '2号工位', type: 'self', status: 'busy', orderId: 'JJDEMO0001', gateId: '2', occupiedBy: null, startedAt: null, lastOpenAt: null, lastOpenBy: null },
+      { id: 'bay_3', name: '3号工位', type: 'manual', status: 'idle', orderId: null, gateId: '3', occupiedBy: null, startedAt: null, lastOpenAt: null, lastOpenBy: null },
     ],
     services: [
       {
@@ -431,8 +431,8 @@ function normalizePlates(plates) {
 
 /**
  * 余额变动并落流水，amount 为负数表示扣款。
- * 扣款时先扣「赠送余额」，不足部分再扣储值本金（与门店常见做法一致：先花送的钱）。
- * 冲正/退款时金额为正：按原付款方式退回——如果订单记录过 giftUsed，先补回赠送余额。
+ * 扣款时先扣「储值余额（本金）」，不足部分再扣赠送余额。
+ * 冲正/退款时金额为正：按原付款方式退回——订单记录过 giftUsed，则赠送部分退回赠送余额，其余回本金。
  */
 function changeBalance(userId, amount, title, orderId, giftPart) {
   const db = read()
@@ -447,10 +447,10 @@ function changeBalance(userId, amount, title, orderId, giftPart) {
   if (amount < 0) {
     const need = Math.round(-amount * 100) / 100
     if (total < need) fail('BALANCE_NOT_ENOUGH', '储值余额不足')
-    // 先扣赠送余额
-    const useGift = Math.min(gift, need)
-    gift = Math.round((gift - useGift) * 100) / 100
-    principal = Math.round((principal - (need - useGift)) * 100) / 100
+    // 先扣储值余额（本金），不足部分再扣赠送余额
+    const usePrincipal = Math.min(principal, need)
+    principal = Math.round((principal - usePrincipal) * 100) / 100
+    gift = Math.round((gift - (need - usePrincipal)) * 100) / 100
   } else {
     // 正数：退款/冲正。giftPart 有值则按来源退回，否则全部回到本金
     const g = Math.min(Math.max(Number(giftPart || 0), 0), amount)
@@ -518,11 +518,13 @@ function createOrder(p) {
 
   const orderId = p.orderId || 'JJ' + now() + Math.floor(Math.random() * 1000)
 
-  // 储值支付：先扣款（changeBalance 内部会再次校验余额；优先扣赠送余额）
+  // 储值支付：先扣款（changeBalance 内部会再次校验余额；先扣储值余额，不足再扣赠送余额）
   let giftUsed = 0
+  let balanceUsed = 0
   if (payMethod === 'balance') {
-    giftUsed = Math.min(Number(user.giftBalance || 0), service.price)
-    giftUsed = Math.round(giftUsed * 100) / 100
+    balanceUsed = Math.min(Number(user.balance || 0), service.price)
+    balanceUsed = Math.round(balanceUsed * 100) / 100
+    giftUsed = Math.round((service.price - balanceUsed) * 100) / 100
     changeBalance(p.userId, -service.price, service.name, orderId)
   }
 
@@ -548,6 +550,7 @@ function createOrder(p) {
     finishedAt: null,
     duration: service.duration,
     photos: [],
+    balanceUsed,
     giftUsed,
   }
   db2.orders.unshift(order)
@@ -637,6 +640,124 @@ function openDoor(p) {
     // 真实设备接入后，这里返回设备指令流水号，供前端轮询开门结果
     deviceTraceId: '',
   }
+}
+
+/* ---------------------------- 扫码开门（门禁，本地模拟） ---------------------------- */
+
+/** 门号：优先 gateId，老数据按 id 末尾数字兜底（bay_1 → '1'） */
+function gateIdOf(bay) {
+  if (bay && bay.gateId) return String(bay.gateId)
+  const m = String((bay && bay.id) || '').match(/(\d+)$/)
+  return m ? String(Number(m[1])) : '1'
+}
+
+/** 是否已绑定车牌（扫码开门前置） */
+function hasBoundPlate(u) {
+  const plates = Array.isArray(u.plates) ? u.plates.filter((x) => String(x || '').trim()) : []
+  return plates.length > 0 || !!String(u.carNo || '').trim()
+}
+
+/**
+ * 扫码 / 点工位：只读判定（与云端 gate.scan 同构）
+ * mode: start（空闲 → 占用并开始计时）/ finish（当前使用中 → 停止计时并开门）
+ */
+function gateScan(p) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === p.bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+  const u = db.users[p.userId] || {}
+  const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
+  const mine = !!((bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId))
+  const plate = hasBoundPlate(u)
+
+  let canOpen = false
+  let mode = ''
+  let reason = ''
+  if (bay.status === 'disabled') reason = 'disabled'
+  else if (bay.status === 'idle') {
+    canOpen = true
+    mode = 'start'
+  } else if (mine) {
+    canOpen = true
+    mode = 'finish'
+  } else reason = 'busy'
+  if (!plate) {
+    canOpen = false
+    reason = 'no_plate'
+  }
+
+  const t = now()
+  const startedAt = bay.startedAt || (order && order.startedAt) || null
+  return {
+    bayId: bay.id,
+    bayName: bay.name,
+    gateId: gateIdOf(bay),
+    status: bay.status,
+    hasPlate: plate,
+    canOpen,
+    mode,
+    reason,
+    withinMinute: !!(bay.lastOpenBy === p.userId && bay.lastOpenAt && t - bay.lastOpenAt < 60 * 1000),
+    startedAt,
+    usedSeconds: startedAt ? Math.max(0, Math.floor((t - startedAt) / 1000)) : 0,
+  }
+}
+
+/**
+ * 扫码 / 点工位开门（本地模拟：不真发 MQTT，只改工位状态并写 doorLogs）
+ *   空闲 → 占用 + 开始计时；使用中且本人 → 停止计时 + 释放工位；他人使用中 → 拒绝
+ */
+function gateOpen(p) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === p.bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+  const u = db.users[p.userId]
+  if (!u || !hasBoundPlate(u)) fail('PLATE_REQUIRED', '请先绑定车牌后再开门')
+  if (bay.status === 'disabled') fail('BAY_DISABLED', '该工位已停用，暂不能开门')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  let mode = ''
+  let usedSeconds = 0
+  let orderId = null
+
+  if (bay.status === 'idle') {
+    mode = 'start'
+    bay.status = 'busy'
+    bay.occupiedBy = p.userId
+    bay.orderId = null
+    bay.startedAt = t
+    bay.lastOpenAt = t
+    bay.lastOpenBy = p.userId
+  } else {
+    const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
+    const mine = (bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId)
+    if (!mine) fail('BAY_BUSY', '该工位正在使用中，暂不能开门')
+    mode = 'finish'
+    if (order && order.userId === p.userId) orderId = order.id
+    usedSeconds = bay.startedAt ? Math.max(0, Math.floor((t - bay.startedAt) / 1000)) : 0
+    bay.status = 'idle'
+    bay.occupiedBy = null
+    bay.orderId = null
+    bay.startedAt = null
+    bay.lastOpenAt = t
+    bay.lastOpenBy = p.userId
+    if (orderId) {
+      const o = db.orders.find((x) => x.id === orderId)
+      if (o) {
+        o.status = 'done'
+        o.finishedAt = t
+      }
+    }
+  }
+
+  const reqId = 'GO' + t + Math.floor(Math.random() * 1000)
+  db.doorLogs.unshift({
+    id: 'd' + t, type: 'gate', userId: p.userId, bayId: bay.id, gateId, mode,
+    source: p.source === 'scan' ? 'scan' : 'click', reqId, ok: true, time: t,
+  })
+  write(db)
+  return { bayId: bay.id, bayName: bay.name, gateId, mode, reqId, opened: true, usedSeconds }
 }
 
 /* ---------------------------- 预约 ---------------------------- */
@@ -1559,6 +1680,8 @@ module.exports = {
   finishOrder,
   cancelOrder,
   openDoor,
+  gateScan,
+  gateOpen,
   createBooking,
   getBookings,
   cancelBooking,

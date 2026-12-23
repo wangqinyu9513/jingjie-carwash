@@ -267,6 +267,22 @@ async function openDoor(p) {
   return store.openDoor(p)
 }
 
+/** 扫码/点工位判定（只读）：能不能开门、是开始计时还是停止计时 */
+async function gateScan(userId, bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'gate.scan', payload: { bayId } })
+  }
+  return store.gateScan({ userId, bayId })
+}
+
+/** 扫码/点工位开门：云端校验车牌与工位状态 → 门禁桥接 MQTT 下发 → 记 door_logs */
+async function gateOpen(userId, p) {
+  if (isCloud()) {
+    return call('api', { action: 'gate.open', payload: p })
+  }
+  return store.gateOpen(Object.assign({ userId }, p))
+}
+
 /** 结束洗车 / 完成订单 */
 async function finishOrder(orderId) {
   if (isCloud()) {
@@ -548,6 +564,8 @@ module.exports = {
   listPhotos,
   createOrder,
   openDoor,
+  gateScan,
+  gateOpen,
   finishOrder,
   cancelOrder,
   createBooking,

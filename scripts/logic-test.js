@@ -408,7 +408,7 @@ console.log('\n【18】会员管理 · 时间区间筛选（本地演示模式�
   store.reset()
 }
 
-console.log('\n【19】赠送余额（giftBalance）与扣款顺序')
+console.log('\n【19】余额扣款顺序：先储值余额（本金）、不足再扣赠送余额')
 store.reset()
 {
   // 新用户零余额
@@ -421,27 +421,29 @@ store.reset()
   assertEqual(store.getGiftBalance('u_gift'), 80, '充值后赠送余额 80')
   assertEqual(r.giftBalance, 80, '充值返回值带 giftBalance')
 
-  // 下单 12 元：先扣赠送余额 → 赠送剩 68，本金不动
+  // 下单 12 元：先扣储值余额 → 本金 488，赠送余额不动
   store.upsertUser({ id: 'u_gift', carNo: '苏A·GIFT1' })
   const o1 = store.createOrder({ userId: 'u_gift', serviceId: 'svc_self', bayId: 'bay_1', carNo: '苏A·GIFT1' })
-  assertEqual(store.getGiftBalance('u_gift'), 68, '消费 12 先扣赠送余额 → 68')
-  assertEqual(store.getBalance('u_gift'), 500, '储值本金未动')
-  assertEqual(o1.giftUsed, 12, '订单记录本次用了 12 赠送余额')
+  assertEqual(store.getBalance('u_gift'), 488, '消费 12 先扣储值余额 → 488')
+  assertEqual(store.getGiftBalance('u_gift'), 80, '赠送余额未动')
+  assertEqual(o1.balanceUsed, 12, '订单记录本次用了 12 储值余额')
+  assertEqual(o1.giftUsed, 0, '订单 giftUsed=0')
 
-  // 赠送余额用完后，继续扣本金
-  store.upsertUser({ id: 'u_gift', giftBalance: 5 })
-  const o2 = store.createOrder({ userId: 'u_gift', serviceId: 'svc_self', bayId: 'bay_3', carNo: '苏A·GIFT1' })
-  assertEqual(store.getGiftBalance('u_gift'), 0, '赠送余额不足时清零')
-  assertEqual(store.getBalance('u_gift'), 493, '差 7 元从本金扣（500-7）')
+  // 储值余额不足时，差额从赠送余额扣
+  store.cancelOrder(o1.id, '释放工位')
+  store.upsertUser({ id: 'u_gift', balance: 7, giftBalance: 20 })
+  const o2 = store.createOrder({ userId: 'u_gift', serviceId: 'svc_self', bayId: 'bay_1', carNo: '苏A·GIFT1' })
+  assertEqual(store.getBalance('u_gift'), 0, '储值余额不足时清零')
+  assertEqual(store.getGiftBalance('u_gift'), 15, '差 5 元从赠送余额扣（20-5）')
+  assertEqual(o2.balanceUsed, 7, '订单记录用了 7 储值余额')
   assertEqual(o2.giftUsed, 5, '订单记录用了 5 赠送余额')
 
-  // 取消订单：按原来源退回 → 5 回赠送余额、7 回本金
+  // 取消订单：按来源退回 → 7 回本金、5 回赠送
   store.cancelOrder(o2.id, '测试取消')
-  assertEqual(store.getGiftBalance('u_gift'), 5, '取消订单退回 5 到赠送余额')
-  assertEqual(store.getBalance('u_gift'), 500, '取消订单退回 7 到本金')
+  assertEqual(store.getBalance('u_gift'), 7, '取消订单退回 7 到储值余额')
+  assertEqual(store.getGiftBalance('u_gift'), 20, '取消订单退回 5 到赠送余额')
 
-  // 总余额不足校验：先释放 o1 占用的工位
-  store.cancelOrder(o1.id, '释放工位')
+  // 合计不足校验：先释放 o1 占用的工位
   store.upsertUser({ id: 'u_gift', balance: 10, giftBalance: 5 })
   expectThrow(() => store.createOrder({ userId: 'u_gift', serviceId: 'svc_manual_basic', bayId: 'bay_3', carNo: '苏A·GIFT1' }), 'BALANCE_NOT_ENOUGH', '总余额 15 元买 39 元服务被拦')
 
@@ -456,6 +458,62 @@ store.reset()
   const m = store.searchMembers('GIFT1').find((x) => x.id === 'u_gift')
   assertEqual(m.giftBalance, 20, '会员列表返回赠送余额')
   assertEqual(m.totalBalance, 120, '会员列表返回可用合计 120')
+  store.reset()
+}
+
+console.log('\n【20】扫码 / 点击工位开门（gateScan / gateOpen 本地模拟）')
+store.reset()
+{
+  // 未绑定车牌 → 先引导绑车牌，不能开门
+  store.upsertUser({ id: 'u_demo_001', carNo: '', plates: [] })
+  let s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  assertEqual(s.hasPlate, false, '未绑定车牌 hasPlate=false')
+  assertEqual(s.reason, 'no_plate', '未绑车牌 reason=no_plate')
+  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1' }), 'PLATE_REQUIRED', '未绑车牌不能开门')
+
+  // 绑定车牌后扫空闲工位：可开门，mode=start
+  store.upsertUser({ id: 'u_demo_001', carNo: '苏A·8D6K2', plates: ['苏A·8D6K2'] })
+  s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  assertEqual(s.hasPlate, true, '已绑车牌 hasPlate=true')
+  assertEqual(s.canOpen, true, '空闲工位可开门')
+  assertEqual(s.mode, 'start', '空闲工位 mode=start')
+  assertEqual(s.gateId, '1', 'bay_1 对应 1 号门')
+
+  // 开门：占用工位 + 从这次开门开始计时
+  const g1 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1', source: 'scan' })
+  assertEqual(g1.mode, 'start', '空闲开门 mode=start')
+  assertEqual(g1.opened, true, '开门成功')
+  const b1 = store.getBays().find((b) => b.id === 'bay_1')
+  assertEqual(b1.status, 'busy', '开门后工位占用')
+  assertEqual(!!b1.startedAt, true, '开门即开始计时')
+
+  // 1 分钟内同一用户再次扫码 → withinMinute（前端免确认直接开）
+  s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  assertEqual(s.withinMinute, true, '1 分钟内再次扫码 withinMinute=true')
+  assertEqual(s.mode, 'finish', '本人占用的工位再次扫码 mode=finish')
+
+  // 他人扫同一使用中的工位：不予开门
+  store.upsertUser({ id: 'u_other', carNo: '苏A·OTHER', plates: ['苏A·OTHER'], balance: 50 })
+  const so = store.gateScan({ userId: 'u_other', bayId: 'bay_1' })
+  assertEqual(so.canOpen, false, '他人使用中不可开门')
+  assertEqual(so.reason, 'busy', '他人使用中 reason=busy')
+  expectThrow(() => store.gateOpen({ userId: 'u_other', bayId: 'bay_1' }), 'BAY_BUSY', '他人使用中开门被拒')
+
+  // 本人再次开门（点击/扫码）：停止计时并释放工位
+  const g2 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1', source: 'click' })
+  assertEqual(g2.mode, 'finish', '再次开门 mode=finish')
+  const b2 = store.getBays().find((b) => b.id === 'bay_1')
+  assertEqual(b2.status, 'idle', '停止计费后工位空闲')
+  assertEqual(b2.startedAt, null, '停止计时清空 startedAt')
+  assertEqual(store.read().doorLogs.filter((l) => l.type === 'gate').length, 2, '两次开门都写入 doorLogs 记录')
+
+  // 原订单流程占用的工位（bay_2 挂着 u_demo_001 的进行中订单）也可扫码停止计费
+  s = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_2' })
+  assertEqual(s.mode, 'finish', '订单使用中的工位：本人扫码 mode=finish')
+  const g3 = store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_2', source: 'scan' })
+  assertEqual(g3.mode, 'finish', '订单工位扫码开门=停止计费')
+  assertEqual(store.getOrder('JJDEMO0001').status, 'done', '停止计费后订单置为完成')
+  assertEqual(store.getBays().find((b) => b.id === 'bay_2').status, 'idle', '订单工位释放为空闲')
   store.reset()
 }
 

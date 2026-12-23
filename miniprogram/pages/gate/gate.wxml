@@ -1,0 +1,50 @@
+<view class="page-wrap {{state === 'opened' ? 'page-wrap--with-bar' : ''}}">
+
+  <view class="gate-hero gate-hero--{{state}}">
+    <view class="gate-hero__bay">{{bayName || '扫码开门'}}</view>
+    <view class="gate-hero__gate" wx:if="{{gateId}}">门 {{gateId}} 号</view>
+    <view class="gate-hero__state">{{heroText}}</view>
+    <view class="gate-hero__used" wx:if="{{usedText}}">已用时 {{usedText}}</view>
+  </view>
+
+  <!-- 加载中 -->
+  <view class="card" wx:if="{{state === 'loading'}}">
+    <view class="t-sub">正在检查工位状态，请稍候…</view>
+  </view>
+
+  <!-- 未登录 -->
+  <view class="card" wx:elif="{{state === 'needLogin'}}">
+    <view class="t-title">请先登录</view>
+    <view class="t-sub mt8">登录后才能校验车牌并开门</view>
+    <view class="btn-primary mt24" bindtap="goLogin">去登录</view>
+  </view>
+
+  <!-- 未绑定车牌 -->
+  <view class="card" wx:elif="{{state === 'needPlate'}}">
+    <view class="t-title">请先绑定车牌</view>
+    <view class="t-sub mt8">{{message}}</view>
+    <view class="btn-primary mt24" bindtap="goBindPlate">去绑定车牌</view>
+  </view>
+
+  <!-- 已开门 -->
+  <view class="card" wx:elif="{{state === 'opened'}}">
+    <view class="row row--between">
+      <text class="tag {{mode === 'finish' ? 'tag--ok' : 'tag--accent'}}">{{mode === 'finish' ? '停止计费 · 开门' : '开始计时 · 开门'}}</text>
+    </view>
+    <view class="t-title mt16">{{resultText}}</view>
+    <view class="t-sub mt8">{{resultSub}}</view>
+  </view>
+
+  <!-- 被拦截 / 已取消 / 出错 -->
+  <view class="card" wx:else>
+    <view class="t-title">{{state === 'cancelled' ? '已取消开门' : state === 'error' ? '开门未完成' : '暂不能开门'}}</view>
+    <view class="t-sub mt8">{{message}}</view>
+    <view class="btn-ghost mt24" bindtap="retry">重新检查</view>
+  </view>
+
+</view>
+
+<view class="bar" wx:if="{{state === 'opened'}}">
+  <view class="btn-ghost flex1" bindtap="goHome">返回首页</view>
+  <view class="btn-primary flex1" bindtap="retry">再次开门</view>
+</view>
