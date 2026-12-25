@@ -1,0 +1,62 @@
+# 净界洗车 · 云服务器 MySQL 数据备份
+# 部署目录（服务器）：/opt/jingjie-backup
+# 启动：docker compose up -d
+# 组成：
+#   mysql        —— MySQL 8.0，仅监听 127.0.0.1:3306（不对外网开放，防火墙不用放行）
+#   backup       —— 备份服务（python），每 12 小时从云函数 api 的 backup.export 拉数据写入 MySQL
+#
+# 数据流：
+#   云开发数据库（pgdoc）
+#     └─ 云函数 api · action=backup.export（BACKUP_TOKEN 鉴权，分页拉取）
+#          └─ backup 容器每 12h 拉取 orders / users / balance_logs / audit_logs / admin_logs / bookings / door_logs
+#               └─ 写入 MySQL（库 jingjie_backup，一集合一表，_id 为主键 upsert 覆盖 + 每次运行记录到 backup_runs）
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: jj-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-jingjie_backup}
+      MYSQL_USER: ${MYSQL_USER:-jingjie}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --lower_case_table_names=1
+      - --default-time-zone=+08:00
+      - --max-connections=60
+      - --innodb-buffer-pool-size=256M
+    ports:
+      # 只绑本机回环：外面连不进来，避免公网暴力破解 MySQL
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  backup:
+    build: .
+    container_name: jj-backup
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-jingjie}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-jingjie_backup}
+      CLOUD_ENV_ID: ${CLOUD_ENV_ID}
+      BACKUP_TOKEN: ${BACKUP_TOKEN}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-12}
+      BACKUP_FULL_EVERY_HOURS: ${BACKUP_FULL_EVERY_HOURS:-168}
+      BACKUP_PAGE_SIZE: ${BACKUP_PAGE_SIZE:-500}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./logs:/logs

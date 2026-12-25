@@ -26,3 +26,8 @@ skills-lock.json
 deploy/gate/.env
 deploy/gate/mosquitto/passwd
 deploy/gate/data/
+
+# 备份服务部署：密钥、MySQL 数据卷、运行日志不进仓库
+deploy/backup/.env
+deploy/backup/mysql-data/
+deploy/backup/logs/

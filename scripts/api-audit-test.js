@@ -755,6 +755,64 @@ async function main() {
   const sm = await api.main({ action: 'admin.summary', payload: {} })
   assert(sm.code === 0 && sm.data.bookings && sm.data.bookings.total === 1 && sm.data.bookings.today === 1, 'admin.summary.bookings：待服务预约总数 + 今日到店数', JSON.stringify(sm.data && sm.data.bookings))
 
+  section('【16】备份导出接口 backup.export：令牌校验、分页、增量、集合白名单、不产生审计/访问记录')
+  seed()
+  process.env.BACKUP_TOKEN = 'test-backup-token'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  coll('orders').set('o2', { _id: 'o2', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'done', bayId: 'bay_1', payMethod: 'balance', createdAt: Date.now() + 1000 })
+  coll('balance_logs').set('bl1', { _id: 'bl1', _openid: 'oid_user', userId: 'u_user', type: 'consume', amount: -12, title: '消费', time: Date.now() })
+  coll('audit_logs').set('a1', { _id: 'a1', action: 'order.create', actorRole: 'user', ok: true, time: Date.now() })
+
+  const bx0 = await api.main({ action: 'backup.export', payload: { collection: 'orders' } })
+  assert(bx0.code === 401, '缺令牌被拒（401）', bx0.code)
+  const bx1 = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'wrong' } })
+  assert(bx1.code === 401, '错误令牌被拒（401）', bx1.code)
+  const bx2 = await api.main({ action: 'backup.export', payload: { collection: 'nope', token: 'test-backup-token' } })
+  assert(bx2.code === 400, '不支持的集合被拒（400）', bx2.code)
+
+  const audBefore = auditRows().length
+  const bx3 = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token' } })
+  assert(bx3.code === 0 && bx3.data.collection === 'orders' && bx3.data.rows.length >= 2 && bx3.data.done === true, 'orders 全量导出成功', JSON.stringify({ code: bx3.code, n: bx3.data && bx3.data.rows && bx3.data.rows.length }))
+  assert(bx3.data.rows.some((r) => r._id === 'o2' && r.price === 12), '导出行含订单金额字段')
+  const bx4 = await api.main({ action: 'backup.export', payload: { collection: 'users', token: 'test-backup-token' } })
+  assert(bx4.code === 0 && bx4.data.rows.some((r) => r._id === 'u_user' && r.phone === '13800001234'), 'users 导出含手机号等用户信息')
+  const bx5 = await api.main({ action: 'backup.export', payload: { collection: 'balance_logs', token: 'test-backup-token' } })
+  assert(bx5.code === 0 && bx5.data.rows.some((r) => r._id === 'bl1' && r.amount === -12), 'balance_logs 导出资金流水')
+  const bx6 = await api.main({ action: 'backup.export', payload: { collection: 'audit_logs', token: 'test-backup-token' } })
+  assert(bx6.code === 0 && bx6.data.rows.some((r) => r._id === 'a1'), 'audit_logs 导出审计记录')
+
+  // 分页：limit=1 两页拉完
+  const px1 = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token', limit: 1, skip: 0 } })
+  assert(px1.code === 0 && px1.data.rows.length === 1 && px1.data.done === false && px1.data.nextSkip === 1, '分页：limit=1 第 1 页未完成 nextSkip=1', JSON.stringify(px1.data && { n: px1.data.rows.length, done: px1.data.done, nextSkip: px1.data.nextSkip }))
+  const px2 = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token', limit: 1, skip: 1 } })
+  assert(px2.code === 0 && px2.data.rows.length === 1 && px2.data.nextSkip === 2 && px2.data.done === false, '分页：第 2 页 nextSkip=2 仍未完成（还有下一页）', JSON.stringify(px2.data && { n: px2.data.rows.length, done: px2.data.done, nextSkip: px2.data.nextSkip }))
+
+  // 增量：since 之后只返回更新的
+  const since = Date.now() + 500
+  const inc = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token', since } })
+  assert(inc.code === 0 && inc.data.rows.length === 1 && inc.data.rows[0]._id === 'o2', '增量导出：只返回 since 之后的新数据', JSON.stringify({ n: inc.data && inc.data.rows && inc.data.rows.length }))
+
+  // 备份接口不写审计、不算访问
+  assert(auditRows().length === audBefore, 'backup.export 不产生审计记录')
+  assert(!Array.from(coll('device_usage').values()).some((u) => u._id === 'u_'), 'backup.export 不计入用户访问统计')
+  const dauRow = Array.from(coll('dau_daily').values())[0]
+  assert(!dauRow || dauRow.calls === 0, 'backup.export 不写入 DAU 调用数', dauRow && dauRow.calls)
+
+  delete process.env.BACKUP_TOKEN
+  const bUnconf = await api.main({ action: 'backup.export', payload: { collection: 'orders', token: 'x' } })
+  assert(bUnconf.code === 503, '云端未配置 BACKUP_TOKEN 时返回 503（接口未启用）', bUnconf.code)
+
+  section('【16b】HTTP 网关事件体兼容（event.body 字符串 + httpMethod）')
+  seed()
+  process.env.BACKUP_TOKEN = 'test-backup-token'
+  const gwRes = await api.main({ httpMethod: 'POST', path: '/jitubackup', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token', ping: true } }), isBase64Encoded: false })
+  assert(gwRes.code === 0 && gwRes.data.service === 'backup.export' && Array.isArray(gwRes.data.collections), 'HTTP 网关事件体（event.body 字符串）可解包调用 backup.export', JSON.stringify(gwRes).slice(0, 160))
+  const gwBad = await api.main({ httpMethod: 'POST', path: '/jitubackup', body: '{not json', isBase64Encoded: false })
+  assert(gwBad.code === 400 && /JSON/.test(gwBad.message || ''), 'HTTP 网关请求体不是合法 JSON 时返回 400', gwBad.code + ' ' + gwBad.message)
+  const gwB64 = await api.main({ httpMethod: 'POST', path: '/jitubackup', body: Buffer.from(JSON.stringify({ action: 'backup.export', payload: { collection: 'orders', token: 'test-backup-token', ping: true } })).toString('base64'), isBase64Encoded: true })
+  assert(gwB64.code === 0 && gwB64.data.service === 'backup.export', 'base64 编码的 HTTP 网关事件体也能解包')
+  delete process.env.BACKUP_TOKEN
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

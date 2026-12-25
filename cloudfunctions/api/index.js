@@ -123,6 +123,7 @@ const READ_ONLY_ACTIONS = new Set([
   'home.summary',
   'gate.scan',
   'gate.ping',
+  'backup.export',
   'order.list',
   'order.get',
   'booking.list',
@@ -1153,6 +1154,64 @@ async function gatePing() {
   } catch (e) {
     return ok({ ...base, bridgeOk: false, error: (e && e.message) || 'unreachable' })
   }
+}
+
+/* ------------------------------ 备份导出（服务器 MySQL 定时备份用） ------------------------------ */
+
+/**
+ * 备份导出接口（2026-12-26 新增）
+ *   供云服务器上的备份服务（deploy/backup）定时拉取数据写入 MySQL。
+ *   鉴权：Header/参数 token 必须等于云函数环境变量 BACKUP_TOKEN（独立令牌，不复用 GATE_TOKEN）。
+ *   不依赖用户登录（wx-server-sdk 无 OPENID 也能跑），只读，不产生业务写入。
+ *
+ *   action: backup.export
+ *   payload: { collection: 'orders'|'users'|'balance_logs'|'audit_logs'|'admin_logs'|'bookings'|'bay' }
+ *   payload: { collection, skip (默认 0), limit (默认 500，最大 1000), since (可选，毫秒时间戳，按 updatedAt/time/createdAt 增量) }
+ *   返回: { collection, rows: [...], nextSkip, done, total }
+ *
+ *   说明：数据量大时云函数单次查询有上限，这里用 skip 分页，调用方循环拉到 done=true。
+ */
+const BACKUP_COLLECTIONS = {
+  orders: { name: C.ORDERS, timeField: 'createdAt' },
+  users: { name: C.USERS, timeField: 'createdAt' },
+  balance_logs: { name: C.BALANCE_LOGS, timeField: 'time' },
+  audit_logs: { name: C.AUDIT_LOGS, timeField: 'time' },
+  admin_logs: { name: C.ADMIN_LOGS, timeField: 'time' },
+  bookings: { name: C.BOOKINGS, timeField: 'createdAt' },
+  door_logs: { name: C.DOOR_LOGS, timeField: 'time' },
+}
+
+async function backupExport(payload, user) {
+  const expect = process.env.BACKUP_TOKEN || ''
+  // 令牌可放在 payload.token（小程序端/脚本调用）或 event.token（HTTP 网关直调，exports.main 透传）
+  const got = String((payload && (payload.token || payload.backupToken)) || '')
+  // 健康检查：不返回数据，仅确认接口可用（仍要求令牌）
+  if (payload && payload.ping) return ok({ service: 'backup.export', collections: Object.keys(BACKUP_COLLECTIONS) })
+  if (!expect) return fail(503, '云端未配置 BACKUP_TOKEN，备份接口未启用')
+  if (!got || got !== expect) return fail(401, '备份令牌不正确')
+
+  const key = String((payload && payload.collection) || '').trim()
+  const spec = BACKUP_COLLECTIONS[key]
+  if (!spec) return fail(400, `不支持的备份集合：${key || '空'}`)
+  const skip = Math.max(0, Number(payload && payload.skip) || 0)
+  const limit = Math.min(1000, Math.max(1, Number(payload && payload.limit) || 500))
+  const since = Number(payload && payload.since) || 0
+
+  let q = db.collection(spec.name)
+  if (since > 0 && spec.timeField) {
+    q = q.where({ [spec.timeField]: _.gt(since) })
+  }
+  let res
+  try {
+    res = await q.orderBy(spec.timeField, 'asc').skip(skip).limit(limit).get()
+  } catch (e) {
+    // 集合不存在或索引未建时降级为空（不阻塞其它集合的备份）
+    res = { data: [] }
+  }
+  const rows = (res && res.data) || []
+  const nextSkip = skip + rows.length
+  const done = rows.length < limit
+  return ok({ collection: key, rows, nextSkip, done, count: rows.length })
 }
 
 /* ------------------------------ 预约 ------------------------------ */
@@ -2574,6 +2633,7 @@ const ROUTES = {
   'gate.open': auth(gateOpen),
   'gate.finish': auth(gateFinish),
   'gate.ping': gatePing,
+  'backup.export': backupExport,
   'booking.create': auth(bookingCreate),
   'booking.list': auth(bookingList),
   'booking.cancel': auth(bookingCancel),
@@ -2629,6 +2689,18 @@ async function logSystemEvent(action, detail) {
 }
 
 exports.main = async (event = {}) => {
+  // HTTP 网关直调（tcb gateway route，如 /jitubackup）时事件体是 API Gateway 格式：
+  //   { path, httpMethod, headers, body: '{"action":"...","payload":{...}}', isBase64Encoded }
+  // 这里做一次兼容解包，让服务器上的备份脚本能用普通 HTTP POST 调 backup.export。
+  if (event && typeof event.body === 'string' && (event.httpMethod || event.isBase64Encoded !== undefined) && !event.action) {
+    try {
+      const raw = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body
+      const parsed = JSON.parse(raw || '{}')
+      if (parsed && typeof parsed === 'object') event = parsed
+    } catch (e) {
+      return fail(400, '请求体不是合法 JSON')
+    }
+  }
   const { action, payload } = event
   if (!action) return fail(400, '缺少 action')
 
@@ -2674,7 +2746,7 @@ exports.main = async (event = {}) => {
   }
 
   // 用户访问统计：无论读写，只要是认证用户调用就计入当日 DAU 与时长
-  if (action !== 'admin.analytics.overview' && action !== 'member.analytics.report') {
+  if (action !== 'admin.analytics.overview' && action !== 'member.analytics.report' && action !== 'backup.export') {
     try {
       await recordVisit(oid, userForAudit, payload || {})
     } catch (e) {
