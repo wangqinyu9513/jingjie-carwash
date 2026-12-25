@@ -31,3 +31,6 @@ deploy/gate/data/
 deploy/backup/.env
 deploy/backup/mysql-data/
 deploy/backup/logs/
+
+# tcb fn code download 的临时下载目录
+functions/
