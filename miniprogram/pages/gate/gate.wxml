@@ -4,7 +4,6 @@
     <view class="gate-hero__bay">{{bayName || '扫码开门'}}</view>
     <view class="gate-hero__gate" wx:if="{{gateId}}">门 {{gateId}} 号</view>
     <view class="gate-hero__state">{{heroText}}</view>
-    <view class="gate-hero__used" wx:if="{{usedText}}">已用时 {{usedText}}</view>
   </view>
 
   <!-- 加载中 -->
@@ -15,21 +14,14 @@
   <!-- 未登录 -->
   <view class="card" wx:elif="{{state === 'needLogin'}}">
     <view class="t-title">请先登录</view>
-    <view class="t-sub mt8">登录后才能校验车牌并开门</view>
+    <view class="t-sub mt8">登录后才能开门</view>
     <view class="btn-primary mt24" bindtap="goLogin">去登录</view>
-  </view>
-
-  <!-- 未绑定车牌 -->
-  <view class="card" wx:elif="{{state === 'needPlate'}}">
-    <view class="t-title">请先绑定车牌</view>
-    <view class="t-sub mt8">{{message}}</view>
-    <view class="btn-primary mt24" bindtap="goBindPlate">去绑定车牌</view>
   </view>
 
   <!-- 已开门 -->
   <view class="card" wx:elif="{{state === 'opened'}}">
     <view class="row row--between">
-      <text class="tag {{mode === 'finish' ? 'tag--ok' : 'tag--accent'}}">{{mode === 'finish' ? '停止计费 · 开门' : mode === 'reopen' ? '开门 · 计费继续' : '开始计费 · 开门'}}</text>
+      <text class="tag tag--accent">{{mode === 'start' ? '开始计费 · 开门' : '再次开门 · 计费不变'}}</text>
     </view>
     <view class="t-title mt16">{{resultText}}</view>
     <view class="t-sub mt8">{{resultSub}}</view>

@@ -13,6 +13,7 @@ Page({
     plates: [],
     carNo: '',
     remark: '',
+    phone: '',
     canSubmit: false,
     submitting: false,
   },
@@ -61,6 +62,7 @@ Page({
         {
           services,
           plates,
+          phone: (profile && profile.phone) || '',
           serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
           carNo: (profile && profile.carNo) || plates[0] || '',
         },
@@ -107,6 +109,12 @@ Page({
     this.setData({ remark: e.detail.value })
   },
 
+  /** 未绑定手机号：提示并跳到「填写手机号」（登录页绑定手机号区） */
+  async goBindPhone() {
+    const yes = await util.confirm('预约需要先绑定手机号，是否现在去填写？', '需要手机号')
+    if (yes) wx.navigateTo({ url: '/pages/login/login' })
+  },
+
   async onSubmit() {
     if (!this.data.plates.length) {
       util.toast('请先在「我的」绑定车牌')
@@ -118,6 +126,12 @@ Page({
     }
     const logged = await auth.requireLogin('预约需要先登录')
     if (!logged) return
+
+    // 预约需要手机号：门店需要能联系到用户
+    if (!String(this.data.phone || '').trim()) {
+      await this.goBindPhone()
+      return
+    }
 
     const userId = auth.userId() || 'u_demo_001'
     this.setData({ submitting: true })
@@ -139,8 +153,13 @@ Page({
         wx.switchTab({ url: '/pages/records/records' })
       }, 800)
     } catch (e) {
-      util.toast(e.message || '预约失败')
       this.setData({ submitting: false })
+      const msg = (e && e.message) || '预约失败'
+      if (msg.indexOf('手机号') >= 0) {
+        await this.goBindPhone()
+        return
+      }
+      util.toast(msg)
     }
   },
 })

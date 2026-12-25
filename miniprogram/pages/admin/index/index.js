@@ -20,6 +20,7 @@ Page({
     },
     bays: { total: 0, idle: 0, busy: 0, disabled: 0, idlePercent: 0, busyPercent: 0, hint: '' },
     queue: { waiting: 0, called: 0, serving: 0, hint: '' },
+    bookings: { total: 0, today: 0 },
     members: { total: 0, balanceTotal: '0.00' },
     trend: [],
     weekTotal: '0.00',
@@ -79,6 +80,7 @@ Page({
       const t = summary.today || {}
       const b = summary.bays || {}
       const q = summary.queue || {}
+      const bk = summary.bookings || {}
       const m = summary.members || {}
 
       const trend = (summary.trend || []).map((x) => ({
@@ -112,6 +114,10 @@ Page({
           called: q.called || 0,
           serving: q.serving || 0,
           hint: this.queueHint(q),
+        },
+        bookings: {
+          total: bk.total || 0,
+          today: bk.today || 0,
         },
         members: {
           total: m.total || 0,

@@ -283,6 +283,14 @@ async function gateOpen(userId, p) {
   return store.gateOpen(Object.assign({ userId }, p))
 }
 
+/** 结束洗车：结算（起步价已扣 + 超时费 0.5 元/分钟）→ 释放工位 → 开门 */
+async function gateFinish(userId, bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'gate.finish', payload: { bayId } })
+  }
+  return store.gateFinish({ userId, bayId })
+}
+
 /** 结束洗车 / 完成订单 */
 async function finishOrder(orderId) {
   if (isCloud()) {
@@ -464,6 +472,14 @@ async function adminOrders(p) {
   return store.adminOrders(p || {})
 }
 
+/** 预约管理（含手机号）：status / date / keyword 可选 */
+async function adminBookings(p) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bookings', payload: p || {} })
+  }
+  return store.adminBookings(p || {})
+}
+
 /** 门店退款 */
 async function refundOrder(orderId, reason) {
   if (isCloud()) {
@@ -566,6 +582,7 @@ module.exports = {
   openDoor,
   gateScan,
   gateOpen,
+  gateFinish,
   finishOrder,
   cancelOrder,
   createBooking,
@@ -588,6 +605,7 @@ module.exports = {
   startQueueService,
   finishQueueService,
   adminOrders,
+  adminBookings,
   refundOrder,
   searchMembers,
   adjustBalance,

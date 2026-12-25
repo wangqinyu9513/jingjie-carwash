@@ -1,35 +1,43 @@
 <view class="page-wrap page-wrap--with-bar">
 
-  <!-- 倒计时主视觉 -->
+  <!-- 正计时 + 实时费用 -->
   <view class="wash-hero {{isOvertime ? 'is-overtime' : ''}}">
-    <view class="wash-hero__status">{{isOvertime ? '已超时' : (running ? '洗车中' : '未开始')}}</view>
-    <view class="wash-hero__timer">{{countdownText}}</view>
-    <view class="wash-hero__sub">{{order.bayName}} · {{order.serviceName}}</view>
+    <view class="wash-hero__status">{{isOvertime ? '已超出 5 分钟 · 计费中' : (running ? '洗车中' : '已结束')}}</view>
+    <view class="wash-hero__timer">{{elapsedText}}</view>
+    <view class="wash-hero__sub">{{order.bayName}} · {{order.serviceName || '自助洗车'}}</view>
 
-    <!-- 进度条 -->
+    <!-- 5 分钟进度条 -->
     <view class="progress">
       <view class="progress__bar" style="width: {{progress}}%"></view>
     </view>
     <view class="wash-hero__meta">
       <text>开始 {{startTimeText}}</text>
-      <text>预计 {{endTimeText}} 结束</text>
+      <text>当前费用 ¥{{feeText}}</text>
     </view>
   </view>
 
-  <!-- 车辆信息 -->
+  <!-- 计费说明 -->
   <view class="card card--tight">
     <view class="row row--between">
-      <text class="t-muted">车牌号</text>
-      <text class="t-sub">{{order.carNo || '未填写'}}</text>
+      <text class="t-muted">计费规则</text>
+      <text class="t-sub">起步价 ¥{{startFee}}（含 {{freeMinutes}} 分钟）</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-muted">超出后</text>
+      <text class="t-sub">¥{{ratePerMin}}/分钟（不足 1 分钟按 1 分钟）</text>
     </view>
     <view class="row row--between mt16">
       <text class="t-muted">单号</text>
       <text class="t-tiny">{{order.id}}</text>
     </view>
+    <view class="row row--between mt16" wx:if="{{order.carNo}}">
+      <text class="t-muted">车牌号</text>
+      <text class="t-sub">{{order.carNo}}</text>
+    </view>
   </view>
 
-  <!-- 拍照留存 -->
-  <view class="card">
+  <!-- 拍照留存：仅人工洗车显示；自助洗车没有洗车照片 -->
+  <view class="card" wx:if="{{!isSelf}}">
     <view class="section-head">
       <text class="section-title">洗车照片</text>
       <text class="section-more">{{photos.length}}/6</text>
@@ -58,6 +66,6 @@
 </view>
 
 <view class="bar">
-  <view class="btn-ghost flex1" bindtap="goRecords">查看订单</view>
-  <view class="btn-primary flex1" bindtap="onFinish">{{isOvertime ? '结束并结算' : '结束洗车'}}</view>
+  <view class="btn-ghost flex1" bindtap="onReopen">再次开门</view>
+  <view class="btn-primary flex1" bindtap="onFinish">结束洗车</view>
 </view>

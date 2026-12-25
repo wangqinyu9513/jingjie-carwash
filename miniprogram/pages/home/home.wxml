@@ -45,7 +45,7 @@
     </view>
     <view class="divider"></view>
     <view class="row row--between">
-      <text class="t-muted">{{runningOrder.status === 'in_progress' ? '剩余时间' : '待开门开始'}}</text>
+      <text class="t-muted">{{runningOrder.status === 'in_progress' ? '已用时间' : '待开门开始'}}</text>
       <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
       <text class="running__timer" wx:else>--:--</text>
     </view>
@@ -55,7 +55,7 @@
   <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goMessages">
     <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
     <view class="ticker__body">
-      <view class="ticker__text">{{noticeTicker.title}}</view>
+      <view class="ticker__text" style="transform: translateX({{tickerX}}px);">{{noticeTicker.title}}</view>
     </view>
     <text class="ticker__more">详情 ›</text>
   </view>
@@ -68,10 +68,6 @@
     <view class="quick" bindtap="goBooking">
       <view class="quick__icon">📅</view>
       <text class="quick__text">预约到店</text>
-    </view>
-    <view class="quick" bindtap="goQueue">
-      <view class="quick__icon">🎫</view>
-      <text class="quick__text">现场排号</text>
     </view>
     <view class="quick" bindtap="goRecords">
       <view class="quick__icon">🧾</view>

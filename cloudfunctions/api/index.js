@@ -136,6 +136,7 @@ const READ_ONLY_ACTIONS = new Set([
   'admin.bays',
   'admin.queue',
   'admin.orders',
+  'admin.bookings',
   'admin.members',
   'admin.logs',
   'admin.audit.list',
@@ -604,21 +605,40 @@ const GATE_BRIDGE = {
   timeoutMs: 8000,
 }
 
-/** 扫码开门计费规则（2026-12-24 方案 A） */
+/** 扫码开门计费规则（2026-12-26 起：起步价 5 元含 5 分钟，超出 0.5 元/分钟） */
 const GATE_BILLING = {
-  serviceId: 'svc_self', // 开门默认项目「自助精洗」，基础价取数据库 services.price
-  ratePerMin: 0.3,       // 时长费 0.3 元/分钟，不足 1 分钟按 1 分钟
-  windowMs: 60 * 1000,   // 同一人同一门 60 秒内可直接开门（免确认重开仅一次）
+  serviceId: 'svc_self', // 默认服务项目（展示名称用）
+  startFee: 5,           // 开门起步价 5 元（含 5 分钟）
+  freeSeconds: 5 * 60,   // 起步价含 5 分钟
+  ratePerMin: 0.5,       // 超出后 0.5 元/分钟（不足 1 分钟按 1 分钟）
 }
 
 function round2(n) {
   return Math.round(Number(n || 0) * 100) / 100
 }
 
-/** 时长费：不足 1 分钟按 1 分钟，向上取整（0 秒也按 1 分钟） */
-function calcGateTimeFee(seconds) {
-  const mins = Math.max(1, Math.ceil(Math.max(0, Number(seconds) || 0) / 60))
-  return round2(mins * GATE_BILLING.ratePerMin)
+/** 超时费：超出 5 分钟后按 0.5 元/分钟（不足 1 分钟按 1 分钟） */
+function calcGateOvertimeFee(seconds) {
+  const over = Math.max(0, Number(seconds || 0) - GATE_BILLING.freeSeconds)
+  if (over <= 0) return 0
+  return round2(Math.ceil(over / 60) * GATE_BILLING.ratePerMin)
+}
+
+/** 当前总费用 = 起步价 5 元 + 超时费 */
+function calcGateCurrentFee(seconds) {
+  return round2(GATE_BILLING.startFee + calcGateOvertimeFee(seconds))
+}
+
+/** 该用户是否正占用其它工位（一个人只可占用一个工位） */
+async function findUserBusyBay(userId, excludeBayId) {
+  const r = await db
+    .collection(C.BAYS)
+    .where({ status: 'busy', occupiedBy: userId })
+    .limit(10)
+    .get()
+    .catch(() => null)
+  const list = (r && r.data) || []
+  return list.find((b) => b._id !== excludeBayId) || null
 }
 
 /** 读取用户最新余额（避免用旧快照做余额判断） */
@@ -707,14 +727,11 @@ function hasBoundPlate(user) {
 /**
  * 扫码 / 点工位：只读判定「能不能开门、开了算什么动作」，不写库、不下发。
  * 返回：
- *   hasPlate         是否已绑定车牌（未绑定先引导去绑定）
- *   canOpen / mode   start（空闲 → 下单扣基础价并开始计费）
- *                    reopen（本人使用中且 60 秒内 → 开门，计费不停止）
- *                    finish（本人使用中且超过 60 秒 → 停止计费并开门）
- *   reason           no_plate / balance（未充值或不够基础价）/ busy / disabled；needRecharge 还需充值金额
- *   noConfirm        60 秒内首次重开：免确认直接开门（仅一次）；resetBilling=true 重新开始计费
- *   reopenUsed       本次占用的免确认重开机会是否已用掉
- *   withinMinute     距上次开门（同一人）是否 ≤60 秒
+ *   mode        start（空闲 → 开门并收起步价 5 元、开始计时）/ reopen（本人使用中 → 只开门，计费不变）
+ *   reason      balance（余额不足起步价）/ other_bay（已在别的工位使用中）/ busy / disabled
+ *   needRecharge / otherBayName
+ *   startFee / freeSeconds / ratePerMin；usedSeconds / timeFee（已产生的超时费）/ currentFee（当前合计）
+ * 注：开门不再要求绑定车牌。
  */
 async function gateScan(payload, user) {
   const bayId = payload.bayId
@@ -723,12 +740,10 @@ async function gateScan(payload, user) {
   if (!res || !res.data) return fail(404, '工位不存在')
   const bay = res.data
   const gateId = gateIdOf(bay)
-  const plate = hasBoundPlate(user)
+
   const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
   const service = svcRes && svcRes.data ? svcRes.data : null
-  const basePrice = service ? Number(service.price || 0) : 0
 
-  // 占用者判定：扫码占用记录 occupiedBy，或订单流程下的订单归属人
   let order = null
   if (bay.orderId) {
     const or = await db.collection(C.ORDERS).doc(bay.orderId).get().catch(() => null)
@@ -741,86 +756,70 @@ async function gateScan(payload, user) {
   const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
   const startedAt = rawStart || null
   const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
-  const gap = bay.lastOpenAt ? t - bay.lastOpenAt : null
-  const withinMinute = !!(bay.lastOpenBy === user._id && gap !== null && gap <= GATE_BILLING.windowMs)
-  const reopenUsed = !!bay.reopenUsed
-  const isGateOrder = !!(order && order.gateBilling)
 
   let canOpen = false
   let mode = ''
   let reason = ''
   let needRecharge = 0
-  let noConfirm = false
-  let resetBilling = false
+  let otherBayName = ''
 
   if (bay.status === 'disabled') {
     reason = 'disabled'
-  } else if (!plate) {
-    reason = 'no_plate'
   } else if (bay.status === 'idle') {
-    if (total < basePrice) {
-      // 方案 A：未充值 / 余额不够基础价 → 不能开门，提示还需充值
+    // 一个人只可占用一个工位
+    const other = await findUserBusyBay(user._id, bayId)
+    if (other) {
+      reason = 'other_bay'
+      otherBayName = other.name || ''
+    } else if (total < GATE_BILLING.startFee) {
       reason = 'balance'
-      needRecharge = round2(basePrice - total)
+      needRecharge = round2(GATE_BILLING.startFee - total)
     } else {
       canOpen = true
       mode = 'start'
     }
   } else if (mine) {
     canOpen = true
-    if (withinMinute && !reopenUsed) {
-      mode = 'reopen'
-      noConfirm = true // 60 秒内同一人同一门直接开门（免确认，仅一次）
-      resetBilling = true // 重新开始计费
-    } else if (withinMinute) {
-      mode = 'reopen' // 免确认已用：仍需确认，只开门、计费不停止、不重置计时
-    } else {
-      mode = 'finish' // 超过 60 秒：确认后停止计费并开门
-    }
+    mode = 'reopen'
   } else {
     reason = 'busy'
   }
 
-  const timeFee = isGateOrder ? calcGateTimeFee(usedSeconds) : 0
-  const base = order ? Number(order.basePrice != null ? order.basePrice : order.price || 0) : basePrice
   return ok({
     bayId,
     bayName: bay.name,
     gateId,
     status: bay.status,
-    hasPlate: plate,
+    hasPlate: hasBoundPlate(user),
     canOpen,
     mode,
     reason,
     needRecharge,
-    noConfirm,
-    resetBilling,
-    withinMinute,
-    reopenUsed,
-    serviceName: service ? service.name : '',
-    basePrice,
+    otherBayName,
+    serviceName: (service && service.name) || '自助洗车',
+    startFee: GATE_BILLING.startFee,
+    freeSeconds: GATE_BILLING.freeSeconds,
     ratePerMin: GATE_BILLING.ratePerMin,
+    basePrice: GATE_BILLING.startFee,
     startedAt,
     usedSeconds,
-    timeFee,
-    totalFee: isGateOrder ? round2(base + timeFee) : order ? Number(order.price || 0) : 0,
+    timeFee: calcGateOvertimeFee(usedSeconds),
+    currentFee: canOpen && mode === 'reopen' ? calcGateCurrentFee(usedSeconds) : 0,
   })
 }
 
 /**
- * 扫码 / 点工位开门（方案 A：按「项目基础价 + 时长费」计费）：
- *   空闲（start）：校验余额 ≥ 基础价 → 条件占位 → 扣基础价（先储值余额、再赠送余额）→ 建订单 → MQTT 开门；
- *                 失败回滚（退款、删单、释放工位、写失败日志）
- *   使用中本人 + 60 秒内 + 未用过（reopen，免确认）：开门，计费不停止，重置计费起点（重新开始计费），标记已用
- *   使用中本人 + 60 秒内 + 已用过（reopen）：只开门，计费不停止、不重置
- *   使用中本人 + 超过 60 秒（finish）：算时长费（0.3 元/分钟，不足 1 分钟按 1 分钟）→ 追加扣款（不足记欠费，余额可为负）→ 订单完成 → 释放工位 → 开门
- *   使用中他人 → 403；已停用 → 400
+ * 扫码 / 点工位开门（2026-12-26 起）
+ *   空闲（start）：校验「没在别的工位洗车」+ 余额 ≥ 起步价 5 元 → 原子占位 → 扣起步价 5 元
+ *                 （先储值余额，再赠送余额）→ 建 in_progress 订单 → MQTT 开门；失败回滚
+ *   使用中本人（reopen）：只开门，计费不停止、不重置计时、不重复扣费
+ *   使用中他人 → 403；停用 → 400
+ * 结束洗车走 gate.finish（结算超时费 + 释放工位 + 开门）
  */
 async function gateOpen(payload, user) {
   const bayId = payload.bayId
   const source = payload.source === 'scan' ? 'scan' : 'click'
   if (!bayId) return fail(400, '缺少工位参数')
-  if (!hasBoundPlate(user)) return fail(400, '请先绑定车牌后再开门')
 
   const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '工位不存在')
@@ -831,40 +830,41 @@ async function gateOpen(payload, user) {
   const gateId = gateIdOf(bay)
   const reqId = makeNo('GO')
   let mode = ''
-  let orderId = null
+  let orderId = bay.orderId || null
   let order = null
-  let resetBilling = false
   let startResult = null
 
   if (bay.status === 'idle') {
-    // 空闲：方案 A —— 开门即按「自助精洗」下单并扣基础价
     const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
     if (!svcRes || !svcRes.data) return fail(404, '默认服务项目不存在，请先初始化数据')
     const service = svcRes.data
-    if (service.status !== 'on') return fail(400, '自助精洗项目已下架，暂不能开门')
-    const basePrice = Number(service.price || 0)
+    if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
+
+    // 一个人只可占用一个工位
+    const other = await findUserBusyBay(user._id, bayId)
+    if (other) return fail(409, `你正在「${other.name || '其它工位'}」使用中，请先结束后再开其它工位`)
 
     const fu = await freshUser(user._id)
     const total = fu ? round2(Number(fu.balance || 0) + Number(fu.giftBalance || 0)) : 0
-    if (total < basePrice) {
-      return fail(402, `储值余额不足，还需充值 ¥${round2(basePrice - total).toFixed(2)}`)
+    if (total < GATE_BILLING.startFee) {
+      return fail(402, `储值余额不足，还需充值 ¥${round2(GATE_BILLING.startFee - total).toFixed(2)}`)
     }
 
     const newOrderId = makeNo('JJ')
-    // 先条件占位：并发下只有一人占得到
     const up = await db
       .collection(C.BAYS)
       .where({ _id: bayId, status: 'idle' })
       .update({
         data: {
           status: 'busy', occupiedBy: user._id, orderId: newOrderId, startedAt: t,
-          lastOpenAt: t, lastOpenBy: user._id, reopenUsed: false,
+          lastOpenAt: t, lastOpenBy: user._id,
         },
       })
     if (!up.stats || up.stats.updated === 0) return fail(409, '该工位刚被占用，请刷新后重试')
 
-    const paid = await chargeGateBalance(user._id, user._openid, basePrice, {
-      title: `${service.name}（开门基础价）`,
+    // 开门即收起步价 5 元（含 5 分钟）
+    const paid = await chargeGateBalance(user._id, user._openid, GATE_BILLING.startFee, {
+      title: `自助洗车 · 起步价 ¥${GATE_BILLING.startFee}（含 ${GATE_BILLING.freeSeconds / 60} 分钟）`,
       orderId: newOrderId,
     })
     if (!paid.ok) {
@@ -874,11 +874,11 @@ async function gateOpen(payload, user) {
         .update({
           data: {
             status: 'idle', occupiedBy: null, orderId: null, startedAt: null,
-            lastOpenAt: null, lastOpenBy: null, reopenUsed: false,
+            lastOpenAt: null, lastOpenBy: null,
           },
         })
         .catch(() => {})
-      return fail(402, '储值余额不足，请充值后再试')
+      return fail(402, `储值余额不足，还需充值 ¥${round2(paid.short || GATE_BILLING.startFee).toFixed(2)}`)
     }
 
     order = {
@@ -886,12 +886,14 @@ async function gateOpen(payload, user) {
       _openid: user._openid,
       userId: user._id,
       serviceId: service._id,
-      serviceName: service.name,
-      price: basePrice,
-      basePrice,
+      serviceName: '自助洗车',
+      price: GATE_BILLING.startFee,
+      basePrice: GATE_BILLING.startFee,
+      startFee: GATE_BILLING.startFee,
       ratePerMin: GATE_BILLING.ratePerMin,
+      freeSeconds: GATE_BILLING.freeSeconds,
       timeFee: 0,
-      totalPrice: basePrice,
+      totalPrice: GATE_BILLING.startFee,
       bayId,
       bayName: bay.name,
       carNo: user.carNo || '',
@@ -904,40 +906,26 @@ async function gateOpen(payload, user) {
       startedAt: t,
       billingStartAt: t,
       finishedAt: null,
-      duration: service.duration || 15,
+      duration: 5,
       photos: [],
       balanceUsed: paid.usePrincipal,
       giftUsed: paid.useGift,
       debt: 0,
-      reopenUsed: false,
     }
     await db.collection(C.ORDERS).add({ data: order })
     orderId = newOrderId
-    startResult = { service, basePrice, useP: paid.usePrincipal, useG: paid.useGift }
+    startResult = { service, paid }
     mode = 'start'
   } else {
-    // 使用中：只允许当前使用中的用户（扫码占用者 / 订单归属人）
+    // 使用中：只允许当前使用人（再次开门），计费不变
     let mine = !!(bay.occupiedBy && bay.occupiedBy === user._id)
-    orderId = bay.orderId || null
     if (orderId) {
       const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
       order = or && or.data ? or.data : null
       if (order && order.userId === user._id) mine = true
     }
     if (!mine) return fail(403, '该工位正在使用中，暂不能开门')
-
-    const gap = bay.lastOpenAt ? t - bay.lastOpenAt : null
-    const recent = !!(bay.lastOpenBy === user._id && gap !== null && gap <= GATE_BILLING.windowMs)
-    const reopenUsed = !!bay.reopenUsed
-    if (recent && !reopenUsed) {
-      mode = 'reopen'
-      resetBilling = true
-    } else if (recent) {
-      mode = 'reopen'
-      resetBilling = false
-    } else {
-      mode = 'finish'
-    }
+    mode = 'reopen'
   }
 
   const bridge = await postGateBridge('/api/door/open', {
@@ -957,15 +945,15 @@ async function gateOpen(payload, user) {
       await db
         .collection(C.USERS)
         .doc(user._id)
-        .update({ data: { balance: _.inc(startResult.useP), giftBalance: _.inc(startResult.useG) } })
+        .update({ data: { balance: _.inc(startResult.paid.usePrincipal), giftBalance: _.inc(startResult.paid.useGift) } })
         .catch(() => {})
       await db
         .collection(C.BALANCE_LOGS)
         .add({
           data: {
             _openid: user._openid, userId: user._id, type: 'refund',
-            amount: round2(startResult.useP + startResult.useG),
-            title: `开门失败退款 · ${startResult.service.name}`, orderId, time: now(),
+            amount: round2(startResult.paid.usePrincipal + startResult.paid.useGift),
+            title: '开门失败退款 · 自助洗车起步价', orderId, time: now(),
           },
         })
         .catch(() => {})
@@ -976,7 +964,7 @@ async function gateOpen(payload, user) {
         .update({
           data: {
             status: 'idle', occupiedBy: null, orderId: null, startedAt: null,
-            lastOpenAt: null, lastOpenBy: null, reopenUsed: false,
+            lastOpenAt: null, lastOpenBy: null,
           },
         })
         .catch(() => {})
@@ -997,63 +985,115 @@ async function gateOpen(payload, user) {
     mode,
     reqId,
     opened: true,
-    resetBilling: false,
-    noConfirm: false,
     orderId: orderId || null,
-    basePrice: 0,
+    startFee: GATE_BILLING.startFee,
+    freeSeconds: GATE_BILLING.freeSeconds,
     ratePerMin: GATE_BILLING.ratePerMin,
+    basePrice: GATE_BILLING.startFee,
     timeFee: 0,
-    totalPrice: 0,
-    startedAt: null,
+    totalPrice: GATE_BILLING.startFee,
+    startedAt: mode === 'start' ? t : bay.startedAt || null,
     usedSeconds: 0,
+    currentFee: GATE_BILLING.startFee,
   }
 
   if (mode === 'start') {
     resp.startedAt = t
-    resp.basePrice = startResult.basePrice
-    resp.totalPrice = startResult.basePrice
-  } else if (mode === 'reopen') {
-    // 60 秒内重开：计费不停止；首次（未用过）重置计费起点（重新开始计费），之后只开门不动计时
-    const patch = { lastOpenAt: t, lastOpenBy: user._id, reopenUsed: true }
-    if (resetBilling) patch.startedAt = t
-    await db.collection(C.BAYS).doc(bayId).update({ data: patch })
-    if (orderId) {
-      const opatch = { reopenUsed: true }
-      if (resetBilling) {
-        opatch.billingStartAt = t
-        opatch.startedAt = t
-      }
-      await db.collection(C.ORDERS).doc(orderId).update({ data: opatch }).catch(() => {})
-    }
-    resp.resetBilling = resetBilling
-    resp.startedAt = resetBilling ? t : bay.startedAt || null
-    resp.usedSeconds = resetBilling ? 0 : bay.startedAt ? Math.max(0, Math.floor((t - bay.startedAt) / 1000)) : 0
-    resp.basePrice = order ? Number(order.basePrice != null ? order.basePrice : order.price || 0) : 0
-    resp.totalPrice = order ? Number(order.price || 0) : 0
-  } else if (mode === 'finish') {
-    // 停止计费：按（计费起点 → 现在）结算时长费
+    resp.usedSeconds = 0
+    resp.timeFee = 0
+    resp.totalPrice = GATE_BILLING.startFee
+    resp.currentFee = GATE_BILLING.startFee
+  } else {
+    // 再次开门：只开门，计费不停止、不重置计时
+    await db.collection(C.BAYS).doc(bayId).update({ data: { lastOpenAt: t, lastOpenBy: user._id } })
     const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
-    const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
-    const usedMs = rawStart ? Math.max(0, t - rawStart) : null
-    let timeFee = 0
-    let totalPrice = order ? Number(order.price || 0) : 0
-    const base = order ? Number(order.basePrice != null ? order.basePrice : order.price || 0) : 0
+    resp.startedAt = rawStart || null
+    resp.usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+    resp.timeFee = calcGateOvertimeFee(resp.usedSeconds)
+    resp.currentFee = calcGateCurrentFee(resp.usedSeconds)
+    resp.totalPrice = order ? Number(order.totalPrice || order.price || 0) : resp.currentFee
+  }
 
-    if (order && order.gateBilling) {
-      timeFee = calcGateTimeFee(usedSeconds)
-      const mins = Math.max(1, Math.ceil(usedSeconds / 60))
-      const paid = await chargeGateBalance(user._id, user._openid, timeFee, {
-        allowNegative: true,
-        title: `${order.serviceName} · 时长费 ${mins} 分钟`,
-        orderId,
+  await db.collection(C.DOOR_LOGS).add({
+    data: {
+      _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
+      ok: true, topic: (bridge && bridge.topic) || '', timeFee: resp.timeFee, time: t,
+    },
+  })
+
+  return ok(resp)
+}
+
+/**
+ * 结束洗车（2026-12-26 新增）：结算超时费 → 订单完成 → 释放工位 → 开门。
+ *   1) 只有当前使用人可结束
+ *   2) 先下发开门，成功后结算（门没开就不扣钱，可重试）
+ *   3) 起步价 5 元在开门时已扣；这里只扣超时费（0.5 元/分钟，不足 1 分钟按 1 分钟，可扣成欠费）
+ */
+async function gateFinish(payload, user) {
+  const bayId = payload.bayId
+  if (!bayId) return fail(400, '缺少工位参数')
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  if (bay.status !== 'busy') return fail(400, '当前没有进行中的洗车')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  const orderId = bay.orderId || null
+  let order = null
+  if (orderId) {
+    const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+    order = or && or.data ? or.data : null
+  }
+  const mine = !!((bay.occupiedBy && bay.occupiedBy === user._id) || (order && order.userId === user._id))
+  if (!mine) return fail(403, '只能结束自己正在使用的工位')
+
+  const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const usedMs = rawStart ? Math.max(0, t - rawStart) : null
+  const startFee = order && order.startFee != null ? Number(order.startFee) : GATE_BILLING.startFee
+  const overtimeFee = calcGateOvertimeFee(usedSeconds)
+  const totalPrice = round2(startFee + overtimeFee)
+  const reqId = makeNo('GF')
+
+  // 先开门，门开了才结算
+  const bridge = await postGateBridge('/api/door/open', {
+    gate: gateId, bayId, action: 'open', reqId, source: 'finish', userId: user._id,
+  })
+  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+  if (!opened) {
+    const errMsg = (bridge && bridge.msg) || '下发失败'
+    await db
+      .collection(C.DOOR_LOGS)
+      .add({
+        data: {
+          _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
+          source: 'finish', reqId, ok: false, error: errMsg, time: t,
+        },
       })
-      totalPrice = round2(base + timeFee)
+      .catch(() => {})
+    return fail(502, '开门指令发送失败，请稍后重试')
+  }
+
+  let paid = { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
+  if (overtimeFee > 0) {
+    const overMins = Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))
+    paid = await chargeGateBalance(user._id, user._openid, overtimeFee, {
+      allowNegative: true,
+      title: `自助洗车 · 超时费 ${overMins} 分钟`,
+      orderId,
+    })
+  }
+
+  if (orderId) {
+    if (order && order.gateBilling) {
       await db.collection(C.ORDERS).doc(orderId).update({
         data: {
           status: 'done',
           finishedAt: t,
           usedSeconds,
-          timeFee,
+          timeFee: overtimeFee,
           totalPrice,
           price: totalPrice,
           balanceUsed: round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0)),
@@ -1061,34 +1101,45 @@ async function gateOpen(payload, user) {
           debt: round2(Number(order.debt || 0) + (paid.ok ? paid.debt : 0)),
         },
       })
-    } else if (orderId) {
-      await db.collection(C.ORDERS).doc(orderId).update({
-        data: { status: 'done', finishedAt: t, usedSeconds },
-      }).catch(() => {})
+    } else {
+      await db
+        .collection(C.ORDERS)
+        .doc(orderId)
+        .update({ data: { status: 'done', finishedAt: t, usedSeconds } })
+        .catch(() => {})
     }
-
-    await db.collection(C.BAYS).doc(bayId).update({
-      data: {
-        status: 'idle', occupiedBy: null, orderId: null, startedAt: null,
-        lastOpenAt: t, lastOpenBy: user._id, lastDurationMs: usedMs, reopenUsed: false,
-      },
-    })
-    resp.basePrice = base
-    resp.timeFee = timeFee
-    resp.totalPrice = totalPrice
-    resp.usedSeconds = usedSeconds
-    resp.startedAt = null
   }
 
-  await db.collection(C.DOOR_LOGS).add({
+  await db.collection(C.BAYS).doc(bayId).update({
     data: {
-      _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
-      ok: true, topic: (bridge && bridge.topic) || '', resetBilling: !!resetBilling,
-      timeFee: resp.timeFee, time: t,
+      status: 'idle', occupiedBy: null, orderId: null, startedAt: null,
+      lastOpenAt: t, lastOpenBy: user._id, lastDurationMs: usedMs,
     },
   })
 
-  return ok(resp)
+  await db.collection(C.DOOR_LOGS).add({
+    data: {
+      _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
+      source: 'finish', reqId, ok: true, topic: (bridge && bridge.topic) || '',
+      timeFee: overtimeFee, time: t,
+    },
+  })
+
+  return ok({
+    bayId,
+    bayName: bay.name,
+    gateId,
+    mode: 'finish',
+    reqId,
+    opened: true,
+    orderId: orderId || null,
+    startFee,
+    freeSeconds: GATE_BILLING.freeSeconds,
+    ratePerMin: GATE_BILLING.ratePerMin,
+    usedSeconds,
+    timeFee: overtimeFee,
+    totalPrice,
+  })
 }
 
 /** 门禁桥接健康检查（诊断用，不回显令牌） */
@@ -1109,6 +1160,8 @@ async function gatePing() {
 async function bookingCreate(payload, user) {
   const { serviceId, date, time, carNo, remark } = payload
   if (!serviceId || !date || !time) return fail(400, '请选择项目与时间')
+  // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
+  if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
   const svc = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
   if (!svc || !svc.data) return fail(404, '服务项目不存在')
@@ -1136,6 +1189,8 @@ async function bookingCreate(payload, user) {
     time,
     carNo: carNo || user.carNo || '',
     remark: remark || '',
+    phone: String(user.phone || '').trim(),
+    nickName: user.nickName || '',
     status: 'confirmed',
     createdAt: now(),
   }
@@ -1663,6 +1718,53 @@ async function staffWhoAmI(payload, user) {
   return ok({ role: r, isStaff: r === 'owner' || r === 'staff', nickName: user.nickName || '' })
 }
 
+/**
+ * 预约管理（管理后台）：预约列表 + 用户手机号
+ * 支持按状态（confirmed / cancelled）、日期（YYYY-MM-DD）、关键字（手机号 / 姓名 / 车牌）筛选
+ */
+async function adminBookings(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { status, date, keyword } = payload || {}
+
+  const where = {}
+  if (status === 'confirmed' || status === 'cancelled') where.status = status
+  if (date) where.date = String(date)
+
+  let q = db.collection(C.BOOKINGS)
+  if (Object.keys(where).length) q = q.where(where)
+  const res = await q.orderBy('createdAt', 'desc').limit(200).get().catch(() => ({ data: [] }))
+  const list = res.data || []
+
+  // 手机号：优先预约时存的 phone，老数据回查 users
+  const needUsers = list.some((b) => !b.phone)
+  let umap = {}
+  if (needUsers) {
+    const ur = await db.collection(C.USERS).limit(1000).get().catch(() => ({ data: [] }))
+    ;(ur.data || []).forEach((u) => { umap[u._id] = u })
+  }
+
+  let rows = list.map((b) => {
+    const u = umap[b.userId] || {}
+    return Object.assign({}, b, {
+      id: b._id,
+      phone: b.phone || u.phone || '',
+      nickName: b.nickName || u.nickName || '',
+      statusText: b.status === 'cancelled' ? '已取消' : '已预约',
+      timeText: `${b.date || ''} ${b.time || ''}`.trim(),
+    })
+  })
+
+  const kw = String(keyword || '').trim().toLowerCase()
+  if (kw) {
+    rows = rows.filter((r) =>
+      [r.phone, r.nickName, r.carNo, r.serviceName, r.remark].some((v) => String(v || '').toLowerCase().indexOf(kw) >= 0)
+    )
+  }
+
+  return ok({ list: rows, total: rows.length })
+}
+
 async function adminSummary(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
@@ -1670,11 +1772,12 @@ async function adminSummary(payload, user) {
   const t0 = startOfDay()
   const from = startOfDay(-6)
 
-  const [orderRes, bayRes, queueRes, userRes] = await Promise.all([
+  const [orderRes, bayRes, queueRes, userRes, bookingRes] = await Promise.all([
     db.collection(C.ORDERS).where({ createdAt: _.gte(from) }).limit(1000).get(),
     db.collection(C.BAYS).limit(50).get(),
     db.collection(C.QUEUE).where({ status: _.in(['waiting', 'called', 'serving']) }).limit(200).get(),
     db.collection(C.USERS).limit(1000).get(),
+    db.collection(C.BOOKINGS).where({ status: 'confirmed' }).limit(500).get().catch(() => ({ data: [] })),
   ])
 
   const orders = orderRes.data || []
@@ -1742,6 +1845,10 @@ async function adminSummary(payload, user) {
       total: users.length,
       balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
       giftTotal: Math.round(users.reduce((s, u) => s + Number(u.giftBalance || 0), 0) * 100) / 100,
+    },
+    bookings: {
+      total: (bookingRes.data || []).length,
+      today: (bookingRes.data || []).filter((b) => b.date === dayKey(t0)).length,
     },
     trend,
     recent,
@@ -2465,6 +2572,7 @@ const ROUTES = {
   'door.open': auth(doorOpen),
   'gate.scan': auth(gateScan),
   'gate.open': auth(gateOpen),
+  'gate.finish': auth(gateFinish),
   'gate.ping': gatePing,
   'booking.create': auth(bookingCreate),
   'booking.list': auth(bookingList),
@@ -2494,6 +2602,7 @@ const ROUTES = {
   'admin.queue.start': auth(adminQueueStart),
   'admin.queue.finish': auth(adminQueueFinish),
   'admin.orders': auth(adminOrders),
+  'admin.bookings': auth(adminBookings),
   'admin.order.refund': auth(adminOrderRefund),
   'admin.members': auth(adminMembers),
   'admin.member.adjust': auth(adminMemberAdjust),

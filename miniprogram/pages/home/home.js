@@ -16,6 +16,7 @@ Page({
     notices: [],
     isLoggedIn: false,
     refreshing: false,
+    tickerX: 0,
   },
 
   onLoad() {
@@ -28,14 +29,17 @@ Page({
     this.refreshThrottled = this.refreshThrottled || util.throttle(this.refresh, 1500)
     this.refreshThrottled()
     this.startCountdown()
+    this.initTicker()
   },
 
   onHide() {
     this.stopCountdown()
+    this.stopTicker()
   },
 
   onUnload() {
     this.stopCountdown()
+    this.stopTicker()
   },
 
   /** 加载门店与服务：这部分几乎不变，只在 onLoad 拉一次 */
@@ -103,7 +107,7 @@ Page({
       if (sa !== sb) return sa - sb
       return (b.time || 0) - (a.time || 0)
     })
-    this.setData({ banners, noticeTicker: ordered[0] || null })
+    this.setData({ banners, noticeTicker: ordered[0] || null }, () => this.initTicker())
   },
 
   /** 手动点「刷新」：真正重新拉取工位状态，并给出反馈 */
@@ -155,7 +159,7 @@ Page({
     }
   },
 
-  /** 洗车倒计时：以订单 startedAt + duration 分钟为终点 */
+  /** 洗车计时（正计时）：从开门（startedAt）起向上计 */
   startCountdown() {
     this.stopCountdown()
     const order = this.data.runningOrder
@@ -163,15 +167,10 @@ Page({
       this.setData({ countdownText: '--:--' })
       return
     }
-    const endAt = order.startedAt + (order.duration || 15) * 60 * 1000
 
     const tick = () => {
-      const left = Math.max(0, Math.floor((endAt - Date.now()) / 1000))
-      this.setData({ countdownText: util.formatClock(left) })
-      if (left === 0) {
-        this.stopCountdown()
-        this.setData({ countdownText: '已结束' })
-      }
+      const used = Math.max(0, Math.floor((Date.now() - order.startedAt) / 1000))
+      this.setData({ countdownText: util.formatClock(used) })
     }
     tick()
     this.timer = setInterval(tick, 1000)
@@ -182,6 +181,61 @@ Page({
       clearInterval(this.timer)
       this.timer = null
     }
+  },
+
+  /**
+   * 公告跑马灯：
+   *   - 文本宽度 ≤ 容器宽度 → 不滚动（直接显示）
+   *   - 超出 → 匀速向左滚到结尾，停 3 秒，再从开头重新滚
+   * 用真实测量宽度决定，不写死。
+   */
+  initTicker() {
+    this.stopTicker()
+    if (!this.data.noticeTicker) return
+    setTimeout(() => {
+      const q = wx.createSelectorQuery().in(this)
+      q.select('.ticker__body').boundingClientRect()
+      q.select('.ticker__text').boundingClientRect()
+      q.exec((res) => {
+        const body = res && res[0]
+        const text = res && res[1]
+        if (!body || !text) return
+        this.tickerMax = Math.max(0, Math.ceil(text.width - body.width))
+        this.tickerX = 0
+        this.tickerHoldSince = 0
+        this.setData({ tickerX: 0 })
+        if (this.tickerMax <= 0) return // 不超宽：不滚动
+        this.tickerTimer = setInterval(() => this.tickTicker(), 50)
+      })
+    }, 80)
+  },
+
+  tickTicker() {
+    if (!this.tickerMax || this.tickerMax <= 0) return
+    const step = 2 // 50ms 走 2px ≈ 40px/s
+    if (this.tickerX > -this.tickerMax) {
+      this.tickerX = Math.max(-this.tickerMax, this.tickerX - step)
+      this.setData({ tickerX: this.tickerX })
+      return
+    }
+    // 已到结尾：停 3 秒后再从开头重新滚动
+    if (!this.tickerHoldSince) {
+      this.tickerHoldSince = Date.now()
+      return
+    }
+    if (Date.now() - this.tickerHoldSince >= 3000) {
+      this.tickerHoldSince = 0
+      this.tickerX = 0
+      this.setData({ tickerX: 0 })
+    }
+  },
+
+  stopTicker() {
+    if (this.tickerTimer) {
+      clearInterval(this.tickerTimer)
+      this.tickerTimer = null
+    }
+    this.tickerHoldSince = 0
   },
 
   /* ---------------- 交互 ---------------- */
@@ -199,12 +253,10 @@ Page({
   },
 
   /**
-   * 点击工位（与扫码同规则，但点击一律弹确认）：
-   *   - 空闲：余额不足（未充值）→ 提示充值；否则确认「是否开门并开始计费」→ 扣基础价 + 开始计费
-   *   - 本人使用中 + 60 秒内首次：确认后开门，计费不停止并重新开始计费（仅一次）
-   *   - 本人使用中 + 60 秒内再次：确认后只开门，计费不停止、不重置
-   *   - 本人使用中 + 超过 60 秒：确认后停止计费（时长费 0.3 元/分钟）并开门
-   *   - 他人使用中 / 停用：提示不能开门
+   * 点击工位（与扫码同规则）：
+   *   - 空闲：余额不足起步价 → 提示充值；否则确认「请将车位摆正，门开后 30 秒自动下落」→ 开门、收起步价 ¥5（含 5 分钟）、开始计时 → 进洗车中页
+   *   - 本人使用中：确认「确定开门？门开后 30 秒自动下落」→ 只开门，计费不变
+   *   - 他人使用中 / 已在其它工位 / 停用：提示不能开门
    */
   async onBayTap(e) {
     const bayId = e.currentTarget.dataset.id
@@ -215,62 +267,49 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     try {
       const s = await db.gateScan(userId, bayId)
-      if (!s.hasPlate) {
-        const go = await util.confirm('开门前请先在「我的」里绑定车牌', '未绑定车牌')
-        if (go) wx.switchTab({ url: '/pages/profile/profile' })
-        return
-      }
       if (!s.canOpen) {
         util.toast(
           s.reason === 'busy'
             ? '该工位正在使用中'
             : s.reason === 'disabled'
             ? '该工位已停用'
+            : s.reason === 'other_bay'
+            ? `你正在「${s.otherBayName || '其它工位'}」使用中，请先结束`
             : s.reason === 'balance'
             ? `余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}`
             : '当前暂不能开门'
         )
         return
       }
-      const isFinish = s.mode === 'finish'
-      const isReopen = s.mode === 'reopen'
-      let content = ''
-      let title = ''
-      if (isFinish) {
-        const fee = s.timeFee ? `，当前时长费约 ¥${Number(s.timeFee).toFixed(2)}` : ''
-        content = `你正在使用${s.bayName}，已用时 ${Math.floor(Number(s.usedSeconds || 0) / 60)} 分 ${Number(s.usedSeconds || 0) % 60} 秒${fee}。确认后将停止计费并打开车门。`
-        title = '停止计费并开门？'
-      } else if (isReopen) {
-        content = s.resetBilling
-          ? `${s.bayName}计费中，60 秒内再次开门：计费不停止、重新开始计费（免确认机会仅一次）。`
-          : `${s.bayName}计费中，再次开门仅开门：计费不停止，也不重新计时。`
-        title = '是否开门？'
-      } else {
-        content = `${s.bayName}当前空闲。确认开门后开始计费：「${s.serviceName || '自助精洗'}」基础价 ¥${Number(s.basePrice || 0).toFixed(2)} + 时长费 ¥${Number(s.ratePerMin || 0.3)}/分钟（不足 1 分钟按 1 分钟）。`
-        title = '是否开门并开始计费？'
-      }
+      const isStart = s.mode === 'start'
+      const content = isStart
+        ? '请将车位摆正，门开后 30 秒自动下落。确认开门并开始计费？'
+        : '确定开门？门开后30秒自动下落。'
+      const title = isStart ? '是否开门？' : '再次开门'
       const yes = await util.confirm(content, title)
       if (!yes) return
 
       wx.showLoading({ title: '正在开门', mask: true })
+      let r = null
       try {
-        const r = await db.gateOpen(userId, { bayId, source: 'click' })
+        r = await db.gateOpen(userId, { bayId, source: 'click' })
         wx.hideLoading()
-        if (r.mode === 'finish') {
-          util.toast(
-            r.timeFee
-              ? `已停止计费并开门，本单 ¥${Number(r.totalPrice || 0).toFixed(2)}`
-              : '已停止计费并开门'
-          )
-        } else if (r.mode === 'reopen') {
-          util.toast(r.resetBilling ? '已开门，重新开始计费' : '已开门，计费继续')
-        } else {
-          util.toast(`已开门，开始计费 ¥${Number(r.basePrice || 0).toFixed(2)}`)
-        }
         wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
       } catch (err) {
         wx.hideLoading()
         util.toast((err && err.message) || '开门失败，请稍后重试')
+        this.refresh()
+        return
+      }
+      if (r.mode === 'start') {
+        util.toast(`已开门，开始计费 ¥${Number(r.startFee || 5).toFixed(2)}`)
+        if (r.orderId) {
+          setTimeout(() => {
+            wx.navigateTo({ url: `/pages/wash/wash?orderId=${r.orderId}` })
+          }, 500)
+        }
+      } else {
+        util.toast('已开门，计费继续')
       }
       this.refresh()
     } catch (err) {

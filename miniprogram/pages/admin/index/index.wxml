@@ -59,22 +59,22 @@
 
     <view class="live__line"></view>
 
-    <view class="live__item" data-url="/pages/admin/queue/queue" bindtap="go">
-      <view class="live__label">排队</view>
+    <view class="live__item" data-url="/pages/admin/bookings/bookings" bindtap="go">
+      <view class="live__label">预约</view>
       <view class="live__value">
-        <text class="live__strong">{{queue.waiting}}</text>
-        <text class="live__weak">人等待</text>
+        <text class="live__strong">{{bookings.today}}</text>
+        <text class="live__weak">今日到店</text>
       </view>
-      <view class="live__hint">{{queue.hint}}</view>
+      <view class="live__hint">待服务预约共 {{bookings.total}} 条</view>
     </view>
   </view>
 
   <!-- 快捷入口 -->
   <view class="grid">
-    <view class="grid__item" data-url="/pages/admin/queue/queue" bindtap="go">
-      <view class="grid__icon grid__icon--brand">号</view>
-      <view class="grid__text">排号叫号</view>
-      <view class="grid__badge" wx:if="{{queue.waiting > 0}}">{{queue.waiting}}</view>
+    <view class="grid__item" data-url="/pages/admin/bookings/bookings" bindtap="go">
+      <view class="grid__icon grid__icon--brand">约</view>
+      <view class="grid__text">预约管理</view>
+      <view class="grid__badge" wx:if="{{bookings.total > 0}}">{{bookings.total}}</view>
     </view>
     <view class="grid__item" data-url="/pages/admin/bays/bays" bindtap="go">
       <view class="grid__icon grid__icon--ok">位</view>

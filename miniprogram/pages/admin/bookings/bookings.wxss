@@ -1,0 +1,86 @@
+/* 预约管理 */
+
+/* 搜索 */
+.search {
+  display: flex;
+  align-items: center;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  border-radius: 18rpx;
+  padding: 0 20rpx;
+  height: 84rpx;
+  margin-bottom: 20rpx;
+  position: relative;
+}
+.search__input { flex: 1; font-size: 27rpx; height: 84rpx; }
+.search__btn {
+  font-size: 26rpx; color: #0B6E8F; font-weight: 600;
+  padding-left: 20rpx; flex-shrink: 0;
+}
+.search__clear {
+  position: absolute; right: 118rpx; top: 50%; transform: translateY(-50%);
+  width: 36rpx; height: 36rpx; line-height: 34rpx; text-align: center;
+  border-radius: 18rpx; background: #E6ECF1; color: #7B8797; font-size: 26rpx;
+}
+
+/* 状态 tab */
+.tabs { white-space: nowrap; margin-bottom: 16rpx; }
+.tab {
+  display: inline-block;
+  padding: 12rpx 28rpx;
+  margin-right: 14rpx;
+  border-radius: 999rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #E6ECF1;
+  color: #4A5A6A;
+  font-size: 25rpx;
+}
+.tab.is-active {
+  background: #0B6E8F; color: #FFFFFF; border-color: #0B6E8F; font-weight: 600;
+}
+
+.sum {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 24rpx; color: #8A94A6;
+  padding: 4rpx 6rpx 20rpx;
+}
+.sum__hint { font-size: 22rpx; color: #B4BECA; }
+
+/* 预约卡 */
+.bk-card { padding: 26rpx; }
+.bk-card__date { font-size: 30rpx; font-weight: 700; color: #16222E; }
+.bk-tag {
+  margin-left: 12rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 10rpx;
+  font-size: 22rpx;
+}
+.bk-tag--ok { background: #E6F7EF; color: #0F8A5F; }
+.bk-tag--muted { background: #EEF2F6; color: #8A94A6; }
+.bk-card__service { font-size: 26rpx; color: #4A5A6A; margin-top: 12rpx; }
+.bk-card__row {
+  display: flex;
+  align-items: center;
+  margin-top: 14rpx;
+  font-size: 25rpx;
+}
+.bk-card__label {
+  width: 110rpx;
+  flex-shrink: 0;
+  color: #8A94A6;
+  font-size: 23rpx;
+}
+.bk-card__value { flex: 1; color: #4A5A6A; }
+.bk-card__phone { flex: 1; color: #0B6E8F; font-weight: 600; letter-spacing: 1rpx; }
+.bk-card__call {
+  flex-shrink: 0;
+  padding: 6rpx 22rpx;
+  border-radius: 999rpx;
+  background: #E8F4F8;
+  color: #0B6E8F;
+  font-size: 23rpx;
+}
+.bk-card__meta { font-size: 20rpx; color: #B4BECA; margin-top: 12rpx; }
+
+.mt16 { margin-top: 16rpx; }
+.loading { padding: 200rpx 0; text-align: center; color: #8A94A6; font-size: 26rpx; }

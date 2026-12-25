@@ -268,14 +268,9 @@
 .ticker__text {
   display: inline-block;
   white-space: nowrap;
-  padding-left: 100%;
   font-size: 26rpx;
   color: #8A4B06;
-  animation: ticker-scroll 12s linear infinite;
-}
-@keyframes ticker-scroll {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-100%); }
+  will-change: transform;
 }
 .ticker__more {
   flex-shrink: 0;
