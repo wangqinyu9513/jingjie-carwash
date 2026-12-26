@@ -216,6 +216,13 @@ assertEqual(
   '预约取消成功'
 )
 
+// 管理后台预约列表 + 删除预约（清理无手机号旧预约）
+const abList = store.adminBookings({ keyword: '13800001111' })
+assert(abList.total >= 1 && abList.list[0].phone === '13800001111', 'adminBookings 返回手机号')
+const delRes = store.adminBookingDelete(booking.id)
+assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
+expectThrow(() => store.adminBookingDelete(booking.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
+
 store.upsertUser({ id: 'u_q1' })
 const q = store.takeQueueNumber('u_q1')
 assert(/^A\d{3}$/.test(q.no), '排队号码格式正确', { no: q.no })

@@ -137,3 +137,35 @@ page {
   border-radius: 16rpx; padding: 16rpx 20rpx; font-size: 24rpx; margin-bottom: 20rpx;
 }
 .login-strip__btn { font-weight: 600; margin-left: 16rpx; flex-shrink: 0; }
+
+
+/* ===== v1.0 UI 设计系统（docs/11-UI设计规范.md） ===== */
+.btn {
+  display: flex; align-items: center; justify-content: center;
+  height: 96rpx; padding: 0 32rpx; border-radius: 16rpx;
+  font-size: 30rpx; font-weight: 600; box-sizing: border-box;
+  transition: transform .12s ease, opacity .12s ease;
+}
+.btn:active { transform: scale(.98); }
+.btn--primary { background: var(--brand, #0B6E8F); color: #FFFFFF; }
+.btn--accent { background: var(--accent, #FF7A45); color: #FFFFFF; }
+.btn--ghost { background: #FFFFFF; color: var(--brand, #0B6E8F); border: 2rpx solid var(--brand, #0B6E8F); }
+.btn--danger { background: #FFFFFF; color: var(--danger, #DC2626); border: 2rpx solid var(--danger, #DC2626); }
+.btn--disabled { opacity: .45; pointer-events: none; }
+.btn--block { width: 100%; }
+
+.num-xl { font-size: 96rpx; font-weight: 700; line-height: 1; letter-spacing: -2rpx; }
+.pill { display: inline-flex; align-items: center; padding: 4rpx 16rpx; border-radius: 999rpx; font-size: 22rpx; }
+.pill--idle { background: var(--brand-soft, #E7F3F7); color: var(--brand, #0B6E8F); }
+.pill--busy { background: var(--accent-soft, #FFF1E9); color: #D9602B; }
+.pill--debt { background: #FDECEC; color: #DC2626; }
+.pill--done { background: #EEF1F5; color: #6B7787; }
+
+.data-row { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 0; border-bottom: 1rpx solid var(--line, #E6ECF1); }
+.data-row:last-child { border-bottom: none; }
+
+.empty { padding: 64rpx 24rpx; text-align: center; }
+.empty__art { font-size: 120rpx; line-height: 1; opacity: .25; }
+.empty__text { margin: 20rpx 0 28rpx; font-size: 26rpx; color: var(--muted, #8A94A6); }
+
+.hit { min-height: 88rpx; }

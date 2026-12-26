@@ -45,7 +45,9 @@ Page({
       const carNo = current && plates.indexOf(current) >= 0
         ? current
         : (profile && profile.carNo) || plates[0] || ''
-      this.setData({ plates, carNo }, () => this.refreshSubmitState())
+      // 手机号也要刷新：从登录页绑定手机号返回本页时 phone 不能还是旧值（否则以为没绑、又拦不住）
+      const phone = (profile && profile.phone) || ''
+      this.setData({ plates, carNo, phone }, () => this.refreshSubmitState())
     } catch (e) {
       // 车牌加载失败不打断预约页其余内容
     }

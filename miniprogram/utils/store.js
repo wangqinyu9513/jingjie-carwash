@@ -1084,6 +1084,16 @@ function adminBookings(p) {
   return clone({ list: rows, total: rows.length })
 }
 
+/** 删除预约（管理后台，本地版）：按 id 移除 */
+function adminBookingDelete(bookingId) {
+  const db = read()
+  const idx = (db.bookings || []).findIndex((x) => (x.id || x._id) === bookingId)
+  if (idx < 0) fail('BOOKING_NOT_FOUND', '预约不存在')
+  const removed = db.bookings.splice(idx, 1)[0]
+  write(db)
+  return clone({ bookingId, deleted: true, removed })
+}
+
 function cancelBooking(bookingId) {
   const db = read()
   const b = db.bookings.find((x) => x.id === bookingId)
@@ -1988,6 +1998,7 @@ module.exports = {
   gateFinish,
   createBooking,
   adminBookings,
+  adminBookingDelete,
   getBookings,
   cancelBooking,
   getQueue,

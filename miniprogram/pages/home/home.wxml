@@ -66,11 +66,11 @@
   </view>
   <view class="quick-grid">
     <view class="quick" bindtap="goBooking">
-      <view class="quick__icon">📅</view>
+      <view class="quick__icon"><image class="quick__ico" src="/assets/icons/calendar.svg" mode="aspectFit" /></view>
       <text class="quick__text">预约到店</text>
     </view>
     <view class="quick" bindtap="goRecords">
-      <view class="quick__icon">🧾</view>
+      <view class="quick__icon"><image class="quick__ico" src="/assets/icons/order.svg" mode="aspectFit" /></view>
       <text class="quick__text">我的订单</text>
     </view>
   </view>

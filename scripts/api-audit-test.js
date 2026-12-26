@@ -742,6 +742,16 @@ async function main() {
   const abCancelled = await api.main({ action: 'admin.bookings', payload: { status: 'cancelled' } })
   assert(abCancelled.data.total === 1 && abCancelled.data.list[0].statusText === '已取消', '「已取消」筛选可见且状态文案为已取消', JSON.stringify(abCancelled.data.list && abCancelled.data.list[0]))
 
+  // 删除预约：staff 不可删（403 OnlyOwner），owner 可删（清理无手机号旧预约）
+  currentOpenid = 'oid_staff'
+  const delStaff = await api.main({ action: 'admin.booking.delete', payload: { bookingId: bk1.data._id } })
+  assert(delStaff.code === 403, '店员不能删除预约（403 仅店主）', delStaff.code)
+  currentOpenid = 'oid_owner'
+  const delOwner = await api.main({ action: 'admin.booking.delete', payload: { bookingId: bk1.data._id } })
+  assert(delOwner.code === 0 && delOwner.data.deleted === true, '店主可删除预约', JSON.stringify(delOwner))
+  const delAgain = await api.main({ action: 'admin.booking.delete', payload: { bookingId: bk1.data._id } })
+  assert(delAgain.code === 404, '重复删除不存在的预约返回 404', delAgain.code)
+
   // 老数据（预约记录里没存 phone）：回查 users 补手机号；admin.summary 带预约计数
   const d0 = new Date()
   d0.setHours(0, 0, 0, 0)

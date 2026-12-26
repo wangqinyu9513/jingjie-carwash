@@ -11,6 +11,7 @@ const TABS = [
 Page({
   data: {
     ready: false,
+    canDelete: false,
     tabs: TABS,
     status: 'all',
     keyword: '',
@@ -21,7 +22,7 @@ Page({
   async onLoad() {
     const allowed = await staff.guard()
     if (!allowed) return
-    this.setData({ ready: true })
+    this.setData({ ready: true, canDelete: staff.isOwner() })
     this.load()
   },
 
@@ -81,6 +82,21 @@ Page({
       return
     }
     wx.makePhoneCall({ phoneNumber: String(phone) })
+  },
+
+  /** 删除预约（仅店主）：清理无手机号的旧预约/失效预约 */
+  async onDelete(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id) return
+    const yes = await util.confirm('确定删除这条预约吗？删除后不可恢复。', '删除预约')
+    if (!yes) return
+    try {
+      await db.adminBookingDelete(id)
+      util.toast('已删除')
+      this.load()
+    } catch (err) {
+      util.toast((err && err.message) || '删除失败')
+    }
   },
 
   onPullDownRefresh() {

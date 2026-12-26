@@ -1824,6 +1824,20 @@ async function adminBookings(payload, user) {
   return ok({ list: rows, total: rows.length })
 }
 
+/**
+ * 删除预约（清理无手机号/失效预约，仅店主）
+ */
+async function adminBookingDelete(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const { bookingId } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  await db.collection(C.BOOKINGS).doc(bookingId).remove()
+  return ok({ bookingId, deleted: true })
+}
+
 async function adminSummary(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
@@ -2663,6 +2677,7 @@ const ROUTES = {
   'admin.queue.finish': auth(adminQueueFinish),
   'admin.orders': auth(adminOrders),
   'admin.bookings': auth(adminBookings),
+  'admin.booking.delete': auth(adminBookingDelete),
   'admin.order.refund': auth(adminOrderRefund),
   'admin.members': auth(adminMembers),
   'admin.member.adjust': auth(adminMemberAdjust),

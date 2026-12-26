@@ -84,3 +84,7 @@
 
 .mt16 { margin-top: 16rpx; }
 .loading { padding: 200rpx 0; text-align: center; color: #8A94A6; font-size: 26rpx; }
+
+.bk-card__meta { align-items: center; }
+.bk-card__del { color: var(--danger, #e5484d); font-size: 24rpx; padding: 6rpx 16rpx; }
+.bk-card__del:active { opacity: .6; }

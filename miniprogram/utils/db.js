@@ -480,6 +480,14 @@ async function adminBookings(p) {
   return store.adminBookings(p || {})
 }
 
+/** 删除预约（管理后台，仅店主；用于清理无手机号的旧预约） */
+async function adminBookingDelete(bookingId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.delete', payload: { bookingId } })
+  }
+  return store.adminBookingDelete(bookingId)
+}
+
 /** 门店退款 */
 async function refundOrder(orderId, reason) {
   if (isCloud()) {
@@ -606,6 +614,7 @@ module.exports = {
   finishQueueService,
   adminOrders,
   adminBookings,
+  adminBookingDelete,
   refundOrder,
   searchMembers,
   adjustBalance,
