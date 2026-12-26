@@ -296,12 +296,19 @@ async function homeSummary(payload, user) {
       .limit(1)
       .get(),
   ])
+  // 本人当前占用的工位（前端据 myBayId 显示「使用中」，避免把别人的工位状态暴露出去）
+  const running = orders.data[0] || null
+  const bayList = (bays.data || []).map((b) => {
+    const mine = !!(b.occupiedBy && b.occupiedBy === user._id)
+    const out = { ...b, myBayId: mine }
+    return out
+  })
   return ok({
     balance: user.balance || 0,
     giftBalance: user.giftBalance || 0,
     totalBalance: Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100,
-    runningOrder: orders.data[0] || null,
-    bays: bays.data,
+    runningOrder: running,
+    bays: bayList,
     // 置顶优先，其次 sort 小在前，再按时间倒序；只取前 5 条展示
     notices: sortNotices(notices.data).slice(0, 5),
   })
@@ -348,6 +355,14 @@ async function orderGet(payload, user) {
 async function orderCreate(payload, user) {
   const { serviceId, bayId, carNo, payMethod = 'balance' } = payload
   if (!serviceId || !bayId) return fail(400, '请选择服务与工位')
+
+  // 统一规则（2026-12-27）：一个微信用户同一时间只能占一个工位（一次洗车一张订单）。
+  // 已在洗车中 → 不允许再「下单占用」别的工位，下单应走 order.addItem 追加到当前订单。
+  const busyBay = await findUserBusyBay(user._id)
+  if (busyBay) {
+    if (payload.addon === true) return orderAddItem(payload, user)
+    return fail(409, `你正在「${busyBay.name || '其它工位'}」洗车中，不能同时占用别的工位；如需加项请使用「追加服务」，或先结束后再下单`)
+  }
 
   // 微信支付未配置商户号时直接拒绝，避免创建出无法支付的 unpaid 订单占住工位
   if (payMethod === 'wxpay' && !process.env.WX_MCH_ID) {
@@ -496,6 +511,10 @@ async function orderFinish(payload, user) {
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
   if (res.data._openid !== user._openid) return fail(403, '无权操作该订单')
+  // 统一流程：扫码/点工位开的洗车单（gateBilling）只能走 gate.finish（开回原门 + 汇总结算）
+  if (res.data.gateBilling && res.data.status === 'in_progress') {
+    return fail(409, '自助洗车订单请在洗车页点「结束洗车」完成结算（会先开回原门）')
+  }
 
   await db.collection(C.ORDERS).doc(orderId).update({
     data: { status: 'done', finishedAt: now() },
@@ -517,6 +536,10 @@ async function orderCancel(payload, user) {
   if (order.status === 'cancelled') return ok(order)
 
   const wasPaid = ['paid', 'in_progress'].includes(order.status)
+  // 统一流程：扫码/点工位开的自助洗车单在洗车中不能直接取消（门已开、车在位），必须走「结束洗车」开回原门并结算
+  if (order.gateBilling && order.status === 'in_progress') {
+    return fail(409, '洗车中的自助订单不能直接取消，请在洗车页点「结束洗车」完成开门与结算')
+  }
 
   await db.collection(C.ORDERS).doc(orderId).update({
     data: { status: 'cancelled', cancelReason: reason || '用户取消', cancelledAt: now() },
@@ -548,50 +571,16 @@ async function orderCancel(payload, user) {
   return ok({ orderId, status: 'cancelled' })
 }
 
-/* ------------------------------ 开门 ------------------------------ */
+/* ------------------------------ 开门（已统一到门禁 MQTT，见下方 gate.*） ------------------------------ */
 
 /**
- * 开门
- * 真实接入流程（供参考，需硬件配合）：
- *   云函数 → 物联网平台（如腾讯云 IoT Hub）下发指令 → 门禁控制器执行 → 回报结果
- * 此处生成 4 位口令并记录日志，作为无硬件时的可演示实现。
+ * 旧「4 位开门口令」接口已下线（2026-12-27）：
+ * 设备是扫码即开门，没有门禁键盘、不需要口令；所有开门（扫码 / 点工位 / 结束洗车开回原门）统一走
+ * gate.scan → gate.open / gate.finish，由云函数调门禁桥接经 MQTT 下发到对应门（支持 3 个门，带下发用户 userId）。
+ * 保留路由只为让老版本小程序拿到明确提示，引导升级。
  */
-async function doorOpen(payload, user) {
-  const { orderId } = payload
-  const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
-  if (!res || !res.data) return fail(404, '订单不存在')
-  const order = res.data
-  if (order._openid !== user._openid) return fail(403, '无权操作该订单')
-  if (!['paid', 'in_progress'].includes(order.status)) {
-    return fail(400, '该订单当前不可开门，请先完成支付')
-  }
-
-  const code = String(Math.floor(1000 + Math.random() * 9000))
-  const nowTs = now()
-
-  await db.collection(C.DOOR_LOGS).add({
-    data: {
-      _openid: user._openid,
-      orderId,
-      bayId: order.bayId,
-      code,
-      time: nowTs,
-      expiresAt: nowTs + 30000,
-    },
-  })
-
-  if (order.status === 'paid') {
-    await db.collection(C.ORDERS).doc(orderId).update({
-      data: { status: 'in_progress', startedAt: nowTs },
-    })
-  }
-
-  return ok({
-    code,
-    openAt: nowTs,
-    bayName: order.bayName,
-    expiresIn: 30,
-  })
+async function doorOpen() {
+  return fail(410, '开门口令已停用，请升级小程序后扫码或点工位开门')
 }
 
 /* ------------------------------ 扫码开门（门禁 MQTT） ------------------------------ */
@@ -763,15 +752,19 @@ async function gateScan(payload, user) {
   let reason = ''
   let needRecharge = 0
   let otherBayName = ''
+  let otherBayId = ''
+  let otherOrderId = ''
 
   if (bay.status === 'disabled') {
     reason = 'disabled'
   } else if (bay.status === 'idle') {
-    // 一个人只可占用一个工位
+    // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
     if (other) {
       reason = 'other_bay'
       otherBayName = other.name || ''
+      otherBayId = other._id || ''
+      otherOrderId = other.orderId || ''
     } else if (total < GATE_BILLING.startFee) {
       reason = 'balance'
       needRecharge = round2(GATE_BILLING.startFee - total)
@@ -786,6 +779,7 @@ async function gateScan(payload, user) {
     reason = 'busy'
   }
 
+  const extrasAmount = mode === 'reopen' && order ? round2(Number(order.extrasAmount || 0)) : 0
   return ok({
     bayId,
     bayName: bay.name,
@@ -797,6 +791,10 @@ async function gateScan(payload, user) {
     reason,
     needRecharge,
     otherBayName,
+    otherBayId,
+    otherOrderId,
+    // 本工位进行中订单（mode=reopen 时前端可直接跳洗车页）
+    orderId: mode === 'reopen' && bay.orderId ? bay.orderId : null,
     serviceName: (service && service.name) || '自助洗车',
     startFee: GATE_BILLING.startFee,
     freeSeconds: GATE_BILLING.freeSeconds,
@@ -804,8 +802,10 @@ async function gateScan(payload, user) {
     basePrice: GATE_BILLING.startFee,
     startedAt,
     usedSeconds,
+    extrasAmount,
     timeFee: calcGateOvertimeFee(usedSeconds),
-    currentFee: canOpen && mode === 'reopen' ? calcGateCurrentFee(usedSeconds) : 0,
+    totalPrice: canOpen && mode === 'reopen' ? round2(GATE_BILLING.startFee + calcGateOvertimeFee(usedSeconds) + extrasAmount) : 0,
+    currentFee: canOpen && mode === 'reopen' ? round2(GATE_BILLING.startFee + calcGateOvertimeFee(usedSeconds) + extrasAmount) : 0,
   })
 }
 
@@ -834,6 +834,23 @@ async function gateOpen(payload, user) {
   let orderId = bay.orderId || null
   let order = null
   let startResult = null
+
+  // 统一动作 mode（一次洗车一张订单）：
+  //   start  空闲工位开门开始计时（扣起步价）
+  //   addon  洗车中追加服务（payload.serviceId）→ 不涉及开门，只记账到原订单 extras，结束后统一结算
+  //   reopen 本人使用中再次开门（计费不变、不重置计时）
+  //   finish 结束洗车：先开回原门 → 结算（起步价 + 超时费 + 附加服务）→ 订单 done → 释放工位
+  if (payload.mode === 'addon') {
+    // 追加服务：不按传入的 bayId 选工位，而是按「本人正在使用的工位」找订单（别人占的工位也不影响）
+    const busy = await findUserBusyBay(user._id)
+    if (!busy) return fail(400, '当前没有进行中的洗车，请先扫码开门后再追加服务')
+    return orderAddItem(Object.assign({}, payload, { _bayId: busy._id }), user)
+  }
+  if (payload.mode === 'finish') {
+    if (payload.bayId !== bayId) return fail(400, '工位参数不一致')
+    if (bay.status === 'idle') return fail(400, '当前没有进行中的洗车')
+    return gateFinish(payload, user)
+  }
 
   if (bay.status === 'idle') {
     const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
@@ -1026,10 +1043,11 @@ async function gateOpen(payload, user) {
 }
 
 /**
- * 结束洗车（2026-12-26 新增）：结算超时费 → 订单完成 → 释放工位 → 开门。
+ * 结束洗车（2026-12-27 重写）：先开原来的门 → 汇总结算（起步价 + 超时费 + 附加服务）→ 订单 done → 释放工位
  *   1) 只有当前使用人可结束
- *   2) 先下发开门，成功后结算（门没开就不扣钱，可重试）
- *   3) 起步价 5 元在开门时已扣；这里只扣超时费（0.5 元/分钟，不足 1 分钟按 1 分钟，可扣成欠费）
+ *   2) 先下发「开回原来的门」（source=finish），门没开就不结算、可重试
+ *   3) 订单是「一次洗车的总账」：附加服务（order.addItem / 普通下单接入）累计到 extrasAmount，结束时统一结算
+ *      合计 = 起步价 5 + 超时费（0.5 元/分钟）+ 附加服务；扣款顺序 储值 → 赠送 → 欠费（debt）
  */
 async function gateFinish(payload, user) {
   const bayId = payload.bayId
@@ -1055,10 +1073,12 @@ async function gateFinish(payload, user) {
   const usedMs = rawStart ? Math.max(0, t - rawStart) : null
   const startFee = order && order.startFee != null ? Number(order.startFee) : GATE_BILLING.startFee
   const overtimeFee = calcGateOvertimeFee(usedSeconds)
-  const totalPrice = round2(startFee + overtimeFee)
+  const extras = Array.isArray(order && order.extras) ? order.extras : []
+  const extrasAmount = round2(Number(order && order.extrasAmount != null ? order.extrasAmount : extras.reduce((s, x) => s + Number(x.amount || 0), 0)))
+  const totalPrice = round2(startFee + overtimeFee + extrasAmount)
   const reqId = makeNo('GF')
 
-  // 先开门，门开了才结算
+  // 先开门，门开了才结算（扫码开门 / 点工位 / 结束洗车 都是同一条 MQTT 开门指令）
   const bridge = await postGateBridge('/api/door/open', {
     gate: gateId, bayId, action: 'open', reqId, source: 'finish', userId: user._id,
   })
@@ -1077,12 +1097,16 @@ async function gateFinish(payload, user) {
     return fail(502, '开门指令发送失败，请稍后重试')
   }
 
+  // 结算：只扣本次新增（超时费 + 附加服务）；起步价开门时已扣
+  const settle = round2(overtimeFee + extrasAmount)
   let paid = { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
-  if (overtimeFee > 0) {
-    const overMins = Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))
-    paid = await chargeGateBalance(user._id, user._openid, overtimeFee, {
+  if (settle > 0) {
+    const parts = []
+    if (overtimeFee > 0) parts.push(`超时费 ${Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))} 分钟`)
+    if (extrasAmount > 0) parts.push(`附加服务 ¥${extrasAmount.toFixed(2)}`)
+    paid = await chargeGateBalance(user._id, user._openid, settle, {
       allowNegative: true,
-      title: `自助洗车 · 超时费 ${overMins} 分钟`,
+      title: `自助洗车 · ${parts.join(' + ') || '结算'}`,
       orderId,
     })
   }
@@ -1122,7 +1146,7 @@ async function gateFinish(payload, user) {
     data: {
       _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
       source: 'finish', reqId, ok: true, topic: (bridge && bridge.topic) || '',
-      timeFee: overtimeFee, time: t,
+      timeFee: overtimeFee, extrasAmount, totalPrice, time: t,
     },
   })
 
@@ -1139,7 +1163,120 @@ async function gateFinish(payload, user) {
     ratePerMin: GATE_BILLING.ratePerMin,
     usedSeconds,
     timeFee: overtimeFee,
+    extrasAmount,
+    extras,
+    // 结束洗车本次扣款（超时费 + 附加服务；起步价开门时已扣）与累计合计 = startFee + timeFee + extrasAmount
+    settled: settle,
+    settleFee: settle,
     totalPrice,
+  })
+}
+
+/**
+ * 追加服务（2026-12-27 新增）：一次洗车 = 一个统一订单，任何下单都只是给这张进行中的订单加项目，结束后统一结算。
+ *   - 用户当前在某个工位洗车（本人占用）→ 把服务加到该订单的 extras；金额 = services.price，立即扣款（储值 → 赠送 → 欠费）
+ *   - 用户当前不在使用任何工位 → 视为「不在扫码开门流程」的普通下单：按常规流程（order.create 逻辑）下单
+ *   - 服务必须 status=on；重复添加同一服务不拦（例如多瓶水、多包清洁剂）
+ * 返回：{ orderId, mode: 'addon'|'order', extras:[...], extrasAmount, totalPrice, currentFee, ... }
+ */
+async function orderAddItem(payload, user) {
+  const { serviceId, qty } = payload || {}
+  if (!serviceId) return fail(400, '缺少服务参数')
+  let qtyNum = Math.floor(Number(qty) || 1)
+  if (!Number.isFinite(qtyNum) || qtyNum < 1) qtyNum = 1
+  if (qtyNum > 20) qtyNum = 20
+
+  const svcRes = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
+  if (!svcRes || !svcRes.data) return fail(404, '服务项目不存在')
+  const service = svcRes.data
+  if (service.status !== 'on') return fail(400, '该服务已下架')
+
+  // 先查「我正在用的工位」（一个用户同一时间只占一个工位）
+  const busyR = await db
+    .collection(C.BAYS)
+    .where({ status: 'busy', occupiedBy: user._id })
+    .limit(2)
+    .get()
+    .catch(() => ({ data: [] }))
+  const busyBays = (busyR && busyR.data) || []
+  if (!busyBays.length) {
+    // 没在洗车：普通下单走原流程（服务 + 工位 + 车牌）
+    if (!payload.bayId) return fail(400, '当前没有进行中的洗车，请先扫码开门后再选服务')
+    return orderCreate(payload, user)
+  }
+  // 一个用户同一时间只占一个工位：来自 gate.open(mode=addon) 的调用已确认是本人占的工位
+  const bay = (payload._bayId && busyBays.find((b) => b._id === payload._bayId)) || busyBays[0]
+  const orderId = bay.orderId
+  const or = orderId ? await db.collection(C.ORDERS).doc(orderId).get().catch(() => null) : null
+  const order = or && or.data ? or.data : null
+  if (!order) return fail(400, '当前洗车订单不存在，请重新扫码开门')
+  if (!order.gateBilling) return fail(400, '当前订单不支持追加服务')
+
+  const t = now()
+  const amount = round2(Number(service.price || 0) * qtyNum)
+  const item = {
+    id: makeNo('EX'),
+    serviceId: service._id,
+    serviceName: service.name,
+    price: round2(service.price || 0),
+    qty: qtyNum,
+    amount,
+    time: t,
+  }
+
+  // 先扣款（允许扣成欠费），再写订单；订单写失败则退款（简单补偿）
+  const paid = amount > 0
+    ? await chargeGateBalance(user._id, user._openid, amount, {
+        allowNegative: true,
+        title: `追加服务 · ${service.name}${qtyNum > 1 ? ' ×' + qtyNum : ''}`,
+        orderId,
+      })
+    : { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
+
+  // 原子追加：extras 只 push 新项（规则文档库支持 _.push）、金额用 _.inc，避免并发读改写丢项
+  const up = await db
+    .collection(C.ORDERS)
+    .doc(orderId)
+    .update({
+      data: {
+        extras: _.push([item]),
+        extrasAmount: _.inc(amount),
+        totalPrice: _.inc(amount),
+        balanceUsed: _.inc(paid.ok ? paid.usePrincipal : 0),
+        giftUsed: _.inc(paid.ok ? paid.useGift : 0),
+        debt: _.inc(paid.ok ? paid.debt : 0),
+      },
+    })
+    .catch(() => ({ stats: { updated: 0 } }))
+  if (!up || !up.stats || up.stats.updated === 0) {
+    if (amount > 0) {
+      await db.collection(C.USERS).doc(user._id).update({
+        data: { balance: _.inc(paid.usePrincipal), giftBalance: _.inc(paid.useGift) },
+      }).catch(() => {})
+    }
+    return fail(500, '追加服务失败，请重试')
+  }
+
+  const rawStart = bay.startedAt || order.startedAt || order.billingStartAt || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const timeFee = calcGateOvertimeFee(usedSeconds)
+  const extras = (Array.isArray(order.extras) ? order.extras : []).concat(item)
+  const extrasAmount = round2(Number(order.extrasAmount || 0) + amount)
+  const totalPrice = round2(Number(order.startFee || GATE_BILLING.startFee) + timeFee + extrasAmount)
+
+  return ok({
+    mode: 'addon',
+    orderId,
+    bayId: bay._id,
+    bayName: bay.name,
+    item,
+    extras,
+    extrasAmount,
+    usedSeconds,
+    timeFee,
+    startFee: Number(order.startFee || GATE_BILLING.startFee),
+    totalPrice,
+    currentFee: totalPrice,
   })
 }
 
@@ -2640,10 +2777,12 @@ const ROUTES = {
   'order.list': auth(orderList),
   'order.get': auth(orderGet),
   'order.create': auth(orderCreate),
+  'order.addItem': auth(orderAddItem),
   'order.finish': auth(orderFinish),
   'order.cancel': auth(orderCancel),
   'door.open': auth(doorOpen),
   'gate.scan': auth(gateScan),
+  // gate.open：统一开门/洗车入口（payload.mode: 空|'reopen'=开门 / 'addon'=追加服务 / 'finish'=结束洗车）；扫码(source=scan)与点工位(source=click)共用
   'gate.open': auth(gateOpen),
   'gate.finish': auth(gateFinish),
   'gate.ping': gatePing,

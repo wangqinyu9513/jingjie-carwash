@@ -268,17 +268,29 @@ Page({
     try {
       const s = await db.gateScan(userId, bayId)
       if (!s.canOpen) {
-        util.toast(
+        // 已在一个工位洗车时，点别的工位：提示先结束原订单（一个微信用户同一时间只能开一个门）
+        const canEndHere = s.reason === 'other_bay'
+        const msg =
           s.reason === 'busy'
             ? '该工位正在使用中'
             : s.reason === 'disabled'
             ? '该工位已停用'
             : s.reason === 'other_bay'
-            ? `你正在「${s.otherBayName || '其它工位'}」使用中，请先结束`
+            ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门。要结束原订单后再开这个工位吗？`
             : s.reason === 'balance'
             ? `余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}`
             : '当前暂不能开门'
-        )
+        if (canEndHere && s.otherOrderId) {
+          const go = await util.confirm(msg, '请先结束原订单')
+          if (go) wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.otherOrderId}` })
+          return
+        }
+        util.toast(msg)
+        return
+      }
+      // 同一工位且本人使用中：直接进入洗车页（再次开门在洗车页里操作）
+      if (s.mode === 'reopen' && s.orderId) {
+        wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.orderId}` })
         return
       }
       const isStart = s.mode === 'start'
@@ -343,21 +355,21 @@ Page({
       util.toast('二维码内容为空')
       return
     }
-    // 订单码：URL 参数 orderId= 或纯订单号
-    const m = text.match(/[?&]orderId=([^&#]+)/)
-    const orderId = m ? decodeURIComponent(m[1]) : (/^JJ[0-9A-Za-z]+$/.test(text) ? text : '')
-    if (orderId) {
-      wx.navigateTo({ url: `/pages/door/door?orderId=${orderId}` })
-      return
-    }
-    // 门码：URL 参数 bay= / bayId=，或 bay:xxx / bay_1 → 扫码开门页
+    // 门码优先（一码对应一工位/门）：URL 参数 bay= / bayId=，或 bay:xxx / 纯 bay_1 → 统一走扫码开门页（MQTT 开门）
     const b = text.match(/[?&]bay(?:Id)?=([^&#]+)/) || text.match(/^bay[:=](.+)$/) || text.match(/^bay_\w+$/)
     if (b) {
       const bayId = b[1] ? decodeURIComponent(b[1]) : text
       wx.navigateTo({ url: `/pages/gate/gate?bay=${bayId}` })
       return
     }
-    util.toast('未识别的二维码，请扫门码或订单码')
+    // 订单码：URL 参数 orderId= 或纯订单号 → 按订单状态跳转（不再有开门口令，paid 单也走工位扫码开门）
+    const m = text.match(/[?&]orderId=([^&#]+)/)
+    const orderId = m ? decodeURIComponent(m[1]) : (/^JJ[0-9A-Za-z]+$/.test(text) ? text : '')
+    if (orderId) {
+      wx.navigateTo({ url: `/pages/door/door?orderId=${orderId}` })
+      return
+    }
+    util.toast('未识别的二维码，请扫工位门码')
   },
 
   goBooking() {

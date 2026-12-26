@@ -47,6 +47,35 @@
     </view>
   </view>
 
+  <!-- 费用明细（自助计时单：起步价 + 超时费 + 附加服务，一次洗车统一结算） -->
+  <view class="card" wx:if="{{isGate}}">
+    <view class="section-head">
+      <text class="section-title">费用明细</text>
+      <text class="section-more">一次洗车一张订单</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">起步价（含 5 分钟）</text>
+      <text class="t-sub">¥{{startFeeText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">超时费（0.5 元/分钟）</text>
+      <text class="t-sub">¥{{timeFeeText}}</text>
+    </view>
+    <view class="info-row" wx:for="{{extras}}" wx:key="id">
+      <text class="t-muted">附加服务 · {{item.serviceName}}{{item.qty > 1 ? ' ×' + item.qty : ''}}</text>
+      <text class="t-sub">¥{{item.amount}}</text>
+    </view>
+    <view class="info-row" wx:if="{{!extras.length}}">
+      <text class="t-muted">附加服务</text>
+      <text class="t-sub">¥{{extrasAmountText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-title">合计</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{totalText}}</text></text>
+    </view>
+    <view class="t-tiny" wx:if="{{order.usedSeconds}}">本次用时 {{order.usedSeconds}} 秒</view>
+  </view>
+
   <!-- 照片 -->
   <view class="card" wx:if="{{order.photos.length > 0}}">
     <view class="section-head">
@@ -69,7 +98,8 @@
 
   <!-- 操作 -->
   <view class="actions" wx:if="{{order.status === 'paid' || order.status === 'in_progress'}}">
-    <view class="btn-ghost flex1" bindtap="onCancel">取消订单</view>
+    <!-- 洗车中的自助计时单不能直接取消，只能结束洗车（开门+结算） -->
+    <view class="btn-ghost flex1" bindtap="onCancel" wx:if="{{!(isGate && order.status === 'in_progress')}}">取消订单</view>
     <view class="btn-primary flex1" bindtap="onPrimary">{{order.status === 'paid' ? '去开门' : '查看洗车'}}</view>
   </view>
 

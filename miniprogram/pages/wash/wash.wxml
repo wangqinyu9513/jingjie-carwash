@@ -12,7 +12,7 @@
     </view>
     <view class="wash-hero__meta">
       <text>开始 {{startTimeText}}</text>
-      <text>当前费用 ¥{{feeText}}</text>
+      <text>当前合计 ¥{{feeText}}</text>
     </view>
   </view>
 
@@ -33,6 +33,45 @@
     <view class="row row--between mt16" wx:if="{{order.carNo}}">
       <text class="t-muted">车牌号</text>
       <text class="t-sub">{{order.carNo}}</text>
+    </view>
+    <view class="divider"></view>
+    <view class="row row--between">
+      <text class="t-muted">起步价（开门已扣）</text>
+      <text class="t-sub">¥{{startFeeText}}</text>
+    </view>
+    <view class="row row--between mt16" wx:if="{{extrasAmount > 0}}">
+      <text class="t-muted">附加服务</text>
+      <text class="t-sub">¥{{extrasAmountText}}</text>
+    </view>
+    <view class="row row--between mt16">
+      <text class="t-title">当前合计</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{feeText}}</text></text>
+    </view>
+    <view class="t-tiny mt8">结束洗车时一次性结算：超时费 + 附加服务（起步价已扣）</view>
+  </view>
+
+  <!-- 附加服务（一次洗车一张订单，结束时统一结算） -->
+  <view class="card card--tight" wx:if="{{running && order.gateBilling}}">
+    <view class="row row--between">
+      <text class="section-title">附加服务</text>
+      <text class="section-more" bindtap="onAddService">{{addOpen ? '收起' : '＋ 追加'}}</text>
+    </view>
+    <view wx:if="{{extras.length}}">
+      <view class="row row--between mt16" wx:for="{{extras}}" wx:key="id">
+        <text class="t-sub">{{item.serviceName}}{{item.qty > 1 ? ' ×' + item.qty : ''}}</text>
+        <text class="t-sub">¥{{item.amount}}</text>
+      </view>
+    </view>
+    <view class="t-muted mt16" wx:else>还没有附加服务；需要打蜡、内饰清洁等可点右上角追加</view>
+    <view wx:if="{{addOpen}}">
+      <view class="divider"></view>
+      <view class="row row--between mt16" wx:for="{{services}}" wx:key="id" data-index="{{index}}" bindtap="onPickService">
+        <view class="flex1">
+          <view class="t-title">{{item.name}}</view>
+          <view class="t-muted mt8">{{item.desc}}</view>
+        </view>
+        <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{item.price}}</text></text>
+      </view>
     </view>
   </view>
 

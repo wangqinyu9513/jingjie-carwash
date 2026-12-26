@@ -113,7 +113,7 @@ Page({
             : s.reason === 'disabled'
             ? '该工位已停用，请换一个工位或联系门店'
             : s.reason === 'other_bay'
-            ? `你正在「${s.otherBayName || '其它工位'}」使用中，请先结束后再开这个工位`
+            ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门，请先结束原订单后再开这个工位`
             : s.reason === 'balance'
             ? `储值余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}。开门起步价 ¥${Number(s.startFee || 5).toFixed(2)}（含 ${Math.round((s.freeSeconds || 300) / 60)} 分钟）。`
             : '当前暂不能开门'
@@ -124,7 +124,7 @@ Page({
       const isStart = s.mode === 'start'
       const content = isStart
         ? '请将车位摆正，门开后 30 秒自动下落。确认开门并开始计费？'
-        : '确定开门？门开后 30 秒自动下落。'
+        : `确定开门？门开后 30 秒自动下落。当前已用 ${s.usedSeconds || 0} 秒，费用约 ¥${Number(s.totalPrice || s.currentFee || s.startFee || 5).toFixed(2)}（计费继续）。`
       const title = isStart ? '是否开门？' : '再次开门'
       const yes = await util.confirm(content, title)
       if (!yes) {

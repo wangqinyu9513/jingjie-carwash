@@ -19,6 +19,13 @@ Page({
     createdAtText: '',
     startedAtText: '',
     finishedAtText: '',
+    // 统一结算明细（自助计时单）：起步价 + 超时费 + 附加服务 = 合计
+    isGate: false,
+    startFeeText: '0.00',
+    timeFeeText: '0.00',
+    extras: [],
+    extrasAmountText: '0.00',
+    totalText: '0.00',
   },
 
   onLoad(options) {
@@ -38,6 +45,12 @@ Page({
         return
       }
       order.photos = order.photos || []
+      const isGate = !!order.gateBilling
+      const extras = Array.isArray(order.extras) ? order.extras : []
+      const extrasAmount = Number(order.extrasAmount || extras.reduce((sum, x) => sum + Number(x.amount || 0), 0))
+      const startFee = Number(order.startFee != null ? order.startFee : 5)
+      const timeFee = Number(order.timeFee || 0)
+      const total = Number(order.totalPrice != null ? order.totalPrice : order.price || 0)
       this.setData({
         order,
         statusLabel: util.orderStatus(order.status).label,
@@ -46,6 +59,12 @@ Page({
         createdAtText: util.formatDateTime(order.createdAt),
         startedAtText: util.formatDateTime(order.startedAt),
         finishedAtText: util.formatDateTime(order.finishedAt),
+        isGate,
+        startFeeText: util.money(startFee),
+        timeFeeText: util.money(timeFee),
+        extras,
+        extrasAmountText: util.money(extrasAmount),
+        totalText: util.money(total),
       })
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -61,7 +80,8 @@ Page({
   onPrimary() {
     const order = this.data.order
     if (!order) return
-    if (order.status === 'paid') {
+    if (order.status === 'paid' || order.status === 'unpaid') {
+      // 无门口令：去统一开门页（扫码 / 点工位 MQTT 开门）
       wx.navigateTo({ url: `/pages/door/door?orderId=${order.id}` })
     } else {
       wx.navigateTo({ url: `/pages/wash/wash?orderId=${order.id}` })

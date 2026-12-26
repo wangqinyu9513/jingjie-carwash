@@ -1,3 +1,8 @@
+/**
+ * 旧「开门口令」页（已统一改造）：
+ *   设备是扫码即开门、没有门禁键盘，本页不再显示 4 位口令；
+ *   订单状态允许时，直接跳转统一的扫码开门页（/pages/gate/gate?bay=<工位>），由 MQTT 下发开门。
+ */
 const db = require('../../utils/db')
 const auth = require('../../utils/auth')
 const util = require('../../utils/util')
@@ -6,19 +11,16 @@ Page({
   data: {
     orderId: '',
     order: {},
-    priceText: '0.00',
-    code: '',
-    opened: false,
-    expireText: 30,
+    bayId: '',
+    bayName: '',
+    statusText: '正在读取订单…',
+    canGo: false,
+    inProgress: false,
   },
 
   onLoad(options) {
     this.setData({ orderId: options.orderId || '' })
     this.load()
-  },
-
-  onUnload() {
-    this.stopExpireTimer()
   },
 
   async load() {
@@ -29,60 +31,41 @@ Page({
     try {
       const order = await db.getOrder(this.data.orderId)
       if (!order) {
-        util.toast('订单不存在')
+        this.setData({ statusText: '订单不存在' })
         return
       }
+      const status = order.status
+      if (status === 'in_progress') {
+        this.setData({ order, bayId: order.bayId || '', bayName: order.bayName || '', inProgress: true, canGo: false, statusText: '洗车进行中，请在洗车页开门' })
+        return
+      }
+      const canGo = (status === 'paid' || status === 'unpaid') && !!order.bayId
       this.setData({
         order,
-        priceText: util.money(order.price),
+        bayId: order.bayId || '',
+        bayName: order.bayName || '',
+        canGo,
+        statusText:
+          status === 'paid' || status === 'unpaid'
+            ? '请前往工位，扫码或点下方按钮开门（无门口令，扫码即开门）'
+            : status === 'done'
+            ? '订单已完成'
+            : '订单已取消',
       })
     } catch (e) {
-      util.toast(e.message || '订单加载失败')
+      this.setData({ statusText: (e && e.message) || '订单加载失败' })
     }
   },
 
-  /** 开门：获取口令并启动 30 秒倒计时 */
+  /** 去统一扫码开门页（gate.scan → gate.open，MQTT 下发到该工位对应的门） */
   async onOpen() {
+    if (!this.data.bayId) {
+      util.toast('订单缺少工位信息')
+      return
+    }
     const logged = await auth.requireLogin('开门需要先登录')
     if (!logged) return
-
-    wx.showLoading({ title: '下发开门指令', mask: true })
-    try {
-      const res = await db.openDoor({ orderId: this.data.orderId })
-      wx.hideLoading()
-      this.setData({
-        opened: true,
-        code: res.code,
-        expireText: res.expiresIn || 30,
-      })
-      wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
-      this.startExpireTimer()
-      this.load()
-    } catch (e) {
-      wx.hideLoading()
-      util.toast(e.message || '开门失败，请稍后重试')
-    }
-  },
-
-  startExpireTimer() {
-    this.stopExpireTimer()
-    this.expireTimer = setInterval(() => {
-      const left = this.data.expireText - 1
-      if (left <= 0) {
-        this.stopExpireTimer()
-        this.setData({ expireText: 0, opened: false, code: '' })
-        util.toast('口令已失效，请重新获取')
-        return
-      }
-      this.setData({ expireText: left })
-    }, 1000)
-  },
-
-  stopExpireTimer() {
-    if (this.expireTimer) {
-      clearInterval(this.expireTimer)
-      this.expireTimer = null
-    }
+    wx.redirectTo({ url: `/pages/gate/gate?bay=${this.data.bayId}` })
   },
 
   goWash() {

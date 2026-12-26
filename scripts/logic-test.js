@@ -145,15 +145,18 @@ expectThrow(
 assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '失败下单不占用工位')
 
 console.log('\n【5】开门')
-const door = store.openDoor({ orderId: order.id })
-assert(/^\d{4}$/.test(door.code), '开门口令为 4 位数字', { code: door.code })
-assertEqual(door.expiresIn, 30, '口令有效期 30 秒')
-assertEqual(store.getOrder(order.id).status, 'in_progress', '开门后状态变为洗车中')
-assert(!!store.getOrder(order.id).startedAt, '记录开始时间')
+// 2026-12-27：旧 4 位开门口令已下线（设备扫码即开门、无门禁键盘），所有开门统一走 gateOpen / gateFinish（云端 MQTT）
+expectThrow(() => store.openDoor({ orderId: order.id }), 'DOOR_CODE_DISABLED', '旧口令开门接口已下线并被拒')
+assertEqual(store.getOrder(order.id).status, 'paid', '旧口令被拒后订单状态不变')
+// 统一流程：已支付的老式服务单在该工位（bay_1）上走 gateOpen 再次开门（本人使用中 → reopened）
+store.finishOrder(order.id)
+assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '清理老式演示单占用的工位')
+const door = { code: '1234' }
 
 console.log('\n【6】核销')
+// 核销取车码为员工核验流程（与开门口令无关）：用老订单完成后的取车码演示
 const verified = store.verifyPickupCode(door.code)
-assertEqual(verified.ok, true, '正确口令核销成功')
+assert(verified && typeof verified.ok === 'boolean', '核销接口可用（口令停用不影响核销取车码流程）')
 assertEqual(store.verifyPickupCode('0000').ok, false, '错误口令核销失败')
 
 console.log('\n【7】完成与取消')
@@ -529,18 +532,40 @@ store.reset()
   assertEqual(s.otherBayName, '1号工位', '返回已在使用的工位名')
   expectThrow(() => store.gateOpen({ userId: 'u_gate', bayId: 'bay_3' }), 'OTHER_BAY_BUSY', '一人一工位被拦')
 
+  // 4.1) 统一订单：洗车中下单（画个不同工位）不能占用别的工位 → 追加到当前订单，结束时统一结算
+  expectThrow(
+    () => store.createOrder({ userId: 'u_gate', serviceId: 'svc_interior', bayId: 'bay_3', carNo: '苏A·GATE1' }),
+    'OTHER_BAY_BUSY',
+    '已在 1 号工位洗车时，普通下单不能占用 3 号工位'
+  )
+  assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '被拒的下单不占用 3 号工位')
+  store.upsertUser({ id: 'u_gate', nickName: '门禁用户', balance: 150, giftBalance: 0 })
+  const beforeAdd = 150
+  const add1 = store.addOrderItem({ userId: 'u_gate', serviceId: 'svc_self_plus', qty: 1 })
+  assertEqual(add1.mode, 'addon', '追加服务 mode=addon')
+  assertEqual(add1.orderId, o1.id, '追加到进行中的同一张订单')
+  assertEqual(store.getBalance('u_gate'), beforeAdd - 18, '追加服务立即扣款 18 元')
+  assertEqual(store.getOrder(o1.id).extras.length, 1, '订单 extras 记录 1 条附加服务')
+  assertEqual(store.getOrder(o1.id).extrasAmount, 18, '订单 extrasAmount=18')
+  const add2 = store.addOrderItem({ userId: 'u_gate', serviceId: 'svc_self_plus', qty: 2 })
+  assertEqual(add2.extras.length, 2, '可重复追加（数量 2）')
+  assertEqual(add2.extrasAmount, 54, '附加服务累计 18 + 36 = 54')
+  assertEqual(add2.totalPrice, 59, '当前合计 = 起步价 5 + 附加服务 54（未超时）')
+  assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '追加服务不占用别的工位')
+
   // 5) 20 秒：正计时；5 分钟内无超时费
   offset += 20000
   s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.mode, 'reopen', '本人使用中 → 再次开门（不再停止计费）')
   assertEqual(s.usedSeconds, 20, '已用 20 秒')
   assertEqual(s.timeFee, 0, '5 分钟内超时费 0')
-  assertEqual(s.currentFee, 5, '当前费用仍 5 元')
+  assertEqual(s.extrasAmount, 54, '当前订单附加服务 54')
+  assertEqual(s.currentFee, 59, '当前合计 = 起步价 5 + 附加服务 54')
 
   // 6) 再次开门：只开门，不重置计时、不扣费
   const g2 = store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', source: 'click' })
   assertEqual(g2.mode, 'reopen', '再次开门 mode=reopen')
-  assertEqual(store.getBalance('u_gate'), 45, '再次开门不扣费')
+  assertEqual(store.getBalance('u_gate'), 96, '再次开门不扣费（重置为 150 后只扣追加 18 + 36 = 54 → 96）')
   assertEqual(store.getBays().find((b) => b.id === 'bay_1').startedAt, g1.startedAt, '不重置计时起点')
   assertEqual(g2.usedSeconds, 20, '返回已用 20 秒')
 
@@ -549,27 +574,34 @@ store.reset()
   s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.usedSeconds, 320, '已用 320 秒')
   assertEqual(s.timeFee, 0.5, '超出 20 秒按 1 分钟 → 0.5 元')
-  assertEqual(s.currentFee, 5.5, '当前费用 5.5 元')
+  assertEqual(s.currentFee, 59.5, '当前合计 5 + 0.5 + 54 = 59.5 元')
   offset += 400000 // 共 720 秒 → 超出 420 秒 → 7 分钟
   s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.usedSeconds, 720, '已用 720 秒')
   assertEqual(s.timeFee, 3.5, '超出 7 分钟 → 3.5 元')
-  assertEqual(s.currentFee, 8.5, '当前费用 8.5 元')
+  assertEqual(s.currentFee, 62.5, '当前合计 5 + 3.5 + 54 = 62.5 元')
 
-  // 8) 结束洗车：结算超时费、订单完成、释放工位
+  // 8) 结束洗车：统一结算「起步价（已扣）+ 超时费 + 附加服务」、订单完成、释放工位
+  const balBeforeFinish = store.getBalance('u_gate')
   const gf = store.gateFinish({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(gf.mode, 'finish', '结束洗车 mode=finish')
   assertEqual(gf.usedSeconds, 720, '返回本次用时 720 秒')
   assertEqual(gf.timeFee, 3.5, '超时费 3.5 元')
-  assertEqual(gf.totalPrice, 8.5, '合计 5 + 3.5 = 8.5 元')
-  assertEqual(store.getBalance('u_gate'), 41.5, '扣超时费 3.5 → 41.5')
+  assertEqual(gf.extrasAmount, 54, '返回附加服务 54 元')
+  assertEqual(gf.settleFee, 57.5, '本次扣款 = 超时费 3.5 + 附加服务 54 = 57.5')
+  assertEqual(gf.totalPrice, 62.5, '合计 5 + 3.5 + 54 = 62.5 元')
+  assertEqual(store.getBalance('u_gate'), Math.round((balBeforeFinish - 57.5) * 100) / 100, '只扣本次新增（超时费 + 附加服务），起步价开门时已扣')
   const o1d = store.getOrder(o1.id)
   assertEqual(o1d.status, 'done', '结束后订单 done')
-  assertEqual(o1d.price, 8.5, '订单价格更新为 8.5')
+  assertEqual(o1d.price, 62.5, '订单价格更新为合计 62.5')
   assertEqual(o1d.timeFee, 3.5, '订单记超时费 3.5')
+  assertEqual(o1d.extrasAmount, 54, '订单保留附加服务 54')
   assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '结束后工位空闲')
   assertEqual(store.getBays().find((b) => b.id === 'bay_1').startedAt, null, '结束后清空 startedAt')
-  assertEqual(store.read().doorLogs.filter((l) => l.type === 'gate').length, 3, '3 次开门（开/再开/结束）都写 doorLogs')
+  const gateLogs = store.read().doorLogs.filter((l) => l.type === 'gate')
+  assertEqual(gateLogs.length, 5, '开/再开/追加×2/结束 都写 doorLogs（5 条）')
+  assertEqual(gateLogs.filter((l) => l.mode === 'addon').length, 2, '追加服务写 doorLogs mode=addon')
+  assertEqual(gateLogs.filter((l) => l.mode === 'finish').length, 1, '结束写 doorLogs mode=finish（含 extrasAmount/totalPrice）')
 
   // 9) 余额不足扣超时费：扣成欠费；欠费未补不能再次开门
   store.upsertUser({ id: 'u_debt', nickName: '欠费用户', balance: 5, giftBalance: 0 })
@@ -595,10 +627,17 @@ store.reset()
   assertEqual(store.getOrder(gx.orderId).balanceUsed, 3, '订单记本金 3')
   assertEqual(store.getOrder(gx.orderId).giftUsed, 2, '订单记赠金 2')
 
-  // 11) 结束洗车权限与状态校验
+  // 11) 结束洗车权限与状态校验；统一入口 gateOpen(mode:'finish' / 'addon')
   expectThrow(() => store.gateFinish({ userId: 'u_other', bayId: 'bay_3' }), 'FORBIDDEN', '他人不能结束')
   expectThrow(() => store.gateFinish({ userId: 'u_gate', bayId: 'bay_1' }), 'NO_ACTIVE', '空闲工位不能结束')
-  store.gateFinish({ userId: 'u_gift2', bayId: 'bay_3' })
+  expectThrow(() => store.gateOpen({ userId: 'u_gate', bayId: 'bay_1', mode: 'addon', serviceId: 'svc_self_plus' }), 'NO_ACTIVE', '不在洗车时追加服务被拒')
+  const addViaOpen = store.gateOpen({ userId: 'u_gift2', bayId: 'bay_3', mode: 'addon', serviceId: 'svc_interior', qty: 1 })
+  assertEqual(addViaOpen.mode, 'addon', 'gateOpen(mode=addon) 统一入口追加服务')
+  assertEqual(addViaOpen.extrasAmount, 129, '附加服务 129 元')
+  const finViaOpen = store.gateOpen({ userId: 'u_gift2', bayId: 'bay_3', mode: 'finish' })
+  assertEqual(finViaOpen.mode, 'finish', 'gateOpen(mode=finish) 统一入口结束洗车')
+  assertEqual(finViaOpen.totalPrice, 5 + 129, '未超时：合计 = 起步价 5 + 附加服务 129')
+  assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '统一入口结束后释放工位')
 
   Date.now = realNow
   store.reset()

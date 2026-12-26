@@ -7,11 +7,11 @@ const START_FEE = 5
 const FREE_SECONDS = 5 * 60
 const RATE_PER_MIN = 0.5
 
-/** 实时费用 */
-function calcFee(seconds) {
+/** 实时费用 = 起步价 + 超时费 + 附加服务（一次洗车一张订单，结束后统一结算） */
+function calcFee(seconds, extrasAmount) {
   const over = Math.max(0, Number(seconds || 0) - FREE_SECONDS)
-  if (over <= 0) return START_FEE
-  return Math.round((START_FEE + Math.ceil(over / 60) * RATE_PER_MIN) * 100) / 100
+  const time = over <= 0 ? 0 : Math.ceil(over / 60) * RATE_PER_MIN
+  return Math.round((START_FEE + time + Number(extrasAmount || 0)) * 100) / 100
 }
 
 Page({
@@ -32,6 +32,12 @@ Page({
     photos: [],
     isSelf: false,
     busy: false,
+    extras: [],
+    extrasAmount: 0,
+    extrasAmountText: '0.00',
+    startFeeText: '5.00',
+    services: [],
+    addOpen: false,
   },
 
   onLoad(options) {
@@ -67,11 +73,16 @@ Page({
         !!order.gateBilling ||
         order.serviceId === 'svc_self' ||
         /自助/.test(String(order.serviceName || ''))
+      const extras = Array.isArray(order.extras) ? order.extras : []
       this.setData({
         order,
         running: order.status === 'in_progress',
         photos: order.photos || [],
         isSelf,
+        extras,
+        extrasAmount: Number(order.extrasAmount || 0),
+        extrasAmountText: util.money(Number(order.extrasAmount || 0)),
+        startFeeText: util.money(Number(order.startFee != null ? order.startFee : START_FEE)),
         startTimeText: order.startedAt ? this.hhmm(order.startedAt) : '--:--',
       })
       if (order.status === 'in_progress' && order.startedAt) {
@@ -79,7 +90,7 @@ Page({
       } else {
         // 已结束：展示结束时的用时与合计
         const sec = Number(order.usedSeconds || 0)
-        const fee = order.totalPrice != null ? Number(order.totalPrice) : calcFee(sec)
+        const fee = order.totalPrice != null ? Number(order.totalPrice) : calcFee(sec, order.extrasAmount)
         this.setData({
           elapsedSeconds: sec,
           elapsedText: this.formatElapsed(sec),
@@ -105,7 +116,7 @@ Page({
 
     const tick = () => {
       const sec = Math.max(0, Math.floor((Date.now() - order.startedAt) / 1000))
-      const fee = calcFee(sec)
+      const fee = calcFee(sec, this.data.extrasAmount)
       this.setData({
         elapsedSeconds: sec,
         elapsedText: this.formatElapsed(sec),
@@ -207,14 +218,71 @@ Page({
     }
   },
 
+  /* ---------------- 追加服务（加到当前订单，结束后统一结算） ---------------- */
+
+  async onAddService() {
+    const order = this.data.order
+    if (!order || order.status !== 'in_progress') return
+    if (!order.gateBilling) {
+      util.toast('该订单不支持追加服务')
+      return
+    }
+    if (this.data.addOpen) {
+      this.setData({ addOpen: false })
+      return
+    }
+    try {
+      if (!this.data.services.length) {
+        const catalog = await db.getCatalog()
+        const list = (catalog.services || []).filter((s) => s.id !== 'svc_self' && s.id !== 'svc_self_plus')
+        this.setData({ services: list })
+      }
+      this.setData({ addOpen: true })
+    } catch (e) {
+      util.toast((e && e.message) || '服务列表加载失败')
+    }
+  },
+
+  async onPickService(e) {
+    const svc = this.data.services[e.currentTarget.dataset.index]
+    const order = this.data.order
+    if (!svc || !order) return
+    if (this.data.busy) return
+    const yes = await util.confirm(`追加「${svc.name}」¥${util.money(svc.price)}？费用加到本次洗车订单，结束洗车时一并结算。`, '追加服务')
+    if (!yes) return
+    this.setData({ busy: true })
+    wx.showLoading({ title: '提交中', mask: true })
+    try {
+      const r = await db.addOrderItem({ userId: auth.userId() || 'u_demo_001', serviceId: svc.id, qty: 1 })
+      wx.hideLoading()
+      this.setData({
+        busy: false,
+        addOpen: false,
+        extras: r.extras || this.data.extras,
+        extrasAmount: Number(r.extrasAmount || 0),
+        extrasAmountText: util.money(Number(r.extrasAmount || 0)),
+      })
+      util.toast(`已追加，当前合计 ¥${util.money(r.totalPrice)}`)
+      this.load()
+    } catch (err) {
+      wx.hideLoading()
+      this.setData({ busy: false })
+      util.toast((err && err.message) || '追加失败，请重试')
+    }
+  },
+
   /* ---------------- 结束洗车 ---------------- */
 
   async onFinish() {
     const order = this.data.order
     if (!order || !order.id) return
     const isGate = !!order.gateBilling
+    const extrasAmount = Number(this.data.extrasAmount || 0)
+    const feeNow = calcFee(this.data.elapsedSeconds, extrasAmount)
     const yes = await util.confirm(
-      isGate ? '确定开门？门开后30秒自动下落。' : '确认洗车已完成？结束后工位将释放。',
+      isGate
+        ? `结束将开门（门开后 30 秒自动下落），并结算本次洗车：计时合计约 ¥${util.money(feeNow)}${extrasAmount > 0 ? `（含附加服务 ¥${util.money(extrasAmount)}）` : ''}。确定结束？`
+        : '确认洗车已完成？结束后工位将释放。',
       '结束洗车'
     )
     if (!yes) return
@@ -224,7 +292,7 @@ Page({
       if (isGate && order.bayId) {
         const r = await db.gateFinish(auth.userId() || 'u_demo_001', order.bayId)
         wx.hideLoading()
-        wx.showToast({ title: `结算完成 ¥${util.money(r.totalPrice)}`, icon: 'none' })
+        wx.showToast({ title: `已开门，结算完成 ¥${util.money(r.totalPrice)}`, icon: 'none' })
         setTimeout(() => {
           wx.redirectTo({ url: `/pages/detail/detail?id=${order.id}` })
         }, 800)

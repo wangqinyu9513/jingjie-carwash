@@ -510,6 +510,14 @@ function createOrder(p) {
   const user = db.users[p.userId]
   if (!user) fail('USER_NOT_FOUND', '请先登录')
 
+  // 统一规则（2026-12-27）：一个微信用户同一时间只能占一个工位（一次洗车一张订单）。
+  // 已在别处洗车中 → 不允许再「下单占用」别的工位；下单即追加服务（addon=true）或提示先结束。
+  const busyOther = (db.bays || []).find((b) => b.status === 'busy' && b.occupiedBy === p.userId && b.id !== bay.id)
+  if (busyOther) {
+    if (p.addon === true) return addOrderItem(p)
+    fail('OTHER_BAY_BUSY', `你正在「${busyOther.name || '其它工位'}」洗车中，不能同时占用别的工位；如需加项请使用「追加服务」，或先结束后再下单`)
+  }
+
   const payMethod = p.payMethod || 'balance'
   const totalBalance = Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100
   if (payMethod === 'balance' && totalBalance < service.price) {
@@ -605,41 +613,11 @@ function cancelOrder(orderId, reason) {
 /* ---------------------------- 开门 ---------------------------- */
 
 /**
- * 开门指令
- * 真实场景应调用云函数 → 物联网平台下发开闸指令；此处生成 4 位口令用于本地演示，
- * 并在订单上记录开场时间，洗车倒计时以 startedAt 为基准。
+ * 旧「4 位开门口令」已下线（2026-12-27）：设备扫码即开门、无门禁键盘。
+ * 本地演示同样统一走 gateOpen / gateFinish（云端对应 gate.open / gate.finish，经 MQTT 下发）。
  */
-function openDoor(p) {
-  const db = read()
-  const order = db.orders.find((o) => o.id === p.orderId)
-  if (!order) fail('ORDER_NOT_FOUND', '订单不存在')
-  if (order.status !== 'paid' && order.status !== 'in_progress') {
-    fail('ORDER_STATUS_INVALID', '该订单当前不可开门，请先完成支付')
-  }
-
-  const code = String(Math.floor(Math.random() * 9000) + 1000)
-  order.status = 'in_progress'
-  order.startedAt = order.startedAt || now()
-
-  const log = {
-    id: 'd' + now(),
-    userId: order.userId,
-    orderId: order.id,
-    bayId: order.bayId,
-    code,
-    time: now(),
-  }
-  db.doorLogs.unshift(log)
-  write(db)
-
-  return {
-    code,
-    openAt: log.time,
-    bayName: order.bayName,
-    expiresIn: 30,
-    // 真实设备接入后，这里返回设备指令流水号，供前端轮询开门结果
-    deviceTraceId: '',
-  }
+function openDoor() {
+  fail('DOOR_CODE_DISABLED', '开门口令已停用，请扫码或点工位开门')
 }
 
 /* ---------------------------- 扫码开门（门禁，本地模拟） ---------------------------- */
@@ -750,6 +728,8 @@ function gateScan(p) {
   let reason = ''
   let needRecharge = 0
   let otherBayName = ''
+  let otherBayId = ''
+  let otherOrderId = ''
 
   if (bay.status === 'disabled') reason = 'disabled'
   else if (bay.status === 'idle') {
@@ -757,6 +737,8 @@ function gateScan(p) {
     if (other) {
       reason = 'other_bay'
       otherBayName = other.name || ''
+      otherBayId = other.id || ''
+      otherOrderId = other.orderId || ''
     } else if (total < GATE_BILLING.startFee) {
       reason = 'balance'
       needRecharge = round2(GATE_BILLING.startFee - total)
@@ -771,6 +753,8 @@ function gateScan(p) {
     reason = 'busy'
   }
 
+  const extrasAmount = order && mode === 'reopen' ? round2(Number(order.extrasAmount || 0)) : 0
+  const reopenTotal = round2(GATE_BILLING.startFee + calcGateOvertimeFee(usedSeconds) + extrasAmount)
   return {
     bayId: bay.id,
     bayName: bay.name,
@@ -782,6 +766,9 @@ function gateScan(p) {
     reason,
     needRecharge,
     otherBayName,
+    otherBayId,
+    otherOrderId,
+    orderId: mode === 'reopen' && bay.orderId ? bay.orderId : null,
     serviceName: (service && service.name) || '自助洗车',
     startFee: GATE_BILLING.startFee,
     freeSeconds: GATE_BILLING.freeSeconds,
@@ -789,8 +776,10 @@ function gateScan(p) {
     basePrice: GATE_BILLING.startFee,
     startedAt,
     usedSeconds,
+    extrasAmount,
     timeFee: calcGateOvertimeFee(usedSeconds),
-    currentFee: canOpen && mode === 'reopen' ? calcGateCurrentFee(usedSeconds) : 0,
+    totalPrice: canOpen && mode === 'reopen' ? reopenTotal : 0,
+    currentFee: canOpen && mode === 'reopen' ? reopenTotal : 0,
   }
 }
 
@@ -800,6 +789,21 @@ function gateScan(p) {
  *   本人使用中 → 再次开门：只开门，计费不停止、不重置
  */
 function gateOpen(p) {
+  // 统一入口（与云端 gate.open 同构）：mode=addon 追加服务 / mode=finish 结束洗车 / 其余=开门
+  if (p && p.mode === 'addon') {
+    const db0 = read()
+    const bay0 = db0.bays.find((b) => b.id === p.bayId)
+    if (!bay0) fail('BAY_NOT_FOUND', '工位不存在')
+    if (bay0.status === 'idle') fail('NO_ACTIVE', '当前没有进行中的洗车，请先扫码开门后再追加服务')
+    return addOrderItem(Object.assign({}, p, { bayId: bay0.id }))
+  }
+  if (p && p.mode === 'finish') {
+    if (p.bayId) return gateFinish(p)
+    const db1 = read()
+    const mine = (db1.bays || []).find((b) => b.status === 'busy' && b.occupiedBy === p.userId)
+    if (!mine) fail('NO_ACTIVE', '当前没有进行中的洗车')
+    return gateFinish({ userId: p.userId, bayId: mine.id })
+  }
   const db = read()
   const bay = db.bays.find((b) => b.id === p.bayId)
   if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
@@ -847,6 +851,8 @@ function gateOpen(p) {
       ratePerMin: GATE_BILLING.ratePerMin,
       freeSeconds: GATE_BILLING.freeSeconds,
       timeFee: 0,
+      extras: [],
+      extrasAmount: 0,
       totalPrice: GATE_BILLING.startFee,
       bayId: bay.id,
       bayName: bay.name,
@@ -890,7 +896,9 @@ function gateOpen(p) {
     startedAt = rawStart || null
     usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
     timeFee = calcGateOvertimeFee(usedSeconds)
-    totalPrice = order ? Number(order.totalPrice || order.price || 0) : calcGateCurrentFee(usedSeconds)
+    totalPrice = order
+      ? round2(GATE_BILLING.startFee + timeFee + Number(order.extrasAmount || 0))
+      : calcGateCurrentFee(usedSeconds)
   }
 
   if (newOrder) db.orders.unshift(newOrder)
@@ -923,16 +931,18 @@ function gateOpen(p) {
     ratePerMin: GATE_BILLING.ratePerMin,
     basePrice: GATE_BILLING.startFee,
     timeFee,
+    extrasAmount: (mode === 'reopen' && orderId && db.orders.find((o) => o.id === orderId) ? Number((db.orders.find((o) => o.id === orderId) || {}).extrasAmount || 0) : 0),
     totalPrice,
     usedSeconds,
     startedAt,
-    currentFee: calcGateCurrentFee(usedSeconds),
+    currentFee: totalPrice,
   }
 }
 
 /**
  * 结束洗车（与云端 gate.finish 同构）：
- *   结算超时费（0.5 元/分钟，不足 1 分钟按 1 分钟，可扣成欠费）→ 订单 done → 释放工位
+ *   一次洗车一张订单：合计 = 起步价 5 + 超时费（0.5 元/分钟，不足 1 分钟按 1 分钟）+ 附加服务（extrasAmount）
+ *   本次扣款 = 超时费 + 附加服务（起步价开门时已扣），可扣成欠费 → 订单 done → 释放工位（门已开回）
  */
 function gateFinish(p) {
   const db = read()
@@ -955,14 +965,19 @@ function gateFinish(p) {
   const usedMs = rawStart ? Math.max(0, t - rawStart) : null
   const startFee = order && order.startFee != null ? Number(order.startFee) : GATE_BILLING.startFee
   const overtimeFee = calcGateOvertimeFee(usedSeconds)
-  const totalPrice = round2(startFee + overtimeFee)
+  const extras = order && Array.isArray(order.extras) ? order.extras : []
+  const extrasAmount = round2(Number(order ? (order.extrasAmount != null ? order.extrasAmount : extras.reduce((s, x) => s + Number(x.amount || 0), 0)) : 0))
+  const totalPrice = round2(startFee + overtimeFee + extrasAmount)
+  const settle = round2(overtimeFee + extrasAmount)
 
   let paid = { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
-  if (overtimeFee > 0) {
-    const overMins = Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))
-    paid = gateCharge(db, u, overtimeFee, {
+  if (settle > 0) {
+    const parts = []
+    if (overtimeFee > 0) parts.push(`超时费 ${Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))} 分钟`)
+    if (extrasAmount > 0) parts.push(`附加服务 ¥${extrasAmount.toFixed(2)}`)
+    paid = gateCharge(db, u, settle, {
       allowNegative: true,
-      title: `自助洗车 · 超时费 ${overMins} 分钟`,
+      title: `自助洗车 · ${parts.join(' + ') || '结算'}`,
       orderId: order ? order.id : '',
     })
   }
@@ -972,6 +987,7 @@ function gateFinish(p) {
     order.finishedAt = t
     order.usedSeconds = usedSeconds
     order.timeFee = overtimeFee
+    order.extrasAmount = extrasAmount
     order.totalPrice = totalPrice
     order.price = totalPrice
     order.balanceUsed = round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0))
@@ -999,6 +1015,8 @@ function gateFinish(p) {
     reqId,
     ok: true,
     timeFee: overtimeFee,
+    extrasAmount,
+    totalPrice,
     time: t,
   })
   write(db)
@@ -1016,7 +1034,103 @@ function gateFinish(p) {
     ratePerMin: GATE_BILLING.ratePerMin,
     usedSeconds,
     timeFee: overtimeFee,
+    extrasAmount,
+    extras,
+    settled: settle,
+    settleFee: settle,
     totalPrice,
+  }
+}
+
+/**
+ * 追加服务（与云端 order.addItem 同构）：
+ *   本人正在某工位洗车 → 服务加到该订单 extras，立即扣款（储值 → 赠送 → 欠费），结束后统一结算
+ *   没在洗车 → 走普通下单（createOrder）
+ * 返回 { mode:'addon', orderId, bayId, bayName, item, extras, extrasAmount, usedSeconds, timeFee, startFee, totalPrice, currentFee }
+ */
+function addOrderItem(p) {
+  if (!p || !p.serviceId) fail('SERVICE_REQUIRED', '缺少服务参数')
+  let qty = Math.floor(Number(p.qty) || 1)
+  if (!Number.isFinite(qty) || qty < 1) qty = 1
+  if (qty > 20) qty = 20
+
+  const db = read()
+  const service = db.services.find((s) => s.id === p.serviceId)
+  if (!service || service.status !== 'on') fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
+
+  const busyBays = (db.bays || []).filter((b) => b.status === 'busy' && b.occupiedBy === p.userId)
+  if (!busyBays.length) {
+    if (!p.bayId) fail('NO_ACTIVE', '当前没有进行中的洗车，请先扫码开门后再选服务')
+    return createOrder(p)
+  }
+  const bay = (p.bayId && busyBays.find((b) => b.id === p.bayId)) || busyBays[0]
+  if (p.bayId && p.bayId !== bay.id) fail('OTHER_BAY_BUSY', `你正在「${bay.name || '其它工位'}」洗车中，请先结束后再开其它工位`)
+
+  const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
+  if (!order) fail('ORDER_NOT_FOUND', '当前洗车订单不存在，请重新扫码开门')
+  if (!order.gateBilling) fail('ORDER_UNSUPPORTED', '当前订单不支持追加服务')
+
+  const u = db.users[p.userId]
+  if (!u) fail('USER_NOT_FOUND', '用户不存在')
+  if (u.giftBalance === undefined) u.giftBalance = 0
+
+  const t = now()
+  const amount = round2(Number(service.price || 0) * qty)
+  const item = {
+    id: 'EX' + t + Math.floor(Math.random() * 1000),
+    serviceId: service.id,
+    serviceName: service.name,
+    price: round2(service.price),
+    qty,
+    amount,
+    time: t,
+  }
+  const paid = amount > 0
+    ? gateCharge(db, u, amount, { allowNegative: true, title: `追加服务 · ${service.name}${qty > 1 ? ' ×' + qty : ''}`, orderId: order.id })
+    : { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
+
+  order.extras = (Array.isArray(order.extras) ? order.extras : []).concat(item)
+  order.extrasAmount = round2(Number(order.extrasAmount || 0) + amount)
+  order.balanceUsed = round2(Number(order.balanceUsed || 0) + paid.usePrincipal)
+  order.giftUsed = round2(Number(order.giftUsed || 0) + paid.useGift)
+  order.debt = round2(Number(order.debt || 0) + paid.debt)
+
+  const rawStart = bay.startedAt || order.startedAt || order.billingStartAt || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const timeFee = calcGateOvertimeFee(usedSeconds)
+  const totalPrice = round2(Number(order.startFee || GATE_BILLING.startFee) + timeFee + order.extrasAmount)
+  order.totalPrice = totalPrice
+
+  db.doorLogs.unshift({
+    id: 'ex' + t,
+    type: 'gate',
+    userId: p.userId,
+    bayId: bay.id,
+    gateId: gateIdOf(bay),
+    mode: 'addon',
+    source: p.source === 'scan' ? 'scan' : 'click',
+    reqId: '',
+    ok: true,
+    timeFee,
+    extrasAmount: order.extrasAmount,
+    totalPrice,
+    time: t,
+  })
+  write(db)
+
+  return {
+    mode: 'addon',
+    orderId: order.id,
+    bayId: bay.id,
+    bayName: bay.name,
+    item,
+    extras: clone(order.extras),
+    extrasAmount: order.extrasAmount,
+    usedSeconds,
+    timeFee,
+    startFee: Number(order.startFee || GATE_BILLING.startFee),
+    totalPrice,
+    currentFee: totalPrice,
   }
 }
 
@@ -1996,6 +2110,7 @@ module.exports = {
   gateScan,
   gateOpen,
   gateFinish,
+  addOrderItem,
   createBooking,
   adminBookings,
   adminBookingDelete,

@@ -1,5 +1,14 @@
 <view class="page-wrap page-wrap--with-bar">
 
+  <!-- 统一订单：已在洗车中 → 本页只追加服务到当前订单 -->
+  <view class="card card--tight" wx:if="{{isAddon}}">
+    <view class="row row--between">
+      <text class="t-title">追加服务到当前订单</text>
+      <text class="tag tag--accent">洗车中</text>
+    </view>
+    <view class="t-muted mt8">你正在「{{myBayName || '当前工位'}}」洗车中：选择的项目会加到本次订单，结束后与计时费一起统一结算。</view>
+  </view>
+
   <!-- 步骤 1：选服务 -->
   <view class="section-head">
     <text class="section-title">1. 选择服务</text>
@@ -24,12 +33,12 @@
     </view>
   </view>
 
-  <!-- 步骤 2：选工位 -->
-  <view class="section-head">
+  <!-- 步骤 2：选工位（已在洗车中不显示：一人一工位，不能换） -->
+  <view class="section-head" wx:if="{{!isAddon}}">
     <text class="section-title">2. 选择工位</text>
     <text class="section-more">空闲 {{idleCount}} 个</text>
   </view>
-  <view class="bay-grid">
+  <view class="bay-grid" wx:if="{{!isAddon}}">
     <view
       class="bay {{bayId === item.id ? 'is-checked' : ''}} {{item.status !== 'idle' ? 'is-disabled' : ''}}"
       wx:for="{{bays}}"
@@ -45,11 +54,11 @@
   </view>
 
   <!-- 步骤 3：车牌（从已绑定车辆里选，不再每次手填） -->
-  <view class="section-head">
+  <view class="section-head" wx:if="{{!isAddon}}">
     <text class="section-title">3. 选择车牌</text>
     <text class="section-more" wx:if="{{plates.length}}" bindtap="goProfile">管理车牌 ›</text>
   </view>
-  <view class="card card--tight" wx:if="{{plates.length}}">
+  <view class="card card--tight" wx:if="{{plates.length && !isAddon}}">
     <view
       class="option"
       wx:for="{{plates}}"
@@ -64,17 +73,17 @@
       <text class="tag tag--ok" wx:if="{{carNo === item}}">已选</text>
     </view>
   </view>
-  <view class="card plate-guide" wx:else>
+  <view class="card plate-guide" wx:elif="{{!isAddon}}">
     <view class="t-title">还没有绑定车牌</view>
     <view class="t-muted mt8">下单前请先绑定车辆，绑定后回到本页即可选择</view>
     <view class="btn-primary plate-guide__btn" bindtap="goProfile">去「我的」绑定车牌</view>
   </view>
 
-  <!-- 步骤 4：支付方式 -->
-  <view class="section-head">
+  <!-- 步骤 4：支付方式（追加服务一律储值余额即时扣款） -->
+  <view class="section-head" wx:if="{{!isAddon}}">
     <text class="section-title">4. 支付方式</text>
   </view>
-  <view class="card card--tight">
+  <view class="card card--tight" wx:if="{{!isAddon}}">
     <view class="option" data-way="balance" bindtap="onPayWay">
       <view class="radio {{payWay === 'balance' ? 'is-checked' : ''}}"></view>
       <view class="flex1">
@@ -97,7 +106,7 @@
   <!-- 费用明细 -->
   <view class="card card--tight">
     <view class="row row--between">
-      <text class="t-sub">服务费用</text>
+      <text class="t-sub">{{isAddon ? '追加服务' : '服务费用'}}</text>
       <text class="t-sub">¥{{servicePriceText}}</text>
     </view>
     <view class="row row--between mt16">
@@ -119,5 +128,5 @@
     <view class="t-tiny">应付</view>
     <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{servicePriceText}}</text></text>
   </view>
-  <view class="btn-primary bar__btn {{canSubmit ? '' : 'is-disabled'}}" bindtap="onSubmit">确认下单</view>
+  <view class="btn-primary bar__btn {{canSubmit ? '' : 'is-disabled'}}" bindtap="onSubmit">{{isAddon ? '确认追加' : '确认下单'}}</view>
 </view>

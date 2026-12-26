@@ -123,12 +123,13 @@ async function getHomeSummary(userId) {
   }
   const orders = store.getOrders(userId)
   const running = orders.find((o) => o.status === 'in_progress' || o.status === 'paid')
+  const bays = store.getBays().map((b) => Object.assign({}, b, { myBayId: !!(b.occupiedBy && b.occupiedBy === userId) }))
   return {
     balance: store.getBalance(userId),
     giftBalance: store.getGiftBalance(userId),
     totalBalance: store.getTotalBalance(userId),
     runningOrder: running || null,
-    bays: store.getBays(),
+    bays,
     notices: store.getNotices(),
     orderCount: orders.length,
   }
@@ -249,7 +250,8 @@ async function savePlates(plates, carNo) {
 }
 
 /**
- * 创建订单（含储值扣款）
+ * 创建订单（普通下单，含储值扣款）
+ * ⚠️ 统一规则：用户已在某工位洗车时不能再下单占用别的工位（云端会返回 409）
  * @param {object} p { userId, serviceId, bayId, carNo, payMethod: 'balance' | 'wxpay' }
  */
 async function createOrder(p) {
@@ -259,7 +261,20 @@ async function createOrder(p) {
   return store.createOrder(p)
 }
 
-/** 开门指令（写入开门记录并返回工位口令） */
+/**
+ * 追加服务（一次洗车一张订单）：本人正在洗车 → 服务加到当前订单 extras，立即扣款，结束后统一结算
+ * 返回 { mode:'addon', orderId, extras, extrasAmount, totalPrice, ... }；不在洗车且有 bayId 时按普通下单
+ * @param {object} p { userId, serviceId, qty, bayId? }
+ */
+async function addOrderItem(p) {
+  const userId = (p && p.userId) || 'u_demo_001'
+  if (isCloud()) {
+    return call('api', { action: 'order.addItem', payload: { serviceId: p.serviceId, qty: p.qty, bayId: p.bayId } })
+  }
+  return store.addOrderItem(Object.assign({ userId }, p))
+}
+
+/** 旧「开门口令」接口已下线（410 / DOOR_CODE_DISABLED），保留导出只给老页面一个明确报错 */
 async function openDoor(p) {
   if (isCloud()) {
     return call('api', { action: 'door.open', payload: p })
@@ -267,7 +282,7 @@ async function openDoor(p) {
   return store.openDoor(p)
 }
 
-/** 扫码/点工位判定（只读）：能不能开门、是开始计时还是停止计时 */
+/** 扫码/点工位判定（只读）：能不能开门、是开始计时还是再次开门 */
 async function gateScan(userId, bayId) {
   if (isCloud()) {
     return call('api', { action: 'gate.scan', payload: { bayId } })
@@ -275,7 +290,13 @@ async function gateScan(userId, bayId) {
   return store.gateScan({ userId, bayId })
 }
 
-/** 扫码/点工位开门：云端校验车牌与工位状态 → 门禁桥接 MQTT 下发 → 记 door_logs */
+/**
+ * 统一开门入口（云端 gate.open 同构，MQTT 下发，支持 3 个门）
+ *   p.mode 不传 / 'reopen'：开门（空闲=开始计费扣起步价；本人使用中=再次开门）
+ *   p.mode = 'addon'     ：追加服务（payload.serviceId / qty），不涉及开门
+ *   p.mode = 'finish'    ：结束洗车（先开回原门 → 汇总结算 → 释放工位）
+ *   p.source：'scan' 扫码 / 'click' 点工位（仅区分入口，MQTT 下发完全一致）
+ */
 async function gateOpen(userId, p) {
   if (isCloud()) {
     return call('api', { action: 'gate.open', payload: p })
@@ -283,12 +304,12 @@ async function gateOpen(userId, p) {
   return store.gateOpen(Object.assign({ userId }, p))
 }
 
-/** 结束洗车：结算（起步价已扣 + 超时费 0.5 元/分钟）→ 释放工位 → 开门 */
+/** 结束洗车：先开回原门 → 统一结算（起步价已扣 + 超时费 0.5 元/分钟 + 附加服务）→ 释放工位（等同 gateOpen mode:'finish'） */
 async function gateFinish(userId, bayId) {
   if (isCloud()) {
-    return call('api', { action: 'gate.finish', payload: { bayId } })
+    return call('api', { action: 'gate.open', payload: { bayId, mode: 'finish' } })
   }
-  return store.gateFinish({ userId, bayId })
+  return store.gateOpen({ userId, bayId, mode: 'finish' })
 }
 
 /** 结束洗车 / 完成订单 */
@@ -587,6 +608,7 @@ module.exports = {
   deleteNotice,
   listPhotos,
   createOrder,
+  addOrderItem,
   openDoor,
   gateScan,
   gateOpen,

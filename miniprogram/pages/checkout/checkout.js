@@ -21,6 +21,11 @@ Page({
     servicePriceText: '0.00',
     canSubmit: false,
     submitting: false,
+    // 统一订单：已经在某工位洗车时，本页变成「追加服务」（不占新工位、不换工位）
+    myBayId: '',
+    myBayName: '',
+    myOrderId: '',
+    isAddon: false,
   },
 
   onLoad(options) {
@@ -64,12 +69,15 @@ Page({
 
       const firstIdle = bays.find((b) => b.status === 'idle')
       const preselected = services.find((s) => s.id === this.presetServiceId)
+      // 统一订单：本人已在某工位洗车（myBayId）→ 本页只做「追加服务」到该订单，不能再选/占别的工位
+      const myBay = bays.find((b) => b.myBayId) || null
+      const running = summary && summary.runningOrder && summary.runningOrder.status === 'in_progress' ? summary.runningOrder : null
       // 扫工位码进来时预选该工位（若已被占用则回退到第一个空闲工位并提示）
       const presetBay = bays.find((b) => b.id === this.presetBayId && b.status === 'idle')
-      if (this.presetBayId && !presetBay) {
+      if (this.presetBayId && !presetBay && !myBay) {
         util.toast('该工位刚被占用，已为你选择其他空闲工位')
       }
-      const bayId = presetBay ? presetBay.id : firstIdle ? firstIdle.id : ''
+      const bayId = myBay ? myBay.id : presetBay ? presetBay.id : firstIdle ? firstIdle.id : ''
 
       this.setData(
         {
@@ -88,6 +96,10 @@ Page({
           servicePrice: preselected ? preselected.price : services[0] ? services[0].price : 0,
           servicePriceText: util.money(preselected ? preselected.price : services[0] ? services[0].price : 0),
           bayId,
+          myBayId: myBay ? myBay.id : '',
+          myBayName: myBay ? (myBay.name || '') : '',
+          myOrderId: (running && running.id) || '',
+          isAddon: !!myBay,
         },
         () => {
           this.inited = true
@@ -100,7 +112,12 @@ Page({
   },
 
   refreshSubmitState() {
-    const { serviceId, bayId, carNo, submitting } = this.data
+    const { serviceId, bayId, carNo, submitting, isAddon } = this.data
+    if (isAddon) {
+      // 追加服务：不需要工位和车牌，只需要选服务
+      this.setData({ canSubmit: !!serviceId && !submitting })
+      return
+    }
     this.setData({ canSubmit: !!serviceId && !!bayId && carNo.length >= 5 && !submitting })
   },
 
@@ -119,6 +136,13 @@ Page({
   },
 
   onBay(e) {
+    if (this.data.isAddon) {
+      // 已在洗车中：只能追加到当前工位订单，不能换工位（一人一工位）
+      if (e.currentTarget.dataset.id !== this.data.myBayId) {
+        util.toast(`你正在「${this.data.myBayName || '当前工位'}」洗车中，同一时间只能开一个门`)
+      }
+      return
+    }
     const { id, status } = e.currentTarget.dataset
     if (status !== 'idle') {
       util.toast('该工位正在使用中')
@@ -142,6 +166,9 @@ Page({
   },
 
   async onSubmit() {
+    if (this.data.isAddon) {
+      return this.onSubmitAddon()
+    }
     if (!this.data.plates.length) {
       util.toast('请先在「我的」绑定车牌')
       return
@@ -179,13 +206,48 @@ Page({
         await this.payIfNeeded(order)
       }
 
+      // 无门口令：下单后进入工位开门（扫码 / 点工位统一走 gate 流程）
       wx.showToast({ title: '下单成功', icon: 'success' })
       setTimeout(() => {
-        wx.redirectTo({ url: `/pages/door/door?orderId=${order.id}` })
+        wx.redirectTo({ url: `/pages/gate/gate?bay=${order.bayId || this.data.bayId}` })
       }, 700)
     } catch (e) {
       util.toast(e.message || '下单失败')
       this.setData({ submitting: false })
+    }
+  },
+
+  /** 追加服务：把所选服务加到进行中的洗车订单（立即扣款，结束时统一结算） */
+  async onSubmitAddon() {
+    if (this.data.submitting) return
+    if (!this.data.serviceId) {
+      util.toast('请先选择要追加的服务')
+      return
+    }
+    const svc = this.data.services.find((s) => s.id === this.data.serviceId)
+    const yes = await util.confirm(
+      `把「${svc ? svc.name : '所选服务'}」¥${util.money(this.data.servicePrice)} 追加到当前洗车订单？费用立即从储值余额扣除，结束洗车时统一结算。`,
+      '追加服务'
+    )
+    if (!yes) return
+    const logged = await auth.requireLogin('追加服务需要先登录')
+    if (!logged) return
+    this.setData({ submitting: true })
+    try {
+      const r = await db.addOrderItem({
+        userId: auth.userId() || 'u_demo_001',
+        serviceId: this.data.serviceId,
+        qty: 1,
+      })
+      this.setData({ submitting: false })
+      wx.showToast({ title: `已追加，合计 ¥${util.money(r.totalPrice)}`, icon: 'none' })
+      setTimeout(() => {
+        if (this.data.myOrderId) wx.redirectTo({ url: `/pages/wash/wash?orderId=${this.data.myOrderId}` })
+        else wx.navigateBack()
+      }, 800)
+    } catch (e) {
+      this.setData({ submitting: false })
+      util.toast((e && e.message) || '追加失败')
     }
   },
 

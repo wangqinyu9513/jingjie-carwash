@@ -207,6 +207,15 @@
   color: #7B8797;
 }
 
+.bay-cell.is-mine .bay-cell__dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 8rpx rgba(255, 138, 0, 0.16);
+}
+.bay-cell.is-mine .bay-cell__state {
+  background: #FFF3E6;
+  color: #C96A00;
+}
+
 /* ---------- 进行中订单 ---------- */
 .running {
   border-left: 6rpx solid var(--accent);

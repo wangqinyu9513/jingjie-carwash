@@ -1,7 +1,8 @@
 # 10 · 扫码开门与门禁 MQTT（自助洗车计费版）
 
 > 覆盖：二维码 / 扫码进入 → 登录 → 确认开门 → 云函数 → 扣费 → HTTP 桥接 → MQTT → 门禁；
-> 工位状态机、计费规则（起步价 5 元含 5 分钟 + 超时 0.5 元/分钟）、再次开门、结束洗车结算、一人一工位、door_logs 记录、协议建议与安全建议。
+> 工位状态机、计费规则（起步价 5 元含 5 分钟 + 超时 0.5 元/分钟）、**统一订单（追加服务 extras + 结束统一结算）**、再次开门、一人一工位、door_logs 记录、协议建议与安全建议。
+> 2026-12-27 更新：扫码与点工位为同一种开门；开门口令（`door.open`）已下线；一次洗车一张订单，追加服务结束统一结算；结束先开回原门。
 
 ---
 
@@ -19,13 +20,17 @@
 | 正计时 | 洗车页显示 `已用 mm:ss`（正计时）+ `当前费用 ¥X`，由订单/工位 `startedAt` 计算，退出重进不丢 |
 | **一人一工位** | `gate.scan` / `gate.open` 先查 `bays where status:'busy' && occupiedBy:userId`：已在其它工位使用中 → 扫码 `reason='other_bay'`（带 `otherBayName`），开门 409 提示「你正在「X」使用中，请先结束后再开其它工位」 |
 | 工位使用中仅本人可开，他人不予开门 | `gate.open`：`busy` 且非本人（`occupiedBy` 或订单归属人）→ 403；`gate.finish` 非本人 → 403 |
+| 一人一工位（下单入口也拦截） | `order.create`：若本人已有进行中工位（`status:'busy' && occupiedBy:userId`）→ 409 提示先结束或改用追加服务；`order.create(addon:true)` 改走 `orderAddItem`（不占新工位）；`gate.open(mode:'addon')` 按本人 busy 工位找订单（传入别的 `bayId` 被忽略） |
 | **本人使用中再次开门 = 只开门** | `mode='reopen'`：只更新 `lastOpenAt/lastOpenBy` 并下发开门；**计费不停止、不重置计时、不重复扣费**；前端洗车页底栏「再次开门」按钮即走此流程 |
-| **结束洗车 = 结算并释放工位** | 洗车页「结束洗车」→ 确认「确定开门？门开后 30 秒自动下落。」→ `gate.finish`：先下发开门（`source:'finish'`），**门开了才结算** → 扣超时费（可扣成欠费）→ 订单 `done`（`price = 起步价 + 超时费`，记 `timeFee / usedSeconds / balanceUsed / giftUsed / debt`）→ 释放工位 → `door_logs mode:'finish'`；桥接失败返回 502，不扣费，可重试 |
+| **一次洗车 = 一张订单** | 追加服务（`order.addItem` / `order.create(addon:true)` / `gate.open(mode:'addon')`）都记到当前进行中订单：`orders.extras`（`{id,serviceId,serviceName,price,qty,amount,time}`）+ `extrasAmount`，**追加时立即扣款**（储值→赠送→欠费，允许扣成负）；不占新工位、不下发开门 |
+| **结束洗车 = 统一结算并释放工位** | 洗车页「结束洗车」→ `gate.open(mode:'finish')`（= `gate.finish`）：先下发**开回原来的门**（`source:'finish'`），**门开了才结算** → 扣 `超时费 + 附加服务`（起步价开门时已扣，不重复扣）→ 订单 `done`（`totalPrice = 起步价 + 超时费 + extrasAmount`、`price` 同步合计，记 `timeFee / usedSeconds / extrasAmount / balanceUsed / giftUsed / debt`）→ 释放工位 → `door_logs mode:'finish'`；桥接失败返回 502，不扣费，可重试 |
+| **进行中自助单不能走订单接口** | `order.finish` / `order.cancel` 对 `gateBilling && status==='in_progress'` 单据返回 409（必须走结束洗车：先开门再结算） |
+| **开门口令已下线** | `door.open` 返回 410「开门口令已停用，请升级小程序后扫码或点工位开门」；页面 `pages/door` 改为提示页（无口令输入），`canGo` 时跳 `pages/gate/gate?bay=<bayId>` |
 | 超时扣成欠费 | `gate.finish` 扣超时费允许扣到负（`debt` 记差额）；之后 `gate.scan` 按 `起步价 + 欠费 - 余额` 给出 `needRecharge`，充值补足前不能再次开门 |
 | 自助洗车没有洗车照片 | `pages/wash/wash`：`isSelf`（`order.gateBilling` 或 `serviceId==='svc_self'` 或名称含「自助」）时隐藏「洗车照片」添加区 |
-| 全部操作留记录 | `door_logs`（`type:'gate'`：userId/bayId/gateId/mode(`start/reopen/finish`)/source/reqId/timeFee/ok/topic/time）+ 审计 `audit_logs`（`gate.open` / `gate.finish`） |
+| 全部操作留记录 | `door_logs`（`type:'gate'`：userId/bayId/gateId/mode(`start/reopen/addon/finish`)/source/reqId/timeFee/ok/topic/time）+ 审计 `audit_logs`（`gate.open` / `gate.finish` / `order.addItem`） |
 
-> 说明：原「订单下单 → 开门口令」流程（`order.create`）保持按次计费、不叠加时长费；起步价 + 超时计费只作用于扫码/点击工位（`orders.gateBilling=true`）。
+> 说明：原「订单下单 → 开门口令」流程已废弃——扫码与点击工位都是 `gate.open`（`source` 仅记 `scan`/`click`），同走 MQTT 开门；普通 `order.create` 仅在本人**未在洗车中**时可用（建 `paid` 单占工位，随后扫码/点工位开门）；本人洗车中下单会被 409 拦住，需改用追加服务（`order.addItem` / `addon:true`）。
 > 「现场排队叫号」入口已在用户端首页隐藏（`goQueue` 保留，后台排号接口不变）。
 
 ### 工位 / 订单字段
@@ -41,6 +46,7 @@
 | `orders` | `billingStartAt` / `startedAt` / `finishedAt` | 计费起点、开始时间、结束时间 |
 | `orders` | `usedSeconds` / `timeFee` / `totalPrice` / `price` | 结束时写入：用时（秒）、超时费、合计（`price` 同步为合计）；开门时先记 `price = 起步价` |
 | `orders` | `balanceUsed` / `giftUsed` / `debt` | 本金/赠金扣款累计（`balanceUsed` 含欠费）、未收欠费 |
+| `orders` | `extras` / `extrasAmount` | 追加服务明细数组 `{id,serviceId,serviceName,price,qty,amount,time}`、累计金额（结束时并入 `settleFee` 与 `totalPrice`） |
 
 ---
 
@@ -48,9 +54,10 @@
 
 | action | 权限 | 入参 | 返回 |
 |---|---|---|---|
-| `gate.scan` | 登录（只读，不写审计） | `{ bayId }` | `{ bayId, bayName, gateId, status, hasPlate, canOpen, mode: 'start'\|'reopen'\|'', reason: ''\|'balance'\|'other_bay'\|'busy'\|'disabled', needRecharge, otherBayName, serviceName, startFee:5, freeSeconds:300, ratePerMin:0.5, basePrice:5, startedAt, usedSeconds, timeFee, currentFee }`；`currentFee` 只在 `mode='reopen'` 时给出当前合计 |
-| `gate.open` | 登录 | `{ bayId, source: 'scan'\|'click' }` | `{ bayId, bayName, gateId, mode: 'start'\|'reopen', reqId, opened: true, orderId, startFee, freeSeconds, ratePerMin, basePrice, timeFee, totalPrice, startedAt, usedSeconds, currentFee }`；失败 400 已停用/项目下架，402 余额不足（`储值余额不足，还需充值 ¥X`），403 他人使用中，409 一人一工位 / 并发被抢，502 下发失败（start 会退款+删单+释放工位） |
-| `gate.finish` | 登录 | `{ bayId }` | `{ bayId, bayName, gateId, mode: 'finish', reqId, opened: true, orderId, startFee, freeSeconds, ratePerMin, usedSeconds, timeFee, totalPrice }`；失败 400 当前没有进行中的洗车，403 非本人，502 下发失败（不结算，可重试） |
+| `gate.scan` | 登录（只读，不写审计） | `{ bayId }` | `{ bayId, bayName, gateId, status, hasPlate, canOpen, mode: 'start'\|'reopen'\|'', reason: ''\|'balance'\|'other_bay'\|'busy'\|'disabled', needRecharge, otherBayName, otherBayId, otherOrderId, orderId, serviceName, startFee:5, freeSeconds:300, ratePerMin:0.5, basePrice:5, startedAt, usedSeconds, timeFee, extrasAmount, totalPrice, currentFee }`；`otherBayId/otherOrderId` 在他人使用中且本人也在别处洗车时给出（提示先结束原订单）；`mode='reopen'` 时 `totalPrice = 5 + 超时费 + extrasAmount` |
+| `gate.open` | 登录 | `{ bayId, source?: 'scan'\|'click', mode?: ''\|'reopen'\|'addon'\|'finish', serviceId?, qty?, addon? }` | 统一入口：`mode` 空/`reopen` → 开门（start/reopen）；`mode:'addon'`（或 `addon:true` + `serviceId`）→ 追加服务到本人当前订单；`mode:'finish'` → 结束洗车统一结算。返回含 `mode, reqId, opened, orderId, bayId, bayName, gateId, startFee, freeSeconds, ratePerMin, timeFee, extrasAmount, extras?, settleFee?, totalPrice, usedSeconds, currentFee`；失败 400 已停用/项目下架/当前没有进行中的洗车，402 余额不足，403 他人使用中，409 一人一工位 / 并发被抢，502 下发失败（start 会退款+删单+释放工位） |
+| `gate.finish` | 登录 | `{ bayId }` | 保留（内部同 `gate.open(mode:'finish')`）：先开回原门再结算；返回同 finish：`{ mode:'finish', opened:true, orderId, usedSeconds, timeFee, extrasAmount, extras, settled, settleFee, totalPrice }`；失败 400 当前没有进行中的洗车，403 非本人，502 下发失败（不结算，可重试） |
+| `order.addItem` | 登录 | `{ serviceId, qty?, bayId? }` | 追加服务到本人进行中的 `gateBilling` 订单（无进行中订单 → 若带 `bayId` 走普通下单，否则 400）：立即扣款、写 `orders.extras/extrasAmount` 原子追加（`_.push` + `_.inc`）；返回 `{ mode:'addon', orderId, bayId, bayName, item, extras, extrasAmount, usedSeconds, timeFee, startFee, totalPrice, currentFee }`；失败 404 服务不存在、400 该服务已下架/当前洗车订单不存在、500 追加失败（已退款补偿） |
 | `gate.ping` | 无需登录（诊断） | `{}` | `{ configured, url, bridgeOk, mqttConnected, gates }`（不回显令牌） |
 
 环境变量（云函数 `api`）：`GATE_BRIDGE_URL`（默认 `http://43.142.248.231:50000`）、`GATE_TOKEN`（必须与服务器 `.env` 一致，**未配置时 `gate.open` / `gate.finish` 直接报错，不会发指令**）。
@@ -62,7 +69,8 @@
 - 部署目录 `/opt/jingjie-gate`，源码在仓库 `deploy/gate/`（`docker compose up -d --build`）
 - 容器：`jj-mosquitto`（1883，账号密码认证，`max_connections 20` / `max_keepalive 120`）、`jj-gate-bridge`（50000，HTTP → MQTT + 日志）
 - 接口：`POST /api/door/open`（Header `X-Gate-Token`）、`GET /api/logs?limit=50`（token）、`GET /health`
-- MQTT 缺省约定：`jingjie/gate/<gate>/cmd` payload `{"cmd":"open","gate":"1","bay":"bay_1","reqId":"GO...","ts":...,"source":"scan|click|finish","user":"u_xxx"}`；回执 `jingjie/gate/<gate>/ack` `{"reqId":"...","ok":true}`（可选）
+- MQTT 缺省约定：`jingjie/gate/<gate>/cmd` payload `{"cmd":"open","gate":"1","bay":"bay_1","reqId":"GO...","ts":...,"source":"scan|click|finish","userId":"u_xxx"}`；回执 `jingjie/gate/<gate>/ack` `{"reqId":"...","ok":true,"value"?}`（可选）
+- **RES value 参数（待设备侧确认）**：老板要求「MQTT 支持 RES 的 value 参数返回」——当前桥接 `server.py` 只把设备 `ack/status` 写日志，未把设备回执的 `value` 回传给云函数；待确认设备回执字段名（`value` 是门状态/结果码）后，在 `deploy/gate/bridge/server.py` 订阅 `+/ack` 时解析 `msg.get('value')` 并在 `/api/door/open` 响应中带回 `value`，云函数 `gateOpen/gateFinish` 存储到 `door_logs`
 - 日志：`/opt/jingjie-gate/data/door_logs.jsonl`（一行一条 JSON，5MB 轮转）
 
 ---
@@ -81,7 +89,8 @@
 
 ## 五、数据与排查
 
-- `door_logs`：`type:'gate'` 为扫码/点击开门记录，`mode` 为 `start`（首次开门）/ `reopen`（再次开门）/ `finish`（结束洗车）；`ok:false` 带 `error`（桥接失败原因）；`timeFee` 为本次结算的超时费
+- `door_logs`：`type:'gate'` 为扫码/点击开门记录，`mode` 为 `start`（首次开门）/ `reopen`（再次开门）/ `addon`（追加服务，无 MQTT 下发）/ `finish`（结束洗车）；`ok:false` 带 `error`（桥接失败原因）；`timeFee` 为本次结算的超时费
+- 统一订单排查：`orders.extras` 记录追加明细；`orders.extrasAmount` 与 `orders.totalPrice` 在结束时核对 = `startFee + timeFee + extrasAmount`
 - 审计中心 → `gate.open`「扫码/点击开门」、`gate.finish`「结束洗车」
 - 现场排查：`curl http://43.142.248.231:50000/health` 看 `mqttConnected`；`GET /api/logs` 看最近开门；`tcb fn invoke api` 调 `gate.ping`
 

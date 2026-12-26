@@ -22,7 +22,9 @@ function coll(name) {
 }
 
 function clone(v) {
-  return v === undefined ? v : JSON.parse(JSON.stringify(v))
+  if (v === undefined) return v
+  if (typeof v === 'object' && v !== null && Object.getOwnPropertySymbols(v).length) return v
+  return JSON.parse(JSON.stringify(v))
 }
 
 /** 命令对象：_.gte(n) / _.inc(n) / _.in(arr) / _.or(...) */
@@ -36,6 +38,7 @@ const command = {
   eq: (v) => cmd('eq', v),
   or: (...args) => cmd('or', args.length === 1 && Array.isArray(args[0]) ? args[0] : args),
   and: (...args) => cmd('and', args.length === 1 && Array.isArray(args[0]) ? args[0] : args),
+  push: (...args) => cmd('push', args.flat()),
 }
 command.aggregate = {}
 
@@ -72,6 +75,8 @@ function applyUpdate(doc, data) {
     const v = data[k]
     if (v && typeof v === 'object' && v[CMD] === 'inc') {
       doc[k] = Number(doc[k] || 0) + Number(v.val)
+    } else if (v && typeof v === 'object' && v[CMD] === 'push') {
+      doc[k] = (Array.isArray(doc[k]) ? doc[k] : []).concat(clone(Array.isArray(v.val) ? v.val : [v.val]))
     } else {
       doc[k] = clone(v)
     }
@@ -687,6 +692,83 @@ async function main() {
   const gfRetry = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_3' } })
   assert(gfRetry.code === 0 && gfRetry.data.timeFee === 1 && gfRetry.data.totalPrice === 6 && coll('users').get('u_user').balance === 14, '重试结束洗车成功：400 秒 → 超时 1 元、合计 6 元、余额 14', JSON.stringify(gfRetry))
   assert(coll('bays').get('bay_3').status === 'idle' && coll('orders').get(gOpen3.data.orderId).status === 'done', '重试后工位释放、订单完成')
+
+  // ---- 2026-12-27 统一订单：一人一工位、下单即追加、结束时统一结算、开回原来的门 ----
+  section('【14b】统一订单：追加服务（order.addItem / gate.open mode=addon）、洗车中不能再下单占别的工位、结束统一结算')
+  seed()
+  currentOpenid = 'oid_user'
+  const realNow14b = Date.now
+  let offset14b = 0
+  Date.now = () => realNow14b() + offset14b
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 200, giftBalance: 0 }))
+  coll('services').set('svc_self_plus', { _id: 'svc_self_plus', name: '自助精洗（加时）', price: 18, duration: 25, status: 'on', sort: 3 })
+  coll('services').set('svc_interior', { _id: 'svc_interior', name: '内饰深度清洁', price: 129, duration: 90, status: 'on', sort: 4 })
+  gateCalls = []
+  const ub1 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(ub1.code === 0 && ub1.data.mode === 'start' && coll('users').get('u_user').balance === 195, '点工位开门：扣起步价 5 → 195', JSON.stringify([ub1.code, coll('users').get('u_user').balance]))
+  assert(JSON.parse(gateCalls[0].opts.body).source === 'click' && JSON.parse(gateCalls[0].opts.body).userId === 'u_user', '点工位开门 MQTT payload 带 source=click 与下发用户', gateCalls[0].opts.body)
+
+  // 已在洗车中：普通下单不能占用别的工位（一个微信用户同一时间只能开一个门）
+  const oOther = await api.main({ action: 'order.create', payload: { serviceId: 'svc_interior', bayId: 'bay_3' } })
+  assert(oOther.code === 409 && coll('bays').get('bay_3').status === 'idle', '已在 1 号工位洗车：order.create 占 3 号工位被拒（409），3 号仍空闲', oOther.code + ' ' + oOther.message)
+  const oAddonFlagB = await api.main({ action: 'order.create', payload: { serviceId: 'svc_interior', bayId: 'bay_3', addon: true } })
+  assert(oAddonFlagB.code === 0 && oAddonFlagB.data.mode === 'addon' && coll('bays').get('bay_3').status === 'idle', 'order.create(addon=true) 走追加到当前订单，不占 3 号工位', JSON.stringify([oAddonFlagB.code, oAddonFlagB.data && oAddonFlagB.data.mode]))
+
+  // 追加服务：立即扣款、记到同一张订单 extras（前面 order.create(addon=true) 已把 129 元内饰清洁加进同一张订单）
+  gateCalls = []
+  const adb1 = await api.main({ action: 'order.addItem', payload: { serviceId: 'svc_self_plus', qty: 1 } })
+  assert(adb1.code === 0 && adb1.data.mode === 'addon' && adb1.data.orderId === ub1.data.orderId, 'order.addItem 追回到同一张进行中订单', JSON.stringify(adb1).slice(0, 200))
+  assert(gateCalls.length === 0, '追加服务不触发开门（不发 MQTT）', gateCalls.length)
+  assert(coll('users').get('u_user').balance === 48, '追加 18 元立即扣款 → 195-129-18=48', coll('users').get('u_user').balance)
+  const oAdd = coll('orders').get(ub1.data.orderId)
+  assert(Array.isArray(oAdd.extras) && oAdd.extras.length === 2 && oAdd.extras[1].serviceId === 'svc_self_plus' && oAdd.extrasAmount === 147, '订单 extras 累计 2 条（内饰 129 + 加时 18）、extrasAmount=147', JSON.stringify([oAdd.extras && oAdd.extras.length, oAdd.extrasAmount]))
+  assert(oAdd.totalPrice === 152, '订单 totalPrice = 起步价 5 + 附加 147 = 152（未超时）', oAdd.totalPrice)
+  const adb2 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', mode: 'addon', serviceId: 'svc_self_plus', qty: 1 } })
+  assert(adb2.code === 0 && adb2.data.mode === 'addon' && adb2.data.extrasAmount === 165, '统一入口 gate.open(mode=addon) 追加 18 → extrasAmount=165', JSON.stringify(adb2).slice(0, 200))
+  assert(coll('users').get('u_user').balance === 30, '追加后余额 30', coll('users').get('u_user').balance)
+  const adOtherB = await api.main({ action: 'order.addItem', payload: { bayId: 'bay_3', serviceId: 'svc_interior', qty: 1 } })
+  assert(adOtherB.code === 0 && adOtherB.data.mode === 'addon' && adOtherB.data.bayId === 'bay_1' && adOtherB.data.extrasAmount === 294, '追加服务始终落在本人正在使用的工位订单（bay_3 参数被忽略）→ extrasAmount 294', JSON.stringify([adOtherB.code, adOtherB.data && adOtherB.data.mode, adOtherB.data && adOtherB.data.bayId, adOtherB.data && adOtherB.data.extrasAmount]))
+
+  // 使用中的人再点别的工位：提示先结束原订单
+  const sOtherBay = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_2' } })
+  assert(sOtherBay.data.canOpen === false && sOtherBay.data.reason === 'other_bay' && sOtherBay.data.otherBayName === '1号工位' && sOtherBay.data.otherOrderId === ub1.data.orderId, '点其它工位：reason=other_bay 且给出原订单号（提示先结束）', JSON.stringify(sOtherBay.data))
+  const sMine = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(sMine.data.mode === 'reopen' && sMine.data.orderId === ub1.data.orderId && sMine.data.extrasAmount === 294 && sMine.data.totalPrice === 299, '扫本人工位：mode=reopen，含附加服务合计 5 + 294 = 299', JSON.stringify(sMine.data))
+
+  // 结束洗车：统一结算 起步价 5 + 超时费（600 秒 → 5 分钟超时 → 2.5）+ 附加服务 147 = 154.5；本次扣 149.5；先开回原门
+  offset14b += 600000
+  gateCalls = []
+  const finB = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', mode: 'finish' } })
+  assert(finB.code === 0 && finB.data.mode === 'finish' && finB.data.opened === true, 'gate.open(mode=finish) 结束洗车成功', JSON.stringify(finB).slice(0, 200))
+  assert(gateCalls.length === 1 && JSON.parse(gateCalls[0].opts.body).gate === '1' && JSON.parse(gateCalls[0].opts.body).source === 'finish', '结束洗车先开回原来的门（gate=1，source=finish）', gateCalls.length)
+  assert(finB.data.timeFee === 2.5 && finB.data.extrasAmount === 294 && finB.data.settleFee === 296.5 && finB.data.totalPrice === 301.5, '结束结算：超时费 2.5 + 附加 294 = 本次扣 296.5，合计 301.5', JSON.stringify(finB.data))
+  assert(coll('users').get('u_user').balance === -395.5, '余额 -99 不够 296.5 → 扣成欠费 -395.5（allowNegative）', coll('users').get('u_user').balance)
+  const oFinB = coll('orders').get(ub1.data.orderId)
+  assert(oFinB.status === 'done' && oFinB.totalPrice === 301.5 && oFinB.price === 301.5 && oFinB.timeFee === 2.5 && oFinB.usedSeconds === 600 && oFinB.debt > 0, '订单 done：合计 301.5、超时费 2.5、用时 600 秒、记欠费', JSON.stringify([oFinB.status, oFinB.totalPrice, oFinB.timeFee, oFinB.usedSeconds, oFinB.debt]))
+  assert(coll('bays').get('bay_1').status === 'idle' && coll('bays').get('bay_1').occupiedBy === null && coll('bays').get('bay_1').orderId === null, '结束后工位释放')
+
+  // 旧口令接口已停用
+  const legacyB = await api.main({ action: 'door.open', payload: { orderId: ub1.data.orderId } })
+  assert(legacyB.code === 410, 'door.open 旧口令接口已下线（410）', legacyB.code)
+  // 进行中的自助单不能走 order.finish / order.cancel 跳过「开回原门 + 结算」
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 30, giftBalance: 0 }))
+  const ub2 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  const of2B = await api.main({ action: 'order.finish', payload: { orderId: ub2.data.orderId } })
+  assert(of2B.code === 409, '进行中的自助单 order.finish 被拒（409，须走结束洗车）', of2B.code)
+  const oc2B = await api.main({ action: 'order.cancel', payload: { orderId: ub2.data.orderId } })
+  assert(oc2B.code === 409, '进行中的自助单 order.cancel 被拒（409，须结束洗车开门结算）', oc2B.code)
+  const fin2B = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', mode: 'finish' } })
+  assert(fin2B.code === 0 && fin2B.data.totalPrice === 5 && coll('users').get('u_user').balance === 25, '未超时未追加：合计 5 元（起步价开门已扣，结束不再扣）', JSON.stringify([fin2B.code, fin2B.data && fin2B.data.totalPrice, coll('users').get('u_user').balance]))
+
+  // 3 个门都支持：gateId 来自 bays.gateId / bay_N
+  gateCalls = []
+  const g2B = await api.main({ action: 'gate.open', payload: { bayId: 'bay_2', source: 'scan' } })
+  assert(g2B.code === 0 && JSON.parse(gateCalls[0].opts.body).gate === '2', '2 号工位 → MQTT gate=2（3 个门都支持）', JSON.stringify(g2B.code))
+  await api.main({ action: 'gate.finish', payload: { bayId: 'bay_2' } })
+  const g3B = await api.main({ action: 'gate.open', payload: { bayId: 'bay_3', source: 'click' } })
+  assert(g3B.code === 0 && JSON.parse(gateCalls[gateCalls.length - 1].opts.body).gate === '3', '3 号工位 → MQTT gate=3', JSON.stringify(g3B.code))
+  await api.main({ action: 'gate.finish', payload: { bayId: 'bay_3' } })
+  Date.now = realNow14b
 
   // 诊断接口 gate.ping：配置了令牌且桥接可达
   const gp = await api.main({ action: 'gate.ping', payload: {} })
