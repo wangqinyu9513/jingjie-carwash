@@ -940,11 +940,76 @@ function gateOpen(p) {
 }
 
 /**
+ * 结束洗车结算页数据（本地同构，云端 gate.checkout）
+ * 返回 { orderId, bayId, bayName, gateId, startFee, usedSeconds, timeFee, extrasAmount, extras,
+ *        totalPrice, settleFee, balance, giftBalance, totalBalance, wxpayEnabled }
+ */
+function gateCheckout(p) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === p.bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+  if (bay.status !== 'busy') fail('NO_ACTIVE', '当前没有进行中的洗车')
+  const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
+  const mine = (bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId)
+  if (!mine) fail('FORBIDDEN', '只能结束自己正在使用的工位')
+  const u = db.users[p.userId] || {}
+  const t = now()
+  const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const startFee = order && order.startFee != null ? Number(order.startFee) : GATE_BILLING.startFee
+  const timeFee = calcGateOvertimeFee(usedSeconds)
+  const extras = order && Array.isArray(order.extras) ? order.extras : []
+  const extrasAmount = round2(Number(order && order.extrasAmount != null ? order.extrasAmount : extras.reduce((s2, x) => s2 + Number(x.amount || 0), 0)))
+  return {
+    orderId: order ? order.id : null,
+    bayId: bay.id,
+    bayName: bay.name,
+    gateId: gateIdOf(bay),
+    startFee,
+    usedSeconds,
+    timeFee,
+    extrasAmount,
+    extras: clone(extras),
+    totalPrice: round2(startFee + timeFee + extrasAmount),
+    settleFee: round2(timeFee + extrasAmount),
+    balance: Number(u.balance || 0),
+    giftBalance: Number(u.giftBalance || 0),
+    totalBalance: round2(Number(u.balance || 0) + Number(u.giftBalance || 0)),
+    // 本地演示模式没有商户号：微信支付不可用（与云端未配置 WX_MCH_ID 时一致）
+    wxpayEnabled: false,
+  }
+}
+
+/**
+ * 微信支付结算确认（本地演示同构：无商户号，仅做参数校验；云端会核销 prepay 记录）
+ */
+function gatePayConfirm(p) {
+  if (!p || !p.settleOrderId) fail('PARAM', '缺少结算单号')
+  if (!p.bayId) fail('PARAM', '缺少工位参数')
+  fail('PAY_NOT_CONFIGURED', '微信支付未配置，请改用储值余额支付')
+}
+
+/**
  * 结束洗车（与云端 gate.finish 同构）：
  *   一次洗车一张订单：合计 = 起步价 5 + 超时费（0.5 元/分钟，不足 1 分钟按 1 分钟）+ 附加服务（extrasAmount）
  *   本次扣款 = 超时费 + 附加服务（起步价开门时已扣），可扣成欠费 → 订单 done → 释放工位（门已开回）
  */
 function gateFinish(p) {
+  if (p && p.payMethod === 'wxpay') {
+    const dbW = read()
+    const bayW = dbW.bays.find((b) => b.id === p.bayId)
+    if (!bayW) fail('BAY_NOT_FOUND', '工位不存在')
+    if (bayW.status !== 'busy') fail('NO_ACTIVE', '当前没有进行中的洗车')
+    const tW = now()
+    const rawStartW = bayW.startedAt || null
+    const usedW = rawStartW ? Math.max(0, Math.floor((tW - rawStartW) / 1000)) : 0
+    const orderW = bayW.orderId ? dbW.orders.find((o) => o.id === bayW.orderId) : null
+    const extrasW = orderW && Array.isArray(orderW.extras) ? orderW.extras : []
+    const extrasAmtW = round2(Number(orderW && orderW.extrasAmount != null ? orderW.extrasAmount : extrasW.reduce((s2, x) => s2 + Number(x.amount || 0), 0)))
+    const settleW = round2(calcGateOvertimeFee(usedW) + extrasAmtW)
+    // 本地演示无商户号：无法预下单，统一提示改用储值
+    if (settleW > 0) fail('PAY_NOT_CONFIGURED', '微信支付未配置，请改用储值余额支付')
+  }
   const db = read()
   const bay = db.bays.find((b) => b.id === p.bayId)
   if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
@@ -2110,6 +2175,8 @@ module.exports = {
   gateScan,
   gateOpen,
   gateFinish,
+  gateCheckout,
+  gatePayConfirm,
   addOrderItem,
   createBooking,
   adminBookings,

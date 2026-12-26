@@ -1,0 +1,72 @@
+<view class="page-wrap page-wrap--with-bar" wx:if="{{loaded}}">
+
+  <!-- 计费项目订单：本次洗车累计明细 -->
+  <view class="settle-hero">
+    <view class="settle-hero__label">本次洗车合计</view>
+    <view class="settle-hero__total"><text class="settle-hero__symbol">¥</text><text class="settle-hero__num">{{totalText}}</text></view>
+    <view class="settle-hero__sub">{{bayName}} · 用时 {{usedText}}</view>
+  </view>
+
+  <!-- 计费明细 -->
+  <view class="card">
+    <view class="section-head">
+      <text class="section-title">计费项目</text>
+      <text class="section-more">一次洗车一张订单</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">起步价（含 5 分钟，开门已扣）</text>
+      <text class="t-sub">¥{{startFeeText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">超时费（0.5 元/分钟）</text>
+      <text class="t-sub">¥{{timeFeeText}}</text>
+    </view>
+    <view class="info-row" wx:for="{{extras}}" wx:key="id">
+      <text class="t-muted">附加服务 · {{item.serviceName}}{{item.qty > 1 ? ' ×' + item.qty : ''}}</text>
+      <text class="t-sub">¥{{item.amountText}}</text>
+    </view>
+    <view class="info-row" wx:if="{{!extras.length}}">
+      <text class="t-muted">附加服务</text>
+      <text class="t-sub">¥0.00</text>
+    </view>
+    <view class="info-row">
+      <text class="t-title">本次应付（起步价已扣）</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{settleText}}</text></text>
+    </view>
+  </view>
+
+  <!-- 支付方式：默认储值余额；也可直接选微信支付 -->
+  <view class="section-head">
+    <text class="section-title">结算方式</text>
+  </view>
+  <view class="card card--tight">
+    <view class="pay-row" data-way="balance" bindtap="onPayWay">
+      <view class="radio {{payWay === 'balance' ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="t-title">储值余额</view>
+        <view class="t-muted mt8">可用 ¥{{totalBalanceText}}（储值 ¥{{balanceText}} + 赠送 ¥{{giftText}}）</view>
+      </view>
+      <text class="tag tag--ok" wx:if="{{balanceEnough}}">足够</text>
+      <text class="tag tag--warn" wx:else>不足</text>
+    </view>
+    <view class="divider"></view>
+    <view class="pay-row" data-way="wxpay" bindtap="onPayWay">
+      <view class="radio {{payWay === 'wxpay' ? 'is-checked' : ''}}"></view>
+      <view class="flex1">
+        <view class="t-title">微信支付</view>
+        <view class="t-muted mt8">本次应付 ¥{{settleText}}，单次支付</view>
+      </view>
+      <text class="tag" wx:if="{{!wxpayEnabled}}">未开通</text>
+    </view>
+  </view>
+
+  <view class="t-tiny policy">确认后门自动打开（门开后 30 秒自动下落）；结算完成后可在订单详情查看明细。</view>
+</view>
+
+<view class="bar" wx:if="{{loaded}}">
+  <view class="flex1">
+    <view class="t-tiny">本次应付</view>
+    <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{settleText}}</text></text>
+  </view>
+  <view class="btn-primary bar__btn {{canSubmit ? '' : 'is-disabled'}}" bindtap="onConfirm">{{submitting ? '处理中…' : '确认支付并开门'}}</view>
+</view>

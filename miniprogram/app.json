@@ -14,6 +14,7 @@
     "pages/service-detail/service-detail",
     "pages/gallery/gallery",
     "pages/wash/wash",
+    "pages/settle/settle",
     "pages/login/login",
     "pages/staff/staff",
     "pages/messages/messages"

@@ -639,6 +639,28 @@ store.reset()
   assertEqual(finViaOpen.totalPrice, 5 + 129, '未超时：合计 = 起步价 5 + 附加服务 129')
   assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '统一入口结束后释放工位')
 
+  // 12) 结束洗车结算页数据 gateCheckout（隔离子表）
+  store.upsertUser({ id: 'u_ck', nickName: '结算页用户', balance: 30, giftBalance: 5 })
+  const ckOpen = store.gateOpen({ userId: 'u_ck', bayId: 'bay_3', source: 'click' })
+  offset += 320000
+  store.gateOpen({ userId: 'u_ck', bayId: 'bay_3', mode: 'addon', serviceId: 'svc_self_plus' })
+  const ck = store.gateCheckout({ userId: 'u_ck', bayId: 'bay_3' })
+  assertEqual(ck.bayId, 'bay_3', 'gateCheckout 返回工位')
+  assertEqual(ck.usedSeconds, 320, 'gateCheckout 已用 320 秒')
+  assertEqual(ck.timeFee, 0.5, 'gateCheckout 超时费 0.5')
+  assertEqual(ck.extrasAmount, 18, 'gateCheckout 附加服务 18')
+  assertEqual(ck.settleFee, 18.5, 'gateCheckout 本次应付 = 超时 0.5 + 附加 18')
+  assertEqual(ck.totalPrice, 23.5, 'gateCheckout 合计 = 起步价 5 + 0.5 + 18')
+  assertEqual(ck.extras.length, 1, 'gateCheckout 返回附注明细')
+  assertEqual(ck.balance, 7, 'gateCheckout 余额（30 - 5 起步 - 18 追加 = 7）')
+  assertEqual(ck.totalBalance, 12, 'gateCheckout 总余额（含赠金 5）')
+  assertEqual(ck.wxpayEnabled, false, '本地演示 wxpayEnabled=false')
+  assertEqual(ck.orderId, ckOpen.orderId, 'gateCheckout orderId 与本次开门订单一致')
+  expectThrow(() => store.gateCheckout({ userId: 'u_other', bayId: 'bay_3' }), 'FORBIDDEN', 'gateCheckout 他人不可查看')
+  expectThrow(() => store.gateFinish({ userId: 'u_ck', bayId: 'bay_3', payMethod: 'wxpay' }), 'PAY_NOT_CONFIGURED', '本地演示微信支付不可用')
+  store.gateFinish({ userId: 'u_ck', bayId: 'bay_3' })
+  expectThrow(() => store.gateCheckout({ userId: 'u_ck', bayId: 'bay_3' }), 'NO_ACTIVE', '结束后 gateCheckout 被拒')
+
   Date.now = realNow
   store.reset()
 }

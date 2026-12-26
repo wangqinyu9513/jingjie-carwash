@@ -122,6 +122,7 @@ const READ_ONLY_ACTIONS = new Set([
   'user.profile',
   'home.summary',
   'gate.scan',
+  'gate.checkout',
   'gate.ping',
   'backup.export',
   'order.list',
@@ -1048,10 +1049,21 @@ async function gateOpen(payload, user) {
  *   2) 先下发「开回原来的门」（source=finish），门没开就不结算、可重试
  *   3) 订单是「一次洗车的总账」：附加服务（order.addItem / 普通下单接入）累计到 extrasAmount，结束时统一结算
  *      合计 = 起步价 5 + 超时费（0.5 元/分钟）+ 附加服务；扣款顺序 储值 → 赠送 → 欠费（debt）
+ *
+ * 结算支付方式 payMethod：
+ *   - balance（默认）：扣储值余额（不足扣成欠费）
+ *   - wxpay：本次应付 settle 走微信支付，分两段：
+ *       ① gate.finish(payMethod:'wxpay', prepay:true) 只做统一下单，返回 payment 参数（不扣款、不开门、订单不动）
+ *       ② 前端 wx.requestPayment 付款成功后，再调 gate.finish(payMethod:'wxpay', settleOrderId, paid:true) 开门 + 结算
+ *     服务端用 settings.collection('settings').doc('wxpay_'+settleOrderId) 记录「已付款待结算」的 prepay 单号；
+ *     未付款（未回调也未核销）不允许开门结算，避免「不付款也能开门」。settle=0 时 wxpay 等同 balance（无需支付）。
+ *     微信支付回调下发的 pay-notify 云函数会核销该记录（resultCode=SUCCESS 时写 paidAt）。
  */
 async function gateFinish(payload, user) {
   const bayId = payload.bayId
   if (!bayId) return fail(400, '缺少工位参数')
+  // 结束结算支付方式：balance（默认，储值/赠送/欠费）| wxpay（本次应付 settle 走微信支付，需商户号）
+  const payMethod = payload.payMethod === 'wxpay' ? 'wxpay' : 'balance'
   const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '工位不存在')
   const bay = res.data
@@ -1076,7 +1088,61 @@ async function gateFinish(payload, user) {
   const extras = Array.isArray(order && order.extras) ? order.extras : []
   const extrasAmount = round2(Number(order && order.extrasAmount != null ? order.extrasAmount : extras.reduce((s, x) => s + Number(x.amount || 0), 0)))
   const totalPrice = round2(startFee + overtimeFee + extrasAmount)
+  const settle = round2(overtimeFee + extrasAmount)
   const reqId = makeNo('GF')
+
+  // ---------- 微信支付：第一段（预下单，不扣款、不开门、订单/工位不动）----------
+  // 返回 payment 参数给前端拉起支付；真正结算在第二段（paid 回调/前端确认已付）
+  if (payMethod === 'wxpay' && settle > 0 && !payload.paid) {
+    if (!process.env.WX_MCH_ID) return fail(503, '微信支付未配置，请改用储值余额支付')
+    const settleOrderId = makeNo('GS')
+    const payment = await createWxPayment({
+      openid: user._openid,
+      orderId: settleOrderId,
+      totalFee: Math.round(settle * 100),
+      description: `净界洗车-结束结算-¥${settle.toFixed(2)}`,
+    })
+    if (!payment) return fail(502, '微信支付下单失败，请稍后重试或改用储值余额')
+    // 记录待核销的 prepay 单：只有已付款的结算单才允许开门结算
+    await db.collection(C.SETTINGS).doc('wxpay_' + settleOrderId).set({
+      data: {
+        type: 'gate_settle',
+        settleOrderId,
+        bayId,
+        orderId: orderId || '',
+        userId: user._id,
+        amount: settle,
+        status: 'pending',
+        createdAt: t,
+      },
+    }).catch(() => {})
+    return ok({
+      bayId,
+      bayName: bay.name,
+      gateId,
+      mode: 'prepay',
+      payMethod: 'wxpay',
+      settleOrderId,
+      payment,
+      settleFee: settle,
+      totalPrice,
+      usedSeconds,
+      timeFee: overtimeFee,
+      extrasAmount,
+      extras,
+    })
+  }
+
+  // 第二段：wxpay 且 settle>0 时，必须带上已付款的 settleOrderId（且服务端有 pending/paid 记录）
+  let wxpayOrderId = ''
+  if (payMethod === 'wxpay' && settle > 0) {
+    if (!payload.settleOrderId) return fail(400, '缺少微信支付结算单号，请重新发起支付')
+    const sr = await db.collection(C.SETTINGS).doc('wxpay_' + payload.settleOrderId).get().catch(() => null)
+    const sdoc = sr && sr.data ? sr.data : null
+    const okPay = !!(sdoc && sdoc.status === 'paid' && sdoc.userId === user._id && sdoc.bayId === bayId && round2(Number(sdoc.amount || 0)) === settle)
+    if (!okPay) return fail(402, '微信支付尚未完成确认，暂不能开门结算（请稍后重试或改用储值余额）')
+    wxpayOrderId = payload.settleOrderId
+  }
 
   // 先开门，门开了才结算（扫码开门 / 点工位 / 结束洗车 都是同一条 MQTT 开门指令）
   const bridge = await postGateBridge('/api/door/open', {
@@ -1098,9 +1164,9 @@ async function gateFinish(payload, user) {
   }
 
   // 结算：只扣本次新增（超时费 + 附加服务）；起步价开门时已扣
-  const settle = round2(overtimeFee + extrasAmount)
+  // wxpay：本次 settle 已走微信支付，不再扣储值
   let paid = { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
-  if (settle > 0) {
+  if (settle > 0 && !wxpayOrderId) {
     const parts = []
     if (overtimeFee > 0) parts.push(`超时费 ${Math.max(1, Math.ceil((usedSeconds - GATE_BILLING.freeSeconds) / 60))} 分钟`)
     if (extrasAmount > 0) parts.push(`附加服务 ¥${extrasAmount.toFixed(2)}`)
@@ -1121,6 +1187,10 @@ async function gateFinish(payload, user) {
           timeFee: overtimeFee,
           totalPrice,
           price: totalPrice,
+          // 订单 payMethod 仍记「这张单的起步价扣款方式」；结束结算另记 settlePayMethod / wxpay 已付金额
+          settlePayMethod: wxpayOrderId ? 'wxpay' : 'balance',
+          wxpayOrderId: wxpayOrderId || '',
+          wxpayPaid: wxpayOrderId ? settle : 0,
           balanceUsed: round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0)),
           giftUsed: round2(Number(order.giftUsed || 0) + (paid.ok ? paid.useGift : 0)),
           debt: round2(Number(order.debt || 0) + (paid.ok ? paid.debt : 0)),
@@ -1146,15 +1216,24 @@ async function gateFinish(payload, user) {
     data: {
       _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
       source: 'finish', reqId, ok: true, topic: (bridge && bridge.topic) || '',
-      timeFee: overtimeFee, extrasAmount, totalPrice, time: t,
+      timeFee: overtimeFee, extrasAmount, totalPrice, payMethod: wxpayOrderId ? 'wxpay' : 'balance',
+      time: t,
     },
   })
+
+  // 已结算的 prepay 记录标记 done（防止重复使用）
+  if (wxpayOrderId) {
+    await db.collection(C.SETTINGS).doc('wxpay_' + wxpayOrderId).update({
+      data: { status: 'done', doneAt: t },
+    }).catch(() => {})
+  }
 
   return ok({
     bayId,
     bayName: bay.name,
     gateId,
     mode: 'finish',
+    payMethod: wxpayOrderId ? 'wxpay' : 'balance',
     reqId,
     opened: true,
     orderId: orderId || null,
@@ -1277,6 +1356,88 @@ async function orderAddItem(payload, user) {
     startFee: Number(order.startFee || GATE_BILLING.startFee),
     totalPrice,
     currentFee: totalPrice,
+  })
+}
+
+/**
+ * 微信支付结算确认（2026-12-27 新增）：前端 wx.requestPayment 成功后调用，核销 prepay 记录为 paid。
+ * 说明：
+ *   - 只认「服务端记录存在 + 金额一致 + 本人 + 同工位」的 prepay 单
+ *   - 正常到账由 pay-notify 回调标记 paid；本接口直接置 paid（前端支付成功 = 用户已完成付款，云开发支付回调可靠但可能延迟）
+ *     这样回调未到时用户不必等待；若回调晚到，pay-notify 看到 status=paid 会幂等跳过
+ *   - 调用后由前端再调 gate.finish(payMethod:'wxpay', settleOrderId, paid:true) 开门结算
+ */
+async function gatePayConfirm(payload, user) {
+  const { settleOrderId, bayId } = payload || {}
+  if (!settleOrderId || !bayId) return fail(400, '缺少结算单参数')
+  const ref = db.collection(C.SETTINGS).doc('wxpay_' + settleOrderId)
+  const r = await ref.get().catch(() => null)
+  const doc = r && r.data ? r.data : null
+  if (!doc) return fail(404, '结算单不存在，请重新发起支付')
+  if (doc.userId !== user._id) return fail(403, '无权操作该结算单')
+  if (doc.bayId !== bayId) return fail(400, '结算单与工位不匹配')
+  if (doc.status === 'done') return ok({ settleOrderId, status: 'done' })
+  if (doc.status !== 'pending' && doc.status !== 'paid') {
+    return fail(400, '该结算单状态异常，请重新发起支付')
+  }
+  if (doc.status === 'pending') {
+    await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + settleOrderId, status: 'pending' })
+      .update({ data: { status: 'paid', paidAt: now(), paidBy: 'client_confirm' } })
+      .catch(() => {})
+  }
+  return ok({ settleOrderId, status: 'paid', amount: Number(doc.amount || 0) })
+}
+
+/**
+ * 结束洗车结算页数据（只读，2026-12-27 新增）
+ *   用户点「结束洗车」→ 先跳到计费项目订单页（本接口数据）→ 选支付方式 → 确认支付 → gateFinish 开门结算。
+ *   返回：{ orderId, bayId, bayName, gateId, startFee, usedSeconds, timeFee, extrasAmount, extras,
+ *           totalPrice, settleFee（本次应付 = 超时费 + 附加服务）, balance, giftBalance, totalBalance,
+ *           wxpayEnabled（是否配置了商户号）}
+ */
+async function gateCheckout(payload, user) {
+  const bayId = payload.bayId
+  if (!bayId) return fail(400, '缺少工位参数')
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  if (bay.status !== 'busy') return fail(400, '当前没有进行中的洗车')
+  const orderId = bay.orderId || null
+  let order = null
+  if (orderId) {
+    const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+    order = or && or.data ? or.data : null
+  }
+  const mine = !!((bay.occupiedBy && bay.occupiedBy === user._id) || (order && order.userId === user._id))
+  if (!mine) return fail(403, '只能结束自己正在使用的工位')
+
+  const t = now()
+  const rawStart = bay.startedAt || (order && (order.billingStartAt || order.startedAt)) || null
+  const usedSeconds = rawStart ? Math.max(0, Math.floor((t - rawStart) / 1000)) : 0
+  const startFee = order && order.startFee != null ? Number(order.startFee) : GATE_BILLING.startFee
+  const timeFee = calcGateOvertimeFee(usedSeconds)
+  const extras = Array.isArray(order && order.extras) ? order.extras : []
+  const extrasAmount = round2(Number(order && order.extrasAmount != null ? order.extrasAmount : extras.reduce((s, x) => s + Number(x.amount || 0), 0)))
+  const settleFee = round2(timeFee + extrasAmount)
+  const totalPrice = round2(startFee + timeFee + extrasAmount)
+  const fu = await freshUser(user._id)
+
+  return ok({
+    orderId,
+    bayId,
+    bayName: bay.name,
+    gateId: gateIdOf(bay),
+    startFee,
+    usedSeconds,
+    timeFee,
+    extrasAmount,
+    extras,
+    totalPrice,
+    settleFee,
+    balance: fu ? Number(fu.balance || 0) : 0,
+    giftBalance: fu ? Number(fu.giftBalance || 0) : 0,
+    totalBalance: fu ? round2(Number(fu.balance || 0) + Number(fu.giftBalance || 0)) : 0,
+    wxpayEnabled: !!process.env.WX_MCH_ID,
   })
 }
 
@@ -2785,6 +2946,8 @@ const ROUTES = {
   // gate.open：统一开门/洗车入口（payload.mode: 空|'reopen'=开门 / 'addon'=追加服务 / 'finish'=结束洗车）；扫码(source=scan)与点工位(source=click)共用
   'gate.open': auth(gateOpen),
   'gate.finish': auth(gateFinish),
+  'gate.checkout': auth(gateCheckout),
+  'gate.payConfirm': auth(gatePayConfirm),
   'gate.ping': gatePing,
   'backup.export': backupExport,
   'booking.create': auth(bookingCreate),

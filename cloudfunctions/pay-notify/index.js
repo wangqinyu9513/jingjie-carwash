@@ -39,6 +39,31 @@ exports.main = async (event = {}) => {
     return { errcode: 0, errmsg: 'ignored' }
   }
 
+  // ---- 结束洗车微信支付结算单核销（gate.finish payMethod:'wxpay' 预下单）----
+  // 记录 key：settings / wxpay_<settleOrderId>，status: pending → paid（仅回调 SUCCESS 才写 paid，防未付款开门）
+  // 金额必须与下单一致（单位：分），用户/工位由下单时记录，不信任回调传参
+  const settleRef = db.collection(C.SETTINGS).doc('wxpay_' + outTradeNo)
+  const settleRes = await settleRef.get().catch(() => null)
+  const settleDoc = settleRes && settleRes.data ? settleRes.data : null
+  if (settleDoc && settleDoc.type === 'gate_settle') {
+    const expectSettle = Math.round(Number(settleDoc.amount || 0) * 100)
+    if (Number(totalFee) !== expectSettle) {
+      console.error('[pay-notify] 洗车结算金额不匹配', { totalFee, expectSettle, outTradeNo })
+      await settleRef.update({ data: { status: 'amount_mismatch', note: `回调 ${totalFee} 分 ≠ 下单 ${expectSettle} 分` } }).catch(() => {})
+      return { errcode: 0, errmsg: 'amount mismatch' }
+    }
+    // 幂等：只有 pending 才核销为 paid；重复回调不重复改状态
+    const lock = await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + outTradeNo, status: 'pending' }).update({
+      data: { status: 'paid', transactionId: transactionId || '', paidAt: Date.now() },
+    })
+    if (lock && lock.stats && lock.stats.updated > 0) {
+      console.log('[pay-notify] 洗车结算支付成功', { outTradeNo, amount: settleDoc.amount })
+    } else {
+      console.log('[pay-notify] 洗车结算支付回调已处理', outTradeNo)
+    }
+    return { errcode: 0, errmsg: 'ok' }
+  }
+
   // 找到待处理的充值记录
   const logs = await db
     .collection(C.BALANCE_LOGS)

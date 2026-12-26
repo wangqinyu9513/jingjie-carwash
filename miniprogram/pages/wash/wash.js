@@ -19,7 +19,6 @@ Page({
     orderId: '',
     order: {},
     running: false,
-    isOvertime: false,
     elapsedText: '00:00',
     elapsedSeconds: 0,
     fee: START_FEE,
@@ -37,7 +36,9 @@ Page({
     extrasAmountText: '0.00',
     startFeeText: '5.00',
     services: [],
-    addOpen: false,
+    // 附加服务菜单默认展开（电子菜单样式，每项带「＋」按钮）
+    addOpen: true,
+    servicesLoaded: false,
   },
 
   onLoad(options) {
@@ -73,7 +74,9 @@ Page({
         !!order.gateBilling ||
         order.serviceId === 'svc_self' ||
         /自助/.test(String(order.serviceName || ''))
-      const extras = Array.isArray(order.extras) ? order.extras : []
+      const extras = (Array.isArray(order.extras) ? order.extras : []).map((x) =>
+        Object.assign({}, x, { amountText: util.money(Number(x.amount || 0)) })
+      )
       this.setData({
         order,
         running: order.status === 'in_progress',
@@ -85,6 +88,10 @@ Page({
         startFeeText: util.money(Number(order.startFee != null ? order.startFee : START_FEE)),
         startTimeText: order.startedAt ? this.hhmm(order.startedAt) : '--:--',
       })
+      // 附加服务菜单默认展开：进入洗车页即加载可追加的服务列表（不含自助精洗本身）
+      if (order.status === 'in_progress' && order.gateBilling) {
+        this.loadServices()
+      }
       if (order.status === 'in_progress' && order.startedAt) {
         this.startTimer()
       } else {
@@ -96,7 +103,6 @@ Page({
           elapsedText: this.formatElapsed(sec),
           fee,
           feeText: util.money(fee),
-          isOvertime: sec > FREE_SECONDS,
           progress: 100,
         })
       }
@@ -122,7 +128,6 @@ Page({
         elapsedText: this.formatElapsed(sec),
         fee,
         feeText: util.money(fee),
-        isOvertime: sec > FREE_SECONDS,
         progress: Math.min(100, Math.round((sec / FREE_SECONDS) * 100)),
       })
     }
@@ -227,17 +232,18 @@ Page({
       util.toast('该订单不支持追加服务')
       return
     }
-    if (this.data.addOpen) {
-      this.setData({ addOpen: false })
-      return
-    }
+    const next = !this.data.addOpen
+    this.setData({ addOpen: next })
+    if (next) this.loadServices()
+  },
+
+  /** 加载可追加的服务菜单（不含自助精洗本身）：只拉一次 */
+  async loadServices() {
+    if (this.data.servicesLoaded || this.data.services.length) return
     try {
-      if (!this.data.services.length) {
-        const catalog = await db.getCatalog()
-        const list = (catalog.services || []).filter((s) => s.id !== 'svc_self' && s.id !== 'svc_self_plus')
-        this.setData({ services: list })
-      }
-      this.setData({ addOpen: true })
+      const catalog = await db.getCatalog()
+      const list = (catalog.services || []).filter((s) => s.id !== 'svc_self' && s.id !== 'svc_self_plus')
+      this.setData({ services: list, servicesLoaded: true })
     } catch (e) {
       util.toast((e && e.message) || '服务列表加载失败')
     }
@@ -248,17 +254,19 @@ Page({
     const order = this.data.order
     if (!svc || !order) return
     if (this.data.busy) return
-    const yes = await util.confirm(`追加「${svc.name}」¥${util.money(svc.price)}？费用加到本次洗车订单，结束洗车时一并结算。`, '追加服务')
+    const yes = await util.confirm(`是否追加「${svc.name}」¥${util.money(svc.price)}？\n费用加到本次洗车订单，结束洗车时一并结算。`, '追加服务')
     if (!yes) return
     this.setData({ busy: true })
     wx.showLoading({ title: '提交中', mask: true })
     try {
       const r = await db.addOrderItem({ userId: auth.userId() || 'u_demo_001', serviceId: svc.id, qty: 1 })
       wx.hideLoading()
+      const newExtras = (r.extras || this.data.extras || []).map((x) =>
+        Object.assign({}, x, { amountText: util.money(Number(x.amount || 0)) })
+      )
       this.setData({
         busy: false,
-        addOpen: false,
-        extras: r.extras || this.data.extras,
+        extras: newExtras,
         extrasAmount: Number(r.extrasAmount || 0),
         extrasAmountText: util.money(Number(r.extrasAmount || 0)),
       })
@@ -273,37 +281,30 @@ Page({
 
   /* ---------------- 结束洗车 ---------------- */
 
+  /**
+   * 结束洗车（2026-12-27 改版）：
+   *   自助计时单 → 跳「结束洗车结算页」pages/settle（计费项目订单 + 选储值/微信支付 + 确认支付后开门）
+   *   普通订单 → 仍走原「确认完成」流程
+   */
   async onFinish() {
     const order = this.data.order
     if (!order || !order.id) return
     const isGate = !!order.gateBilling
-    const extrasAmount = Number(this.data.extrasAmount || 0)
-    const feeNow = calcFee(this.data.elapsedSeconds, extrasAmount)
-    const yes = await util.confirm(
-      isGate
-        ? `结束将开门（门开后 30 秒自动下落），并结算本次洗车：计时合计约 ¥${util.money(feeNow)}${extrasAmount > 0 ? `（含附加服务 ¥${util.money(extrasAmount)}）` : ''}。确定结束？`
-        : '确认洗车已完成？结束后工位将释放。',
-      '结束洗车'
-    )
+    if (isGate && order.bayId) {
+      wx.navigateTo({ url: `/pages/settle/settle?bayId=${order.bayId}&orderId=${order.id}` })
+      return
+    }
+    const yes = await util.confirm('确认洗车已完成？结束后工位将释放。', '结束洗车')
     if (!yes) return
 
     wx.showLoading({ title: '结算中', mask: true })
     try {
-      if (isGate && order.bayId) {
-        const r = await db.gateFinish(auth.userId() || 'u_demo_001', order.bayId)
-        wx.hideLoading()
-        wx.showToast({ title: `已开门，结算完成 ¥${util.money(r.totalPrice)}`, icon: 'none' })
-        setTimeout(() => {
-          wx.redirectTo({ url: `/pages/detail/detail?id=${order.id}` })
-        }, 800)
-      } else {
-        await db.finishOrder(order.id)
-        wx.hideLoading()
-        wx.showToast({ title: '洗车完成', icon: 'success' })
-        setTimeout(() => {
-          wx.switchTab({ url: '/pages/records/records' })
-        }, 900)
-      }
+      await db.finishOrder(order.id)
+      wx.hideLoading()
+      wx.showToast({ title: '洗车完成', icon: 'success' })
+      setTimeout(() => {
+        wx.switchTab({ url: '/pages/records/records' })
+      }, 900)
     } catch (e) {
       wx.hideLoading()
       util.toast(e.message || '结算失败')

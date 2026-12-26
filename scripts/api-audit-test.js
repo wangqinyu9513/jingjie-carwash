@@ -770,6 +770,84 @@ async function main() {
   await api.main({ action: 'gate.finish', payload: { bayId: 'bay_3' } })
   Date.now = realNow14b
 
+  // ---- 2026-12-27 结束洗车结算页：gate.checkout 明细 + 微信支付两段式（prepay / payConfirm / 已付确认） ----
+  section('【14c】结束洗车结算页：gate.checkout 明细、微信支付两段式（prepay → 支付确认 → 开门结算）')
+  seed()
+  currentOpenid = 'oid_user'
+  const realNow14c = Date.now
+  let offset14c = 0
+  Date.now = () => realNow14c() + offset14c
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 50, giftBalance: 0 }))
+  coll('services').set('svc_self_plus', { _id: 'svc_self_plus', name: '自助精洗（加时）', price: 18, duration: 25, status: 'on', sort: 3 })
+  coll('services').set('svc_interior', { _id: 'svc_interior', name: '内饰深度清洁', price: 129, duration: 90, status: 'on', sort: 4 })
+  const gcOpen = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(gcOpen.code === 0, '开门成功（起步价 5）', gcOpen.code)
+  offset14c += 320000
+  const gcAdd = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', mode: 'addon', serviceId: 'svc_interior' } })
+  assert(gcAdd.code === 0, '洗车中追加服务成功', JSON.stringify(gcAdd))
+
+  // gate.checkout：结算页明细（只读，不写审计）
+  const auditBefore = auditRows().length
+  const ck = await api.main({ action: 'gate.checkout', payload: { bayId: 'bay_1' } })
+  assert(ck.code === 0 && ck.data.bayId === 'bay_1' && ck.data.timeFee === 0.5 && ck.data.extrasAmount === 129 && ck.data.settleFee === 129.5 && ck.data.totalPrice === 134.5, 'gate.checkout 返回明细：超时 0.5 + 附加 129 → 应付 129.5、合计 134.5', JSON.stringify(ck.data))
+  assert(ck.data.startFee === 5 && ck.data.usedSeconds === 320 && Array.isArray(ck.data.extras) && ck.data.extras.length === 1, 'checkout 含起步价/用时/附注明细', JSON.stringify([ck.data.startFee, ck.data.usedSeconds]))
+  assert(ck.data.balance === -84 && ck.data.giftBalance === 0 && ck.data.totalBalance === -84 && ck.data.wxpayEnabled === false, 'checkout 返回余额（50 - 起步价 5 - 追加 129 = -84 欠费）与 wxpayEnabled=false', JSON.stringify([ck.data.balance, ck.data.totalBalance, ck.data.wxpayEnabled]))
+  assert(auditRows().length === auditBefore, 'gate.checkout 只读不写审计')
+  const ckOther = await (async () => { currentOpenid = 'oid_other'; const r = await api.main({ action: 'gate.checkout', payload: { bayId: 'bay_1' } }); currentOpenid = 'oid_user'; return r })()
+  assert(ckOther.code === 403, '他人不能查看我的结算单（403）', ckOther.code)
+  const ckIdle = await api.main({ action: 'gate.checkout', payload: { bayId: 'bay_3' } })
+  assert(ckIdle.code === 400, '空闲工位 checkout 被拒（400）', ckIdle.code)
+
+  // 未配置 WX_MCH_ID：微信支付预下单被拒 503，不写 prepay、不动工位
+  const preNoMch = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay' } })
+  assert(preNoMch.code === 503, '未配置 WX_MCH_ID：微信支付预下单 503', preNoMch.code)
+  assert(coll('bays').get('bay_1').status === 'busy' && coll('orders').get(gcOpen.data.orderId).status === 'in_progress', '预下单失败：工位仍占用、订单仍进行中、未开门')
+
+  // 未付款的 settleOrderId 不允许开门结算（防不付款开门）
+  const fakePay = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay', settleOrderId: 'GS_FAKE', paid: true } })
+  assert(fakePay.code === 402, '无 prepay 记录的结算单不能开门结算（402）', fakePay.code)
+
+  // 配置商户号（模拟）+ 桩统一支付下单：完整两段式
+  process.env.WX_MCH_ID = 'test_mch_1900000001'
+  let unifiedCalls = 0
+  fakeCloud.cloudPay = { unifiedOrder: async (a) => { unifiedCalls++; return { payment: { timeStamp: '1700000000', nonceStr: 'n', package: 'prepay_id=p_' + a.outTradeNo, signType: 'RSA', paySign: 'sig' } } } }
+
+  const pre1 = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay' } })
+  assert(pre1.code === 0 && pre1.data.mode === 'prepay' && pre1.data.payMethod === 'wxpay' && pre1.data.payment && pre1.data.settleOrderId, '配置商户号后第一段：返回 prepay + payment 参数', JSON.stringify(pre1.data && { mode: pre1.data.mode, settleOrderId: pre1.data.settleOrderId }))
+  assert(pre1.data.settleFee === 129.5 && pre1.data.totalPrice === 134.5 && pre1.data.timeFee === 0.5 && pre1.data.extrasAmount === 129, 'prepay 返回应付/合计明细', JSON.stringify([pre1.data.settleFee, pre1.data.totalPrice]))
+  assert(unifiedCalls === 1, 'prepay 调一次统一下单（金额=分：12950）', unifiedCalls)
+  assert(coll('bays').get('bay_1').status === 'busy' && coll('orders').get(gcOpen.data.orderId).status === 'in_progress' && coll('users').get('u_user').balance === -84, '第一段只下单：不扣款、不开门、工位订单不动（余额仍 -84）')
+
+  // 第二段但未先核销（直接 paid:true，prepay 仍 pending）→ 拒绝
+  const preClaim = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay', settleOrderId: pre1.data.settleOrderId, paid: true } })
+  assert(preClaim.code === 402, 'prepay 未核销（pending）不能开门结算（402）', preClaim.code)
+
+  // 支付回调前先调 payConfirm 核销：记录 pending → paid
+  const confirm = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
+  assert(confirm.code === 0 && confirm.data.status === 'paid' && confirm.data.amount === 129.5, 'gate.payConfirm 核销 prepay → paid', JSON.stringify(confirm.data))
+  const sdocPaid = coll('settings').get('wxpay_' + pre1.data.settleOrderId)
+  assert(sdocPaid.status === 'paid' && sdocPaid.amount === 129.5 && sdocPaid.userId === 'u_user' && sdocPaid.bayId === 'bay_1', 'settings 记录 prepay 核销为 paid（本人/工位/金额）', JSON.stringify(sdocPaid && { status: sdocPaid.status, amount: sdocPaid.amount }))
+  const confirmOther = await (async () => { currentOpenid = 'oid_other'; const r = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } }); currentOpenid = 'oid_user'; return r })()
+  assert(confirmOther.code === 403, '他人不能核销我的结算单（403）', confirmOther.code)
+
+  // 第二段：已付款（paid）+ paid:true → 开门 + 结算（不扣储值）
+  gateCalls = []
+  const finPay = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay', settleOrderId: pre1.data.settleOrderId, paid: true } })
+  assert(finPay.code === 0 && finPay.data.mode === 'finish' && finPay.data.payMethod === 'wxpay' && finPay.data.opened === true && finPay.data.settleFee === 129.5 && finPay.data.totalPrice === 134.5, '已付款第二段：开门 + 结算成功（mode=finish，payMethod=wxpay）', JSON.stringify(finPay.data && { mode: finPay.data.mode, payMethod: finPay.data.payMethod, totalPrice: finPay.data.totalPrice }))
+  assert(gateCalls.length === 1 && JSON.parse(gateCalls[0].opts.body).source === 'finish', '第二段仍先下发开门（source=finish）')
+  assert(coll('users').get('u_user').balance === -84, '微信支付结算不扣储值余额（仍 -84）', coll('users').get('u_user').balance)
+  const oWx = coll('orders').get(gcOpen.data.orderId)
+  assert(oWx.status === 'done' && oWx.totalPrice === 134.5 && oWx.settlePayMethod === 'wxpay' && oWx.wxpayPaid === 129.5 && oWx.wxpayOrderId === pre1.data.settleOrderId, '订单记录 settlePayMethod=wxpay / wxpayPaid=129.5 / wxpayOrderId', JSON.stringify([oWx.settlePayMethod, oWx.wxpayPaid, oWx.wxpayOrderId]))
+  assert(coll('bays').get('bay_1').status === 'idle', '第二段后工位释放')
+  assert(coll('settings').get('wxpay_' + pre1.data.settleOrderId).status === 'done', '已结算的 prepay 记录标记 done（防重用）')
+  const reuse = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
+  assert(reuse.code === 0 && reuse.data.status === 'done', '已 done 的结算单 payConfirm 幂等返回 done')
+
+  // 清理：恢复商户号与 clock
+  delete process.env.WX_MCH_ID
+  delete fakeCloud.cloudPay
+  Date.now = realNow14c
+
   // 诊断接口 gate.ping：配置了令牌且桥接可达
   const gp = await api.main({ action: 'gate.ping', payload: {} })
   assert(gp.code === 0 && gp.data.configured === true && gp.data.bridgeOk === true, 'gate.ping 报告已配置且桥接可达', JSON.stringify(gp.data))

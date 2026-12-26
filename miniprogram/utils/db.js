@@ -304,12 +304,43 @@ async function gateOpen(userId, p) {
   return store.gateOpen(Object.assign({ userId }, p))
 }
 
-/** 结束洗车：先开回原门 → 统一结算（起步价已扣 + 超时费 0.5 元/分钟 + 附加服务）→ 释放工位（等同 gateOpen mode:'finish'） */
-async function gateFinish(userId, bayId) {
+/**
+ * 结束洗车结算页数据（只读）：计费项目明细 + 余额 + 是否开通微信支付
+ * 返回 { orderId, bayId, bayName, gateId, startFee, usedSeconds, timeFee, extrasAmount, extras,
+ *        totalPrice, settleFee, balance, giftBalance, totalBalance, wxpayEnabled }
+ */
+async function gateCheckout(userId, bayId) {
   if (isCloud()) {
-    return call('api', { action: 'gate.open', payload: { bayId, mode: 'finish' } })
+    return call('api', { action: 'gate.checkout', payload: { bayId } })
   }
-  return store.gateOpen({ userId, bayId, mode: 'finish' })
+  return store.gateCheckout({ userId, bayId })
+}
+
+/**
+ * 结束洗车：先开回原门 → 统一结算（起步价已扣 + 超时费 0.5 元/分钟 + 附加服务）→ 释放工位
+ * p: { payMethod: 'balance'|'wxpay', settleOrderId?, paid? }
+ *   - balance：直接开门 + 扣储值
+ *   - wxpay：两段式
+ *       ① 不带 paid → 服务端只统一下单返回 { mode:'prepay', settleOrderId, payment }
+ *       ② 前端 wx.requestPayment 成功后 gatePayConfirm → 再调 gateFinish(..., { payMethod:'wxpay', settleOrderId, paid:true })
+ */
+async function gateFinish(userId, bayId, p) {
+  const opts = p || {}
+  const payload = { bayId, mode: 'finish', payMethod: opts.payMethod || 'balance' }
+  if (opts.settleOrderId) payload.settleOrderId = opts.settleOrderId
+  if (opts.paid) payload.paid = true
+  if (isCloud()) {
+    return call('api', { action: 'gate.open', payload })
+  }
+  return store.gateOpen({ userId, bayId, mode: 'finish', payMethod: payload.payMethod })
+}
+
+/** 微信支付结算确认：前端支付成功后核销 prepay 记录（服务端校验本人/工位/金额） */
+async function gatePayConfirm(userId, bayId, settleOrderId) {
+  if (isCloud()) {
+    return call('api', { action: 'gate.payConfirm', payload: { bayId, settleOrderId } })
+  }
+  return store.gatePayConfirm({ userId, bayId, settleOrderId })
 }
 
 /** 结束洗车 / 完成订单 */
@@ -613,6 +644,8 @@ module.exports = {
   gateScan,
   gateOpen,
   gateFinish,
+  gateCheckout,
+  gatePayConfirm,
   finishOrder,
   cancelOrder,
   createBooking,
