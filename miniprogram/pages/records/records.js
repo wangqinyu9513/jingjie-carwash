@@ -9,7 +9,6 @@ Page({
     tabs: [
       { label: '洗车订单', value: 'orders' },
       { label: '我的预约', value: 'bookings' },
-      { label: '储值流水', value: 'balance' },
     ],
     tab: 'orders',
     orderFilters: [
@@ -20,21 +19,20 @@ Page({
     ],
     orderFilter: 'all',
     orders: [],
+    shownOrders: [],
     bookings: [],
-    logs: [],
-    balanceText: '0.00',
-    giftText: '0.00',
   },
 
   onShow() {
     // 外部入口（我的 → 预约中 / 预约成功）带过来的 tab：一次性生效并清掉，
     // 否则之后从别处进来会落到上次停留的 tab（用户反馈的「跳错 tab」）
+    // 旧的 balance（储值流水）tab 已迁到「钱包」页，这里做个兜底忽略
     const app = getApp()
     const pending = app && app.globalData && app.globalData.recordsTab
-    if (pending) {
+    if (pending && this.data.tabs.some((t) => t.value === pending)) {
       this.setData({ tab: pending })
-      app.globalData.recordsTab = ''
     }
+    if (app && app.globalData) app.globalData.recordsTab = ''
     this.loadAll()
   },
 
@@ -45,46 +43,45 @@ Page({
   async loadAll() {
     const userId = this.userId()
     try {
-      const [orders, bookings, logs, summary] = await Promise.all([
+      const [orders, bookings] = await Promise.all([
         db.listOrders(userId),
         db.listBookings(userId),
-        db.listBalanceLogs(userId),
-        db.getHomeSummary(userId),
       ])
 
-      this.setData({
-        orders: (orders || []).map((o) => {
-          const s = util.orderStatus(o.status)
-          return {
-            ...o,
-            statusLabel: s.label,
-            statusTag: s.tag,
-            priceText: util.money(o.price),
-            timeText: util.formatDateTime(o.createdAt),
-          }
-        }),
-        bookings: bookings || [],
-        logs: (logs || []).map((l) => ({
-          ...l,
-          amountText: util.money(Math.abs(l.amount)),
-          timeText: util.formatDateTime(l.time),
-        })),
-        balanceText: util.money(summary.balance),
-        giftText: util.money(summary.giftBalance),
-      })
+      this.setData(
+        {
+          orders: (orders || []).map((o) => {
+            const s = util.orderStatus(o.status)
+            return {
+              ...o,
+              statusLabel: s.label,
+              statusTag: s.tag,
+              priceText: util.money(o.price),
+              timeText: util.formatDateTime(o.createdAt),
+            }
+          }),
+          bookings: bookings || [],
+        },
+        () => this.applyFilter()
+      )
     } catch (e) {
       util.toast(e.message || '加载失败')
     }
   },
 
-  /** 订单筛选在本地做，避免每次切筛选都打接口 */
-  filteredOrders() {
+  /**
+   * 订单筛选在本地做，避免每次切筛选都打接口
+   * 结果写入 shownOrders 供模板渲染（之前只算了没渲染，筛选点了没反应）
+   */
+  applyFilter() {
     const { orders, orderFilter } = this.data
-    if (orderFilter === 'all') return orders
+    let list = orders
     if (orderFilter === 'ongoing') {
-      return orders.filter((o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid')
+      list = orders.filter((o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid')
+    } else if (orderFilter !== 'all') {
+      list = orders.filter((o) => o.status === orderFilter)
     }
-    return orders.filter((o) => o.status === orderFilter)
+    this.setData({ shownOrders: list })
   },
 
   onTab(e) {
@@ -92,7 +89,9 @@ Page({
   },
 
   onOrderFilter(e) {
-    this.setData({ orderFilter: e.currentTarget.dataset.value })
+    const value = e.currentTarget.dataset.value
+    if (value === this.data.orderFilter) return
+    this.setData({ orderFilter: value }, () => this.applyFilter())
   },
 
   goOrderDetail(e) {
@@ -142,9 +141,5 @@ Page({
 
   goBooking() {
     wx.navigateTo({ url: '/pages/booking/booking' })
-  },
-
-  goRecharge() {
-    wx.navigateTo({ url: '/pages/recharge/recharge' })
   },
 })

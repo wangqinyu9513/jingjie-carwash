@@ -1,6 +1,6 @@
 <view class="page-wrap">
 
-  <!-- 顶部三 tab -->
+  <!-- 顶部两 tab -->
   <view class="tabs">
     <view
       class="tabs__item {{tab === item.value ? 'is-active' : ''}}"
@@ -28,7 +28,7 @@
 
     <view
       class="card order"
-      wx:for="{{orders}}"
+      wx:for="{{shownOrders}}"
       wx:key="id"
       data-id="{{item.id}}"
       bindtap="goOrderDetail"
@@ -60,10 +60,18 @@
       </view>
     </view>
 
+    <!-- 一个订单都没有 -->
     <view class="empty" wx:if="{{orders.length === 0}}">
       <text class="empty__icon">🧾</text>
       <view class="empty__text">还没有订单</view>
       <view class="btn-ghost empty__btn" bindtap="goServices">去看看服务</view>
+    </view>
+
+    <!-- 有订单但当前筛选下没有 -->
+    <view class="empty" wx:elif="{{shownOrders.length === 0}}">
+      <text class="empty__icon">🔍</text>
+      <view class="empty__text">该状态下暂无订单</view>
+      <view class="btn-ghost empty__btn" data-value="all" bindtap="onOrderFilter">查看全部订单</view>
     </view>
   </block>
 
@@ -94,37 +102,6 @@
       <text class="empty__icon">📅</text>
       <view class="empty__text">暂无预约</view>
       <view class="btn-ghost empty__btn" bindtap="goBooking">立即预约</view>
-    </view>
-  </block>
-
-  <!-- ============ 储值流水 ============ -->
-  <block wx:if="{{tab === 'balance'}}">
-    <view class="card card--tight summary">
-      <text class="t-muted">当前余额</text>
-      <view class="summary__row">
-        <view class="summary__col">
-          <view class="summary__num">¥{{balanceText}}</view>
-          <view class="t-tiny">储值余额</view>
-        </view>
-        <view class="summary__col">
-          <view class="summary__num summary__num--gift">¥{{giftText}}</view>
-          <view class="t-tiny">赠送余额</view>
-        </view>
-      </view>
-      <view class="btn-primary btn-sm summary__btn" bindtap="goRecharge">立即充值</view>
-    </view>
-
-    <view class="card card--tight">
-      <view class="log" wx:for="{{logs}}" wx:key="id">
-        <view class="flex1">
-          <view class="t-title">{{item.title}}</view>
-          <view class="t-tiny mt8">{{item.timeText}}</view>
-        </view>
-        <view class="log__amount {{item.amount > 0 ? 'is-in' : 'is-out'}}">
-          {{item.amount > 0 ? '+' : ''}}{{item.amountText}}
-        </view>
-      </view>
-      <view class="t-muted center-pad" wx:if="{{logs.length === 0}}">暂无流水记录</view>
     </view>
   </block>
 

@@ -54,8 +54,8 @@
   margin-bottom: 6rpx;
   letter-spacing: -1rpx;
 }
-.assets__num--gift {
-  color: #C2410C;
+.assets__num--wallet {
+  color: var(--brand);
 }
 .assets__divider {
   width: 1rpx;

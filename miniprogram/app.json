@@ -4,6 +4,8 @@
     "pages/services/services",
     "pages/records/records",
     "pages/profile/profile",
+    "pages/wallet/wallet",
+    "pages/wallet-logs/wallet-logs",
     "pages/door/door",
     "pages/gate/gate",
     "pages/booking/booking",

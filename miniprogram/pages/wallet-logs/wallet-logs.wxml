@@ -1,0 +1,45 @@
+<view class="page-wrap">
+
+  <!-- 两个余额：储值余额 + 赠送余额 -->
+  <view class="card card--tight">
+    <view class="row">
+      <view class="logs-col">
+        <view class="logs-col__num">¥{{balanceText}}</view>
+        <view class="t-tiny">储值余额</view>
+      </view>
+      <view class="logs-col__div"></view>
+      <view class="logs-col">
+        <view class="logs-col__num logs-col__num--gift">¥{{giftText}}</view>
+        <view class="t-tiny">赠送余额</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="section-head">
+    <text class="section-title">流水明细</text>
+    <text class="t-tiny">共 {{logs.length}} 条</text>
+  </view>
+
+  <view class="card card--tight">
+    <view
+      class="log-row"
+      wx:for="{{logs}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="onLogTap"
+    >
+      <view class="flex1">
+        <view class="t-title log-row__title">{{item.title}}</view>
+        <view class="t-tiny mt8">{{item.timeText}}{{item.orderTip}}</view>
+      </view>
+      <view class="log-row__amt {{item.amount > 0 ? 'is-in' : 'is-out'}}">
+        {{item.amount > 0 ? '+' : '-'}}{{item.amountText}}
+      </view>
+      <text class="log-row__arrow">›</text>
+    </view>
+    <view class="t-muted center-pad" wx:if="{{loaded && logs.length === 0}}">暂无流水记录</view>
+  </view>
+
+  <view class="t-tiny wallet-tip">点击流水可查看对应订单信息</view>
+
+</view>

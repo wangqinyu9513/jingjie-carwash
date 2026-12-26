@@ -11,8 +11,7 @@ Page({
     isLoggedIn: false,
     user: {},
     avatarText: '净',
-    balanceText: '0.00',
-    giftText: '0.00',
+    totalBalanceText: '0.00',
     orderCount: 0,
     bookingCount: 0,
     unreadCount: 0,
@@ -64,8 +63,11 @@ Page({
         plates,
         plateSummary: plates.length > 1 ? `${carNo} 等 ${plates.length} 辆` : (carNo || '未绑定'),
         avatarText: (user.nickName || '净').slice(0, 1),
-        balanceText: util.money(summary.balance),
-        giftText: util.money(summary.giftBalance),
+        totalBalanceText: util.money(
+          summary.totalBalance != null
+            ? summary.totalBalance
+            : Number(summary.balance || 0) + Number(summary.giftBalance || 0)
+        ),
         orderCount: (orders || []).filter((o) => o.status === 'done').length,
         bookingCount: (bookings || []).filter((b) => b.status === 'confirmed').length,
         unreadCount: (notices || []).filter((n) => !n.read).length,
@@ -88,7 +90,13 @@ Page({
     wx.navigateTo({ url: '/pages/recharge/recharge' })
   },
 
-  /** 跳记录页并指定 tab：balance 储值流水 / orders 洗车订单 / bookings 我的预约 */
+  /** 我的钱包：总余额（储值 + 赠送）、充值与明细入口 */
+  goWallet() {
+    wx.navigateTo({ url: '/pages/wallet/wallet' })
+  },
+
+  /** 跳记录页并指定 tab：orders 洗车订单 / bookings 我的预约 */
+
   goRecords(e) {
     const tab = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) || 'orders'
     const app = getApp()
