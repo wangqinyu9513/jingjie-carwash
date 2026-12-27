@@ -311,8 +311,9 @@ Page({
   /* ---------------- 结束洗车 ---------------- */
 
   /**
-   * 结束洗车（2026-12-27 改版）：
-   *   自助计时单 → 跳「结束洗车结算页」pages/settle（计费项目订单 + 选储值/微信支付 + 确认支付后开门）
+   * 结束洗车（2026-12-28 改版）：
+   *   自助计时单 → 弹确认「确认结束？门开后 30 秒自动下落」→ 确定后直接 gate.finish 扣款结算
+   *     → 直接进入订单详情（结束）页；不再经过 settle「确认支付」页面
    *   普通订单 → 仍走原「确认完成」流程
    */
   async onFinish() {
@@ -320,7 +321,30 @@ Page({
     if (!order || !order.id) return
     const isGate = !!order.gateBilling
     if (isGate && order.bayId) {
-      wx.navigateTo({ url: `/pages/settle/settle?bayId=${order.bayId}&orderId=${order.id}` })
+      if (this.data.busy) return
+      const yes = await util.confirm('确认结束？门开后 30 秒自动下落', '结束洗车')
+      if (!yes) return
+      this.setData({ busy: true })
+      wx.showLoading({ title: '正在结束并结算', mask: true })
+      try {
+        const userId = auth.userId() || 'u_demo_001'
+        const r = await db.gateFinish(userId, order.bayId, { payMethod: 'balance' })
+        wx.hideLoading()
+        this.stopTimer()
+        this.stopReopenTimer()
+        this.setData({ busy: false, running: false })
+        wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
+        wx.showToast({ title: `已开门，结算完成 ¥${util.money(r.totalPrice)}`, icon: 'none' })
+        const oid = (r && r.orderId) || order.id
+        setTimeout(() => {
+          if (oid) wx.redirectTo({ url: `/pages/detail/detail?id=${oid}` })
+          else wx.switchTab({ url: '/pages/records/records' })
+        }, 900)
+      } catch (e) {
+        wx.hideLoading()
+        this.setData({ busy: false })
+        util.toast((e && e.message) || '结算失败，请重试')
+      }
       return
     }
     const yes = await util.confirm('确认洗车已完成？结束后工位将释放。', '结束洗车')

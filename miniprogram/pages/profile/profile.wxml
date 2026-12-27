@@ -39,7 +39,7 @@
     <view class="menu__item" bindtap="goWallet">
       <view class="menu__icon mico mico--wallet"></view>
       <text class="menu__label">我的钱包</text>
-      <text class="menu__meta">明细 · 充值</text>
+      <text class="menu__meta">充值</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="goRecharge">
