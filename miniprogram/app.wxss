@@ -42,8 +42,8 @@ page {
 
 .page-wrap { min-height: 100vh; padding: 24rpx 24rpx 48rpx; box-sizing: border-box; }
 .page-wrap--with-bar { padding-bottom: 150rpx; }
-/* 自定义 tabBar（扫码胶囊 96rpx + tab 区 ~70rpx + 安全区）已固定在底部，内容页底部留足空间避免被挡 */
-.page-wrap--tabbar { padding-bottom: calc(220rpx + env(safe-area-inset-bottom)); }
+/* 自定义 tabBar（扫码胶囊 104rpx + 40rpx tab 区 ~80rpx + 安全区）已固定在底部，内容页底部留足空间避免被挡 */
+.page-wrap--tabbar { padding-bottom: calc(260rpx + env(safe-area-inset-bottom)); }
 
 /* ---------- 玻璃卡 ---------- */
 .card {
