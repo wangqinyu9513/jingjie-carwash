@@ -1,4 +1,4 @@
-<view class="page-wrap page-wrap--tabbar">
+<view class="page-wrap page-wrap--tabbar page-wrap--scan">
 
   <!-- 未登录提示条 -->
   <view class="login-strip" wx:if="{{!isLoggedIn}}">
@@ -119,12 +119,10 @@
     </view>
   </view>
 
-  <!-- 扫码开门：只放在首页内容流末尾（服务项目下方），其他 tab 不显示 -->
-  <view class="card scan-card">
-    <view class="btn-primary flex1 scan-btn" bindtap="onScanDoor">
-      <view class="scan-btn__ico"></view>
-      <text>扫码开门</text>
-    </view>
-  </view>
+</view>
 
+<!-- 首页底部浮窗：固定在自定义 tabBar 上方，页面滚动时随时可点扫码开门（仅首页） -->
+<view class="scan-float" bindtap="onScanDoor">
+  <view class="scan-float__ico"></view>
+  <text>扫码开门</text>
 </view>

@@ -81,7 +81,7 @@ Page({
           orders: mappedOrders,
           bookings: mappedBookings,
           heroSubOrders: `${mappedOrders.length} 笔订单${ongoing ? ` · ${ongoing} 笔进行中` : ''} · 累计消费 ¥${util.money(spent)}`,
-          heroSubBookings: `${bookingList.length} 个预约${confirmed ? ` · ${confirmed} 个待到店` : ''}`,
+          heroSubBookings: `${mappedBookings.length} 个预约${confirmed ? ` · ${confirmed} 个待到店` : ''}`,
         },
         () => this.applyFilter()
       )

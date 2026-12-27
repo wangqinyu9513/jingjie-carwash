@@ -295,28 +295,35 @@
   color: rgba(17, 17, 17, 0.45);
 }
 
-/* ---------- 页面流内「扫码开门」卡片（仅首页） ---------- */
-.scan-card {
-  margin-top: 20rpx;
-  margin-bottom: 0;
-  padding: 12rpx;
-}
-.scan-btn {
+/* ---------- 首页底部浮窗「扫码开门」（固定在自定义 tabBar 上方，仅首页） ---------- */
+/* 浮窗 88rpx + tabBar 100rpx + 16rpx 间距 + 内容呼吸空间 */
+.page-wrap--scan { padding-bottom: calc(240rpx + env(safe-area-inset-bottom)); }
+.scan-float {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(116rpx + env(safe-area-inset-bottom));
+  z-index: 998;
+  height: 88rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 84rpx;
-  line-height: 1.2;
-  font-size: 28rpx;
   border-radius: 999rpx;
+  background: #4C2E1B;
+  color: #E5F9FF;
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 12rpx 28rpx rgba(76, 46, 27, 0.26);
 }
-.scan-btn__ico {
-  width: 30rpx;
-  height: 30rpx;
+.scan-float:active { opacity: 0.9; }
+.scan-float__ico {
+  width: 32rpx;
+  height: 32rpx;
   margin-right: 12rpx;
   background-repeat: no-repeat;
   background-position: center;
-  background-size: 30rpx 30rpx;
+  background-size: 32rpx 32rpx;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M20 8V5.5A1.5 1.5 0 0 0 18.5 4H16M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
 }
 
