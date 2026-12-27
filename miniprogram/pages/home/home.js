@@ -19,7 +19,6 @@ Page({
     tickerX: 0,
     balanceText: '0.00',
     giftBalanceText: '0.00',
-    totalBalanceText: '0.00',
   },
 
   onLoad() {
@@ -143,16 +142,10 @@ Page({
         timeText: util.fromNow(n.time),
       }))
 
-      const totalBalance =
-        summary.totalBalance != null
-          ? summary.totalBalance
-          : Number(summary.balance || 0) + Number(summary.giftBalance || 0)
-
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
         balanceText: util.money(summary.balance),
         giftBalanceText: util.money(summary.giftBalance),
-        totalBalanceText: util.money(totalBalance),
         bays,
         idleCount: bays.filter((b) => b.status === 'idle').length,
         runningOrder: running,
@@ -255,7 +248,7 @@ Page({
     wx.navigateTo({ url: '/pages/login/login' })
   },
 
-  /** 钱包余额卡 → 钱包页（总余额 + 储值/赠送 + 最近流水） */
+  /** 首页储值余额 / 赠送余额 → 钱包页（总余额 + 储值/赠送 + 最近流水） */
   goWallet() {
     wx.navigateTo({ url: '/pages/wallet/wallet' })
   },

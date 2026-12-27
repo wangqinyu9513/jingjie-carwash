@@ -69,10 +69,11 @@
   line-height: 1.4;
 }
 
-/* ---------- 钱包余额条（首页玻璃卡：总余额 + 储值/赠送） ---------- */
+/* ---------- 钱包余额条（首页玻璃卡：储值余额 / 赠送余额 两列） ---------- */
 .wallet-strip {
-  padding: 26rpx 30rpx 24rpx;
+  display: flex;
   margin-bottom: 22rpx;
+  padding: 12rpx;
   border-radius: 40rpx;
   background: rgba(255, 255, 255, 0.5);
   -webkit-backdrop-filter: blur(18px);
@@ -81,66 +82,35 @@
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.92), inset 0 -1rpx 0 rgba(255, 255, 255, 0.28),
     0 18rpx 40rpx rgba(76, 46, 27, 0.10);
 }
-.wallet-strip__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.wallet-strip__label {
-  font-size: 23rpx;
-  color: rgba(17, 17, 17, 0.52);
-  letter-spacing: 1rpx;
-}
-.wallet-strip__more {
-  padding: 6rpx 22rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.88);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.75), 0 6rpx 16rpx rgba(76, 46, 27, 0.08);
-  font-size: 22rpx;
-  font-weight: 600;
-  line-height: 1.4;
-  color: #111111;
-}
-.wallet-strip__num {
-  margin-top: 4rpx;
-  font-size: 60rpx;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -1.6rpx;
-  color: #111111;
-  font-variant-numeric: tabular-nums;
-}
-.wallet-strip__sym {
-  font-size: 30rpx;
-  margin-right: 4rpx;
-}
-.wallet-strip__cols {
-  display: flex;
-  margin-top: 18rpx;
-}
 .wallet-strip__col {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 14rpx 20rpx;
-  border-radius: 26rpx;
+  padding: 22rpx 24rpx 24rpx;
+  border-radius: 30rpx;
   background: rgba(255, 255, 255, 0.62);
   border: 1rpx solid rgba(255, 255, 255, 0.72);
+  box-sizing: border-box;
 }
 .wallet-strip__col + .wallet-strip__col {
-  margin-left: 14rpx;
+  margin-left: 12rpx;
+}
+.wallet-strip__col:active {
+  opacity: 0.82;
 }
 .wallet-strip__col-label {
-  font-size: 21rpx;
+  font-size: 22rpx;
   color: rgba(17, 17, 17, 0.55);
+  letter-spacing: 1rpx;
 }
 .wallet-strip__col-num {
-  margin-top: 4rpx;
-  font-size: 30rpx;
-  font-weight: 600;
+  margin-top: 8rpx;
+  font-size: 44rpx;
+  font-weight: 700;
+  line-height: 1.15;
   color: #111111;
-  letter-spacing: -0.4rpx;
+  letter-spacing: -0.8rpx;
   font-variant-numeric: tabular-nums;
 }
 
