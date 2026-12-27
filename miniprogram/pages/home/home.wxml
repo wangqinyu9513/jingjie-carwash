@@ -11,8 +11,8 @@
     class="banner"
     wx:if="{{banners.length}}"
     indicator-dots
-    indicator-color="rgba(255,255,255,0.35)"
-    indicator-active-color="#FFFFFF"
+    indicator-color="rgba(229,249,255,0.35)"
+    indicator-active-color="#E5F9FF"
     autoplay
     circular
     interval="4500"
@@ -20,10 +20,7 @@
   >
     <swiper-item wx:for="{{banners}}" wx:key="id">
       <view class="banner__slide banner__slide--{{item.kind}}" data-kind="{{item.kind}}" bindtap="onBannerTap">
-        <view class="banner__ring banner__ring--a"></view>
-        <view class="banner__ring banner__ring--b"></view>
-        <view class="banner__icon">{{item.icon}}</view>
-        <view class="banner__tag">{{item.tag}}</view>
+        <view class="banner__ring"></view>
         <view class="banner__title">{{item.title}}</view>
         <view class="banner__sub">{{item.sub}}</view>
         <view class="banner__cta">{{item.cta}} ›</view>
@@ -47,7 +44,7 @@
     <view class="row row--between">
       <text class="t-muted">{{runningOrder.status === 'in_progress' ? '已用时间' : '待开门开始'}}</text>
       <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
-      <text class="running__timer" wx:else>--:--</text>
+      <text class="running__timer running__timer--off" wx:else>--:--</text>
     </view>
   </view>
 
@@ -60,17 +57,38 @@
     <text class="ticker__more">详情 ›</text>
   </view>
 
-  <!-- 快捷入口 -->
+  <!-- 钱包余额：总余额 + 储值/赠送两列，点整卡去钱包页 -->
+  <view class="wallet-strip" bindtap="goWallet">
+    <view class="wallet-strip__head">
+      <text class="wallet-strip__label">钱包总余额</text>
+      <view class="wallet-strip__more">明细 ›</view>
+    </view>
+    <view class="wallet-strip__num">
+      <text class="wallet-strip__sym">¥</text>{{totalBalanceText}}
+    </view>
+    <view class="wallet-strip__cols">
+      <view class="wallet-strip__col">
+        <text class="wallet-strip__col-label">储值余额</text>
+        <text class="wallet-strip__col-num">¥{{balanceText}}</text>
+      </view>
+      <view class="wallet-strip__col">
+        <text class="wallet-strip__col-label">赠送金额</text>
+        <text class="wallet-strip__col-num">¥{{giftBalanceText}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 快捷入口：两张玻璃卡 -->
   <view class="section-head">
     <text class="section-title">快捷操作</text>
   </view>
-  <view class="quick-grid">
+  <view class="quick-row">
     <view class="quick" bindtap="goBooking">
-      <view class="quick__icon">📅</view>
+      <view class="quick__icon qico qico--booking"></view>
       <text class="quick__text">预约到店</text>
     </view>
     <view class="quick" bindtap="goRecords">
-      <view class="quick__icon">🧾</view>
+      <view class="quick__icon qico qico--orders"></view>
       <text class="quick__text">我的订单</text>
     </view>
   </view>
@@ -102,7 +120,6 @@
           <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
         </view>
         <view class="t-sub mt8">{{item.desc}}</view>
-        <view class="t-muted mt8">{{item.unit}}</view>
       </view>
       <view class="service__price">
         <text class="price__symbol">¥</text>
@@ -115,5 +132,8 @@
 
 <!-- 底部操作栏 -->
 <view class="bar">
-  <view class="btn-primary flex1" bindtap="onScanDoor">扫码开门</view>
+  <view class="btn-primary flex1 scan-btn" bindtap="onScanDoor">
+    <view class="scan-btn__ico"></view>
+    <text>扫码开门</text>
+  </view>
 </view>

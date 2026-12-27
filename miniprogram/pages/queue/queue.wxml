@@ -2,6 +2,7 @@
 
   <!-- 我的号码 -->
   <view class="queue-hero">
+    <view class="queue-hero__ring"></view>
     <view class="queue-hero__label">我的排队号码</view>
     <view class="queue-hero__no" wx:if="{{myNo}}">{{myNo}}</view>
     <view class="queue-hero__no is-empty" wx:else>--</view>
@@ -11,6 +12,7 @@
 
   <!-- 叫到你了：最强提示，必须在首屏可见 -->
   <view class="called-banner" wx:if="{{myCalled}}">
+    <view class="called-banner__ring"></view>
     <view class="called-banner__no">{{myCalled.no}}</view>
     <view class="flex1">
       <view class="called-banner__title">叫到你了，请前往工位</view>

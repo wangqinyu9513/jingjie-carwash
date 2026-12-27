@@ -79,7 +79,7 @@ Page({
       editable: true,
       placeholderText: '填写原因，例如：设备故障、用户离场未结束',
       confirmText: '确认释放',
-      confirmColor: '#DC2626',
+      confirmColor: '#C2402A',
       success: async (res) => {
         if (!res.confirm) return
         const reason = (res.content || '').trim()

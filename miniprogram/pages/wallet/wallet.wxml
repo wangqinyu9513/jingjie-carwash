@@ -1,6 +1,6 @@
 <view class="page-wrap">
 
-  <!-- 钱包总览：总余额 + 储值/赠送两个分项；右上角「明细」 -->
+  <!-- 钱包总览：玻璃卡（钱包总余额 + 储值/赠送两个分项）；右上角「明细」胶囊 -->
   <view class="wallet-hero">
     <view class="wallet-hero__head">
       <text class="wallet-hero__label">钱包总余额</text>
@@ -9,15 +9,14 @@
     <view class="wallet-hero__num">
       <text class="wallet-hero__symbol">¥</text>{{totalText}}
     </view>
-    <view class="wallet-hero__subs">
-      <view class="wallet-hero__sub">
-        <view class="wallet-hero__subnum">¥{{balanceText}}</view>
-        <view class="wallet-hero__sublabel">储值余额</view>
+    <view class="wallet-hero__cols">
+      <view class="wallet-hero__col">
+        <text class="wallet-hero__col-label">储值余额</text>
+        <text class="wallet-hero__col-num">¥{{balanceText}}</text>
       </view>
-      <view class="wallet-hero__subdiv"></view>
-      <view class="wallet-hero__sub">
-        <view class="wallet-hero__subnum">¥{{giftText}}</view>
-        <view class="wallet-hero__sublabel">赠送余额</view>
+      <view class="wallet-hero__col">
+        <text class="wallet-hero__col-label">赠送余额</text>
+        <text class="wallet-hero__col-num">¥{{giftText}}</text>
       </view>
     </view>
   </view>
@@ -27,7 +26,7 @@
     <view class="row row--between">
       <view class="flex1">
         <view class="t-title">钱包充值</view>
-        <view class="t-tiny mt8">充值有赠送，余额可用于洗车结算</view>
+        <view class="t-muted mt8">充值有赠送，余额可用于洗车结算</view>
       </view>
       <view class="btn-primary wallet-recharge" bindtap="goRecharge">立即充值</view>
     </view>

@@ -1,102 +1,61 @@
-/* ---------- 首页：门店 + 公告 广告轮播 ---------- */
+/* =========================================================
+   首页 · 暖色 Liquid Glass
+   banner #79513D（纯色 + 圆环）· 页面底 #FEEFD2 · 深色 #4C2E1B
+   ========================================================= */
+
+/* ---------- 门店 + 公告 广告轮播 ---------- */
 .banner {
-  height: 300rpx;
-  border-radius: 28rpx;
+  height: 272rpx;
+  border-radius: 46rpx;
   overflow: hidden;
-  margin-bottom: 24rpx;
+  margin-bottom: 22rpx;
   transform: translateZ(0);
 }
 .banner__slide {
   position: relative;
   height: 100%;
   box-sizing: border-box;
-  padding: 30rpx 34rpx;
-  border-radius: 28rpx;
+  padding: 28rpx 30rpx 26rpx;
+  border-radius: 46rpx;
   overflow: hidden;
-  color: #FFFFFF;
+  color: #E5F9FF;
+  background: #79513D;
   display: flex;
   flex-direction: column;
   justify-content: center;
 }
-.banner__slide--shop { background: linear-gradient(135deg, #0F7E9F 0%, #083B55 100%); }
-.banner__slide--activity { background: linear-gradient(135deg, #FF8A4C 0%, #CF4A1E 100%); }
-.banner__slide--system { background: linear-gradient(135deg, #5A6FE0 0%, #28368A 100%); }
-.banner__slide--notice { background: linear-gradient(135deg, #159A8C 0%, #0B5560 100%); }
-/* 背景图案：高光 + 斜纹，非纯色底 */
-.banner__slide::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  background:
-    radial-gradient(circle at 82% 8%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 46%),
-    radial-gradient(circle at 0% 100%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 52%),
-    repeating-linear-gradient(120deg, rgba(255, 255, 255, 0.06) 0, rgba(255, 255, 255, 0.06) 2rpx, rgba(255, 255, 255, 0) 2rpx, rgba(255, 255, 255, 0) 24rpx);
-}
+.banner__slide--shop { background: #79513D; }
+.banner__slide--activity { background: #9C5F33; }
+.banner__slide--system { background: #5E4034; }
+.banner__slide--notice { background: #4C2E1B; }
 .banner__ring {
   position: absolute;
+  right: -96rpx;
+  top: -104rpx;
+  width: 340rpx;
+  height: 340rpx;
   border-radius: 50%;
+  border: 50rpx solid rgba(229, 249, 255, 0.07);
   pointer-events: none;
-}
-.banner__ring--a {
-  right: -70rpx;
-  top: -80rpx;
-  width: 260rpx;
-  height: 260rpx;
-  border: 2rpx solid rgba(255, 255, 255, 0.2);
-}
-.banner__ring--b {
-  right: 30rpx;
-  top: 30rpx;
-  width: 130rpx;
-  height: 130rpx;
-  border: 2rpx dashed rgba(255, 255, 255, 0.18);
-}
-.banner__icon {
-  position: absolute;
-  right: 16rpx;
-  top: 50%;
-  margin-top: -62rpx;
-  font-size: 124rpx;
-  line-height: 1;
-  opacity: 0.86;
-  transform: rotate(-10deg);
-}
-.banner__tag {
-  position: relative;
-  align-self: flex-start;
-  max-width: 72%;
-  padding: 4rpx 18rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 22rpx;
-  letter-spacing: 1rpx;
-  line-height: 1.6;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .banner__title {
   position: relative;
-  max-width: 76%;
-  margin-top: 14rpx;
-  font-size: 40rpx;
+  max-width: 80%;
+  font-size: 42rpx;
   font-weight: 700;
   line-height: 1.3;
-  letter-spacing: 0.5rpx;
+  letter-spacing: -0.3rpx;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .banner__sub {
   position: relative;
-  max-width: 78%;
+  max-width: 84%;
   margin-top: 8rpx;
-  font-size: 24rpx;
+  font-size: 22rpx;
   line-height: 1.4;
-  opacity: 0.86;
+  color: rgba(229, 249, 255, 0.76);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -105,169 +64,247 @@
   position: relative;
   align-self: flex-start;
   margin-top: 18rpx;
-  padding: 6rpx 22rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.92);
-  color: #16222E;
-  font-size: 22rpx;
+  font-size: 23rpx;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
-/* ---------- 快捷入口三宫格 ---------- */
-.quick-grid {
+/* ---------- 钱包余额条（首页玻璃卡：总余额 + 储值/赠送） ---------- */
+.wallet-strip {
+  padding: 26rpx 30rpx 24rpx;
+  margin-bottom: 22rpx;
+  border-radius: 40rpx;
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1rpx solid rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.92), inset 0 -1rpx 0 rgba(255, 255, 255, 0.28),
+    0 18rpx 40rpx rgba(76, 46, 27, 0.10);
+}
+.wallet-strip__head {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 8rpx;
+}
+.wallet-strip__label {
+  font-size: 23rpx;
+  color: rgba(17, 17, 17, 0.52);
+  letter-spacing: 1rpx;
+}
+.wallet-strip__more {
+  padding: 6rpx 22rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.75), 0 6rpx 16rpx rgba(76, 46, 27, 0.08);
+  font-size: 22rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #111111;
+}
+.wallet-strip__num {
+  margin-top: 4rpx;
+  font-size: 60rpx;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -1.6rpx;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-strip__sym {
+  font-size: 30rpx;
+  margin-right: 4rpx;
+}
+.wallet-strip__cols {
+  display: flex;
+  margin-top: 18rpx;
+}
+.wallet-strip__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 14rpx 20rpx;
+  border-radius: 26rpx;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1rpx solid rgba(255, 255, 255, 0.72);
+}
+.wallet-strip__col + .wallet-strip__col {
+  margin-left: 14rpx;
+}
+.wallet-strip__col-label {
+  font-size: 21rpx;
+  color: rgba(17, 17, 17, 0.55);
+}
+.wallet-strip__col-num {
+  margin-top: 4rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #111111;
+  letter-spacing: -0.4rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 快捷入口：两张玻璃卡 ---------- */
+.quick-row {
+  display: flex;
+  margin-bottom: 6rpx;
 }
 .quick {
-  width: 31.5%;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   box-sizing: border-box;
-  background: #ffffff;
-  border: 1rpx solid var(--line);
-  border-radius: 20rpx;
-  padding: 28rpx 8rpx 24rpx;
-  margin-bottom: 20rpx;
-  text-align: center;
-  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+  padding: 24rpx;
+  border-radius: 36rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 12rpx 28rpx rgba(76, 46, 27, 0.07);
   transition: transform 0.12s ease;
 }
+.quick + .quick {
+  margin-left: 20rpx;
+}
 .quick:active {
-  background: var(--brand-soft);
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 .quick__icon {
-  width: 76rpx;
-  height: 76rpx;
-  line-height: 76rpx;
-  margin: 0 auto;
-  border-radius: 50%;
-  background: var(--brand-soft);
-  font-size: 40rpx;
+  width: 54rpx;
+  height: 54rpx;
+  border-radius: 18rpx;
+  margin-right: 18rpx;
+  flex-shrink: 0;
+  background-color: #4C2E1B;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 30rpx 30rpx;
+}
+/* 线性图标（SVG data URI，白字 #E5F9FF） */
+.qico--booking {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E");
+}
+.qico--orders {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E");
 }
 .quick__text {
-  display: block;
-  font-size: 24rpx;
+  font-size: 27rpx;
   font-weight: 600;
-  color: var(--ink);
-  margin-top: 12rpx;
+  color: #111111;
 }
 
 /* ---------- 工位状态：三列等宽，状态在名称下方 ---------- */
 .bay-grid {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 24rpx;
+  margin-bottom: 6rpx;
 }
 .bay-cell {
-  width: 31.5%;
+  width: 32%;
   box-sizing: border-box;
-  background: #FFFFFF;
-  border: 1rpx solid var(--line);
-  border-radius: 20rpx;
-  padding: 26rpx 8rpx 22rpx;
+  padding: 20rpx 4rpx 18rpx;
+  border-radius: 30rpx;
   text-align: center;
-  box-shadow: 0 6rpx 24rpx rgba(16, 42, 62, 0.035);
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 12rpx 28rpx rgba(76, 46, 27, 0.07);
+}
+.bay-cell:active {
+  transform: scale(0.98);
 }
 .bay-cell__dot {
-  width: 18rpx;
-  height: 18rpx;
+  width: 14rpx;
+  height: 14rpx;
   border-radius: 50%;
-  margin: 0 auto 14rpx;
+  margin: 0 auto 12rpx;
+  background: #4C2E1B;
 }
 .bay-cell.is-idle .bay-cell__dot {
-  background: var(--ok);
-  box-shadow: 0 0 0 8rpx rgba(22, 163, 74, 0.14);
+  background: #4C2E1B;
 }
 .bay-cell.is-busy .bay-cell__dot {
-  background: var(--muted);
-  box-shadow: 0 0 0 8rpx rgba(138, 148, 166, 0.14);
+  background: rgba(76, 46, 27, 0.28);
+}
+.bay-cell.is-mine .bay-cell__dot {
+  background: #4C2E1B;
+  box-shadow: 0 0 0 8rpx rgba(76, 46, 27, 0.16);
 }
 .bay-cell__name {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: var(--ink);
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #111111;
   line-height: 1.4;
 }
 .bay-cell__state {
   display: inline-block;
-  margin-top: 12rpx;
-  padding: 2rpx 20rpx;
-  border-radius: 999rpx;
-  font-size: 22rpx;
-  line-height: 1.6;
-}
-.bay-cell.is-idle .bay-cell__state {
-  background: var(--ok-soft);
-  color: #12813C;
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  line-height: 1.5;
+  color: rgba(17, 17, 17, 0.5);
 }
 .bay-cell.is-busy .bay-cell__state {
-  background: #F0F3F6;
-  color: #7B8797;
-}
-
-.bay-cell.is-mine .bay-cell__dot {
-  background: var(--accent);
-  box-shadow: 0 0 0 8rpx rgba(255, 138, 0, 0.16);
+  color: rgba(17, 17, 17, 0.35);
 }
 .bay-cell.is-mine .bay-cell__state {
-  background: #FFF3E6;
-  color: #C96A00;
+  color: #4C2E1B;
+  font-weight: 700;
 }
 
 /* ---------- 进行中订单 ---------- */
-.running {
-  border-left: 6rpx solid var(--accent);
-}
 .running__arrow {
   font-size: 40rpx;
   color: var(--muted);
   margin-left: 16rpx;
 }
 .running__timer {
-  font-size: 40rpx;
+  font-size: 44rpx;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--brand);
   font-variant-numeric: tabular-nums;
   letter-spacing: 1rpx;
+}
+.running__timer--off {
+  color: var(--faint);
 }
 
 /* ---------- 服务卡片 ---------- */
 .service__price {
-  color: var(--accent);
+  color: var(--brand);
   font-weight: 700;
   padding-left: 24rpx;
   flex-shrink: 0;
+  font-size: 24rpx;
+  font-variant-numeric: tabular-nums;
 }
 
 .ml12 { margin-left: 12rpx; }
 .mt8 { margin-top: 8rpx; }
 .mt16 { margin-top: 16rpx; }
 
-/* ---------- 公告跑马灯条 ---------- */
+/* ---------- 公告跑马灯条（玻璃胶囊） ---------- */
 .ticker {
   display: flex;
   align-items: center;
-  background: #FFF7E8;
-  border: 1rpx solid #F6DDB1;
-  border-radius: 16rpx;
-  padding: 14rpx 18rpx;
-  margin-bottom: 24rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  border-radius: 999rpx;
+  padding: 14rpx 22rpx 14rpx 16rpx;
+  margin: 22rpx 0;
   overflow: hidden;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 10rpx 22rpx rgba(76, 46, 27, 0.07);
 }
 .ticker:active {
-  background: #FFEBCB;
+  background: rgba(255, 255, 255, 0.72);
 }
 .ticker__tag {
   flex-shrink: 0;
-  padding: 2rpx 14rpx;
-  border-radius: 8rpx;
-  background: #FFE0B2;
-  color: #A85A05;
-  font-size: 22rpx;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  background: #4C2E1B;
+  color: #E5F9FF;
+  font-size: 20rpx;
+  font-weight: 700;
   line-height: 1.6;
-  margin-right: 14rpx;
+  margin-right: 16rpx;
 }
 .ticker__body {
   flex: 1;
@@ -277,13 +314,32 @@
 .ticker__text {
   display: inline-block;
   white-space: nowrap;
-  font-size: 26rpx;
-  color: #8A4B06;
+  font-size: 25rpx;
+  color: #111111;
   will-change: transform;
 }
 .ticker__more {
   flex-shrink: 0;
-  margin-left: 14rpx;
-  font-size: 24rpx;
-  color: #B26A12;
+  margin-left: 16rpx;
+  font-size: 21rpx;
+  color: rgba(17, 17, 17, 0.45);
+}
+
+/* ---------- 底栏「扫码开门」胶囊按钮 ---------- */
+.scan-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96rpx;
+  line-height: 1.2;
+  font-size: 30rpx;
+}
+.scan-btn__ico {
+  width: 34rpx;
+  height: 34rpx;
+  margin-right: 14rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 34rpx 34rpx;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M20 8V5.5A1.5 1.5 0 0 0 18.5 4H16M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
 }

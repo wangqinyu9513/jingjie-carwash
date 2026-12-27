@@ -1,47 +1,65 @@
 .wash-hero {
-  background: linear-gradient(160deg, #0b6e8f 0%, #0a3f57 100%);
-  border-radius: 28rpx;
-  padding: 48rpx 32rpx 36rpx;
+  background: var(--banner);
+  border-radius: 44rpx;
+  padding: 44rpx 32rpx 32rpx;
   text-align: center;
-  color: #ffffff;
+  color: var(--on-brand);
   margin-bottom: 24rpx;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 20rpx 40rpx rgba(76, 46, 27, 0.18);
+}
+.wash-hero__ring {
+  position: absolute;
+  right: -100rpx;
+  top: -110rpx;
+  width: 320rpx;
+  height: 320rpx;
+  border-radius: 50%;
+  border: 48rpx solid rgba(229, 249, 255, 0.07);
+  pointer-events: none;
 }
 .wash-hero__status {
   font-size: 24rpx;
-  opacity: 0.8;
+  opacity: 0.78;
   letter-spacing: 4rpx;
+  position: relative;
 }
 .wash-hero__timer {
   font-size: 96rpx;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
   letter-spacing: 2rpx;
   font-variant-numeric: tabular-nums;
+  position: relative;
 }
 .wash-hero__sub {
   font-size: 24rpx;
-  opacity: 0.82;
+  opacity: 0.78;
   margin-bottom: 32rpx;
+  position: relative;
 }
 
 .progress {
   height: 12rpx;
-  background: rgba(255, 255, 255, 0.22);
-  border-radius: 6rpx;
+  background: rgba(229, 249, 255, 0.2);
+  border-radius: 999rpx;
   overflow: hidden;
+  position: relative;
 }
 .progress__bar {
   height: 100%;
-  background: #ffffff;
-  border-radius: 6rpx;
+  background: var(--on-brand);
+  border-radius: 999rpx;
   transition: width 0.9s linear;
 }
 .wash-hero__meta {
   display: flex;
   justify-content: space-between;
   font-size: 22rpx;
-  opacity: 0.8;
+  opacity: 0.78;
   margin-top: 14rpx;
+  position: relative;
 }
 
 .mt16 {
@@ -79,8 +97,8 @@
   height: 44rpx;
   line-height: 40rpx;
   text-align: center;
-  background: rgba(0, 0, 0, 0.5);
-  color: #ffffff;
+  background: rgba(17, 17, 17, 0.55);
+  color: var(--on-brand);
   font-size: 30rpx;
   border-bottom-left-radius: 14rpx;
 }
@@ -89,8 +107,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: 1rpx dashed #c9dee7;
-  background: #f7fbfd;
+  border: 1rpx dashed rgba(76, 46, 27, 0.22);
+  background: rgba(255, 255, 255, 0.45);
 }
 .photo__plus {
   font-size: 52rpx;
@@ -176,7 +194,7 @@
   height: 56rpx;
   border-radius: 50%;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-brand);
   font-size: 44rpx;
   line-height: 52rpx;
   text-align: center;

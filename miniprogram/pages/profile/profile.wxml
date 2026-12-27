@@ -1,65 +1,68 @@
 <view class="page-wrap">
 
-  <!-- 用户信息 -->
-  <view class="profile-head">
-    <view class="avatar">{{avatarText}}</view>
-    <view class="flex1">
-      <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '净界会员') : '未登录'}}</view>
-      <view class="profile-head__sub" wx:if="{{isLoggedIn}}">
-        {{user.carNo ? user.carNo : '未绑定车牌'}}
+  <!-- 顶部深色页头卡（头像区与首页 banner 同款 #79513D） -->
+  <view class="page-hero">
+    <view class="page-hero__ring"></view>
+    <view class="profile-head">
+      <view class="avatar">{{avatarText}}</view>
+      <view class="flex1">
+        <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '净界会员') : '未登录'}}</view>
+        <view class="profile-head__sub" wx:if="{{isLoggedIn}}">
+          {{user.carNo ? user.carNo : '未绑定车牌'}}
+        </view>
+        <view class="profile-head__sub" wx:else>登录后可下单、充值、管理车牌</view>
       </view>
-      <view class="profile-head__sub" wx:else>登录后可下单、充值、管理车牌</view>
+      <view class="profile-head__btn" bindtap="onLogin">{{isLoggedIn ? '切换' : '登录'}}</view>
     </view>
-    <view class="profile-head__btn" bindtap="onLogin">{{isLoggedIn ? '切换' : '登录'}}</view>
   </view>
 
   <!-- 资产：余额合并为「钱包总余额」，点进去看钱包（储值 + 赠送 + 明细） -->
   <view class="card assets">
     <view class="assets__item" bindtap="goWallet">
       <view class="assets__num assets__num--wallet">¥{{totalBalanceText}}</view>
-      <view class="t-muted">钱包总余额</view>
+      <view class="assets__label">钱包总余额</view>
     </view>
     <view class="assets__divider"></view>
     <view class="assets__item" data-tab="orders" bindtap="goRecords">
       <view class="assets__num">{{orderCount}}</view>
-      <view class="t-muted">洗车次数</view>
+      <view class="assets__label">洗车次数</view>
     </view>
     <view class="assets__divider"></view>
     <view class="assets__item" data-tab="bookings" bindtap="goRecords">
       <view class="assets__num">{{bookingCount}}</view>
-      <view class="t-muted">预约中</view>
+      <view class="assets__label">预约中</view>
     </view>
   </view>
 
   <!-- 功能列表 -->
   <view class="card card--tight menu">
     <view class="menu__item" bindtap="goWallet">
-      <text class="menu__icon">👛</text>
-      <text class="flex1">我的钱包</text>
-      <text class="t-muted">明细 · 充值</text>
+      <view class="menu__icon mico mico--wallet"></view>
+      <text class="menu__label">我的钱包</text>
+      <text class="menu__meta">明细 · 充值</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="goRecharge">
-      <text class="menu__icon">💳</text>
-      <text class="flex1">储值充值</text>
-      <text class="tag tag--accent" wx:if="{{hasGift}}">充值有礼</text>
+      <view class="menu__icon mico mico--card"></view>
+      <text class="menu__label">储值充值</text>
+      <text class="badge badge--solid" wx:if="{{hasGift}}">充值有礼</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="onEditCar">
-      <text class="menu__icon">🚗</text>
-      <text class="flex1">我的车牌</text>
-      <text class="t-muted">{{plateSummary}}</text>
+      <view class="menu__icon mico mico--car"></view>
+      <text class="menu__label">我的车牌</text>
+      <text class="menu__meta">{{plateSummary}}</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" data-tab="orders" bindtap="goRecords">
-      <text class="menu__icon">🧾</text>
-      <text class="flex1">我的记录</text>
+      <view class="menu__icon mico mico--records"></view>
+      <text class="menu__label">我的记录</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="goMessages">
-      <text class="menu__icon">🔔</text>
-      <text class="flex1">消息通知</text>
-      <text class="tag tag--warn" wx:if="{{unreadCount > 0}}">{{unreadCount}}</text>
+      <view class="menu__icon mico mico--bell"></view>
+      <text class="menu__label">消息通知</text>
+      <text class="badge badge--solid" wx:if="{{unreadCount > 0}}">{{unreadCount}}</text>
       <text class="menu__arrow">›</text>
     </view>
   </view>
@@ -67,50 +70,48 @@
   <!-- 门店管理：仅店员/店主可见 -->
   <view class="card card--tight menu admin-entry" wx:if="{{isStaff}}">
     <view class="menu__item" bindtap="goAdmin">
-      <text class="menu__icon">🏪</text>
-      <text class="flex1">门店管理后台</text>
-      <text class="tag tag--ok">{{roleText}}</text>
+      <view class="menu__icon mico mico--shop"></view>
+      <text class="menu__label">门店管理后台</text>
+      <text class="badge badge--soft">{{roleText}}</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="goStaff">
-      <text class="menu__icon">🛠</text>
-      <text class="flex1">取车码核销</text>
-      <text class="t-muted">4 位口令</text>
+      <view class="menu__icon mico mico--tool"></view>
+      <text class="menu__label">取车码核销</text>
+      <text class="menu__meta">4 位口令</text>
       <text class="menu__arrow">›</text>
     </view>
   </view>
 
   <view class="card card--tight menu">
     <view class="menu__item" bindtap="onCall">
-      <text class="menu__icon">📞</text>
-      <text class="flex1">联系门店</text>
-      <text class="t-muted">{{shop.phone || '待配置'}}</text>
+      <view class="menu__icon mico mico--phone"></view>
+      <text class="menu__label">联系门店</text>
+      <text class="menu__meta">{{shop.phone || '待配置'}}</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="onNavigate">
-      <text class="menu__icon">📍</text>
-      <text class="flex1">导航到店</text>
+      <view class="menu__icon mico mico--pin"></view>
+      <text class="menu__label">导航到店</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="onAbout">
-      <text class="menu__icon">ℹ️</text>
-      <text class="flex1">关于与规则</text>
+      <view class="menu__icon mico mico--info"></view>
+      <text class="menu__label">关于与规则</text>
       <text class="menu__arrow">›</text>
     </view>
   </view>
 
   <view class="card card--tight menu" wx:if="{{showDebug}}">
     <view class="menu__item" bindtap="onReset">
-      <text class="menu__icon">🔄</text>
-      <text class="flex1">重置演示数据</text>
-      <text class="t-tiny">仅本地模式</text>
+      <view class="menu__icon mico mico--reset"></view>
+      <text class="menu__label">重置演示数据</text>
+      <text class="menu__meta">仅本地模式</text>
       <text class="menu__arrow">›</text>
     </view>
   </view>
 
-  <view class="menu__item logout" wx:if="{{isLoggedIn}}" bindtap="onLogout">
-    <text>退出登录</text>
-  </view>
+  <view class="btn-ghost logout" wx:if="{{isLoggedIn}}" bindtap="onLogout">退出登录</view>
 
   <view class="t-tiny version">净界自助洗车 v1.0.0 · {{dataSourceText}}</view>
 </view>

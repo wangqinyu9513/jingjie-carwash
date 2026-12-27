@@ -98,7 +98,7 @@ async function guard() {
     content: '门店管理仅对店员开放，如需开通请联系店长。',
     showCancel: false,
     confirmText: '知道了',
-    confirmColor: '#0B6E8F',
+    confirmColor: '#4C2E1B',
     complete: () => {
       const pages = getCurrentPages()
       if (pages.length > 1) {

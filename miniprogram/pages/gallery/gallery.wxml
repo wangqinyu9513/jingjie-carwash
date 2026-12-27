@@ -2,6 +2,7 @@
 
   <!-- 头图说明 -->
   <view class="gallery-hero">
+    <view class="gallery-hero__ring"></view>
     <view class="gallery-hero__title">门店实拍</view>
     <view class="gallery-hero__sub">工位、设备、休息区，来的路上先看一眼</view>
   </view>

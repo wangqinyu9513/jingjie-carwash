@@ -1,9 +1,17 @@
+/* =========================================================
+   我的钱包 · 暖色 Liquid Glass
+   玻璃 hero 卡（总余额 + 储值/赠送双列）· 深色胶囊按钮
+   ========================================================= */
 .wallet-hero {
-  background: linear-gradient(135deg, #0b6e8f 0%, #0a4e6b 100%);
-  border-radius: 28rpx;
-  padding: 32rpx 32rpx 28rpx;
-  color: #ffffff;
+  padding: 32rpx 32rpx 30rpx;
   margin-bottom: 24rpx;
+  border-radius: 44rpx;
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1rpx solid rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.92), inset 0 -1rpx 0 rgba(255, 255, 255, 0.28),
+    0 28rpx 60rpx rgba(76, 46, 27, 0.13);
 }
 .wallet-hero__head {
   display: flex;
@@ -12,62 +20,70 @@
 }
 .wallet-hero__label {
   font-size: 24rpx;
-  opacity: 0.78;
-  letter-spacing: 2rpx;
+  color: rgba(17, 17, 17, 0.55);
+  letter-spacing: 1rpx;
 }
 .wallet-hero__logs {
-  padding: 8rpx 24rpx;
-  border-radius: 32rpx;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1rpx solid rgba(255, 255, 255, 0.35);
+  padding: 10rpx 28rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.75), 0 8rpx 20rpx rgba(76, 46, 27, 0.08);
   font-size: 24rpx;
+  font-weight: 600;
   line-height: 1.4;
+  color: #111111;
 }
 .wallet-hero__logs:active {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.8);
 }
 .wallet-hero__num {
-  font-size: 72rpx;
+  margin-top: 8rpx;
+  font-size: 84rpx;
   font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -2rpx;
-  margin: 12rpx 0 20rpx;
+  line-height: 1.15;
+  letter-spacing: -2.4rpx;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
 }
 .wallet-hero__symbol {
-  font-size: 36rpx;
-  margin-right: 6rpx;
+  font-size: 40rpx;
+  margin-right: 4rpx;
 }
-.wallet-hero__subs {
+.wallet-hero__cols {
   display: flex;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 18rpx;
-  padding: 18rpx 0;
+  margin-top: 26rpx;
 }
-.wallet-hero__sub {
+.wallet-hero__col {
   flex: 1;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  padding: 18rpx 22rpx;
+  border-radius: 30rpx;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1rpx solid rgba(255, 255, 255, 0.72);
 }
-.wallet-hero__subnum {
-  font-size: 30rpx;
-  font-weight: 700;
+.wallet-hero__col + .wallet-hero__col {
+  margin-left: 16rpx;
 }
-.wallet-hero__sublabel {
-  font-size: 22rpx;
-  opacity: 0.78;
-  margin-top: 4rpx;
+.wallet-hero__col-label {
+  font-size: 21rpx;
+  color: rgba(17, 17, 17, 0.55);
 }
-.wallet-hero__subdiv {
-  width: 1rpx;
-  height: 48rpx;
-  background: rgba(255, 255, 255, 0.28);
+.wallet-hero__col-num {
+  margin-top: 6rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #111111;
+  letter-spacing: -0.4rpx;
+  font-variant-numeric: tabular-nums;
 }
 
 .wallet-recharge {
-  height: 68rpx;
-  line-height: 68rpx;
+  height: 72rpx;
+  line-height: 72rpx;
   padding: 0 36rpx;
-  font-size: 26rpx;
+  font-size: 25rpx;
   flex-shrink: 0;
   margin-left: 16rpx;
 }
@@ -75,7 +91,7 @@
 .log-row {
   display: flex;
   align-items: center;
-  padding: 22rpx 0;
+  padding: 24rpx 0;
   border-bottom: 1rpx solid var(--line);
 }
 .log-row:last-child {
@@ -91,13 +107,13 @@
   margin-left: 16rpx;
 }
 .log-row__amt.is-in {
-  color: var(--ok);
+  color: var(--brand);
 }
 .log-row__amt.is-out {
   color: var(--ink);
 }
 .log-row__arrow {
-  color: var(--muted);
+  color: var(--faint);
   font-size: 28rpx;
   margin-left: 8rpx;
 }
@@ -110,4 +126,7 @@
   text-align: center;
   padding: 8rpx 24rpx 32rpx;
   line-height: 1.6;
+}
+.mt8 {
+  margin-top: 8rpx;
 }

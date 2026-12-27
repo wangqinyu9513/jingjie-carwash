@@ -1,6 +1,7 @@
 <view class="page-wrap">
 
   <view class="staff-hero">
+    <view class="staff-hero__ring"></view>
     <view class="staff-hero__title">员工核销</view>
     <view class="staff-hero__sub">输入车主提供的 4 位开门口令，核对订单后放行</view>
   </view>

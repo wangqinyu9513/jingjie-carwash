@@ -1,6 +1,7 @@
 <view class="page-wrap {{state === 'opened' ? 'page-wrap--with-bar' : ''}}">
 
   <view class="gate-hero gate-hero--{{state}}">
+    <view class="gate-hero__ring"></view>
     <view class="gate-hero__bay">{{bayName || '扫码开门'}}</view>
     <view class="gate-hero__gate" wx:if="{{gateId}}">门 {{gateId}} 号</view>
     <view class="gate-hero__state">{{heroText}}</view>

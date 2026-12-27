@@ -2,6 +2,7 @@
 
   <!-- 正计时 + 实时费用（超出 5 分钟属正常计费，不标红不额外提示） -->
   <view class="wash-hero">
+    <view class="wash-hero__ring"></view>
     <view class="wash-hero__status">{{running ? '洗车中' : '已结束'}}</view>
     <view class="wash-hero__timer">{{elapsedText}}</view>
     <view class="wash-hero__sub">{{order.bayName}} · {{order.serviceName || '自助洗车'}}</view>

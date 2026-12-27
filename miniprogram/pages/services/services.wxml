@@ -1,5 +1,12 @@
 <view class="page-wrap">
 
+  <!-- 顶部深色页头卡（与首页 banner 同款 #79513D） -->
+  <view class="page-hero">
+    <view class="page-hero__ring"></view>
+    <view class="page-hero__title">服务项目</view>
+    <view class="page-hero__sub">{{all.length}} 项服务 · 明码标价 · 到店即洗</view>
+  </view>
+
   <!-- 分类筛选 -->
   <scroll-view class="filter" scroll-x enable-flex>
     <view
@@ -11,33 +18,30 @@
     >{{item.label}}</view>
   </scroll-view>
 
-  <!-- 服务卡片 -->
+  <!-- 服务卡片（玻璃卡） -->
   <view
-    class="card service"
+    class="svc"
     wx:for="{{list}}"
     wx:key="id"
     data-id="{{item.id}}"
     bindtap="goDetail"
   >
-    <view class="row row--between">
-      <view class="flex1">
-        <view class="row">
-          <text class="t-title">{{item.name}}</text>
-          <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
-        </view>
-        <view class="t-sub mt8">{{item.desc}}</view>
-        <view class="feature-list">
-          <text class="tag tag--gray feature" wx:for="{{item.features}}" wx:for-item="f" wx:key="*this">{{f}}</text>
-        </view>
-      </view>
+    <view class="svc__head">
+      <text class="svc__name">{{item.name}}</text>
+      <text class="badge badge--solid" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
     </view>
-    <view class="divider"></view>
+    <view class="svc__desc">{{item.desc}}</view>
+    <view class="feats">
+      <text class="feat" wx:for="{{item.features}}" wx:for-item="f" wx:key="*this">{{f}}</text>
+    </view>
+    <view class="svc__hr"></view>
     <view class="row row--between">
-      <view class="row">
-        <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{item.price}}</text></text>
-        <text class="t-muted ml12">/ {{item.unit}}</text>
+      <view class="svc__price">
+        <text class="svc__yen">¥</text>
+        <text class="svc__num">{{item.price}}</text>
+        <text class="svc__unit">/ {{item.unit}}</text>
       </view>
-      <view class="btn-primary btn-card" catchtap="goDetail" data-id="{{item.id}}">去洗车</view>
+      <view class="btn-primary svc__btn" catchtap="goDetail" data-id="{{item.id}}">去洗车</view>
     </view>
   </view>
 

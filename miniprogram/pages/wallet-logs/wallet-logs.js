@@ -72,7 +72,7 @@ Page({
       content: `金额：${log.amount > 0 ? '+' : '-'}¥${log.amountText}\n时间：${log.timeText}\n类型：${typeText}\n本笔流水未关联洗车订单`,
       showCancel: false,
       confirmText: '知道了',
-      confirmColor: '#0B6E8F',
+      confirmColor: '#4C2E1B',
     })
   },
 })

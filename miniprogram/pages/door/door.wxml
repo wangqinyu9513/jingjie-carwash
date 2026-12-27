@@ -1,6 +1,7 @@
 <view class="page-wrap page-wrap--with-bar">
 
   <view class="door-hero">
+    <view class="door-hero__ring"></view>
     <view class="door-hero__bay">{{bayName || '工位'}}</view>
     <view class="door-hero__label">扫码即开门 · 无需口令</view>
   </view>

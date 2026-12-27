@@ -103,7 +103,7 @@ function confirm(content, title) {
     wx.showModal({
       title: title || '提示',
       content,
-      confirmColor: '#0B6E8F',
+      confirmColor: '#4C2E1B',
       success: (res) => resolve(!!res.confirm),
       fail: () => resolve(false),
     })

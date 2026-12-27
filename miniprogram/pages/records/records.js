@@ -21,6 +21,8 @@ Page({
     orders: [],
     shownOrders: [],
     bookings: [],
+    heroSubOrders: '',
+    heroSubBookings: '',
   },
 
   onShow() {
@@ -48,19 +50,32 @@ Page({
         db.listBookings(userId),
       ])
 
+      // 页头卡副标题：订单笔数 / 进行中 / 累计消费（只统计已完成），预约笔数 / 待到店
+      const mappedOrders = (orders || []).map((o) => {
+        const s = util.orderStatus(o.status)
+        return {
+          ...o,
+          statusLabel: s.label,
+          statusTag: s.tag,
+          priceText: util.money(o.price),
+          timeText: util.formatDateTime(o.createdAt),
+        }
+      })
+      const bookingList = bookings || []
+      const ongoing = mappedOrders.filter(
+        (o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid'
+      ).length
+      const spent = mappedOrders
+        .filter((o) => o.status === 'done')
+        .reduce((sum, o) => sum + Number(o.price || 0), 0)
+      const confirmed = bookingList.filter((b) => b.status === 'confirmed').length
+
       this.setData(
         {
-          orders: (orders || []).map((o) => {
-            const s = util.orderStatus(o.status)
-            return {
-              ...o,
-              statusLabel: s.label,
-              statusTag: s.tag,
-              priceText: util.money(o.price),
-              timeText: util.formatDateTime(o.createdAt),
-            }
-          }),
-          bookings: bookings || [],
+          orders: mappedOrders,
+          bookings: bookingList,
+          heroSubOrders: `${mappedOrders.length} 笔订单${ongoing ? ` · ${ongoing} 笔进行中` : ''} · 累计消费 ¥${util.money(spent)}`,
+          heroSubBookings: `${bookingList.length} 个预约${confirmed ? ` · ${confirmed} 个待到店` : ''}`,
         },
         () => this.applyFilter()
       )

@@ -2,6 +2,7 @@
 
   <!-- 余额 -->
   <view class="recharge-hero">
+    <view class="recharge-hero__ring"></view>
     <view class="recharge-hero__label">当前余额</view>
     <view class="recharge-hero__num">
       <text class="recharge-hero__symbol">¥</text>{{balanceText}}

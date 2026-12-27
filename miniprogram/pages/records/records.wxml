@@ -1,5 +1,12 @@
 <view class="page-wrap">
 
+  <!-- 顶部深色页头卡（与首页 banner 同款 #79513D） -->
+  <view class="page-hero">
+    <view class="page-hero__ring"></view>
+    <view class="page-hero__title">我的记录</view>
+    <view class="page-hero__sub">{{tab === 'orders' ? heroSubOrders : heroSubBookings}}</view>
+  </view>
+
   <!-- 顶部两 tab -->
   <view class="tabs">
     <view
@@ -38,7 +45,7 @@
           <text class="tag tag--{{item.statusTag}}">{{item.statusLabel}}</text>
           <text class="t-title ml12">{{item.serviceName}}</text>
         </view>
-        <text class="order__price">¥{{item.priceText}}</text>
+        <text class="order__price {{item.status === 'cancelled' ? 'is-off' : ''}}">¥{{item.priceText}}</text>
       </view>
 
       <view class="divider"></view>

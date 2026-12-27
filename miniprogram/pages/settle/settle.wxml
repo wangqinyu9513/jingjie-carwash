@@ -2,6 +2,7 @@
 
   <!-- 计费项目订单：本次洗车累计明细 -->
   <view class="settle-hero">
+    <view class="settle-hero__ring"></view>
     <view class="settle-hero__label">本次洗车合计</view>
     <view class="settle-hero__total"><text class="settle-hero__symbol">¥</text><text class="settle-hero__num">{{totalText}}</text></view>
     <view class="settle-hero__sub">{{bayName}} · 用时 {{usedText}}</view>

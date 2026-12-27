@@ -22,16 +22,16 @@
     "pages/messages/messages"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarBackgroundColor": "#FEEFD2",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "净界自助洗车",
-    "backgroundColor": "#F4F7FA",
+    "backgroundColor": "#FEEFD2",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
-    "color": "#8A94A6",
-    "selectedColor": "#0B6E8F",
-    "backgroundColor": "#FFFFFF",
+    "color": "#9C8B78",
+    "selectedColor": "#4C2E1B",
+    "backgroundColor": "#FEEFD2",
     "borderStyle": "white",
     "list": [
       {

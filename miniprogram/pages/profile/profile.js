@@ -173,7 +173,7 @@ Page({
       title: '添加车牌',
       editable: true,
       placeholderText: '例如 苏A·8D6K2',
-      confirmColor: '#0B6E8F',
+      confirmColor: '#4C2E1B',
       success: (res) => {
         if (!res.confirm) return
         const plate = String(res.content || '').trim().toUpperCase().replace(/\s+/g, '')
@@ -202,7 +202,7 @@ Page({
         wx.showModal({
           title: '删除车牌',
           content: `确定删除车牌 ${plate} 吗？`,
-          confirmColor: '#D9534F',
+          confirmColor: '#C2402A',
           success: (m) => {
             if (!m.confirm) return
             const rest = plates.filter((p) => p !== plate)
@@ -244,7 +244,7 @@ Page({
       content:
         '净界自助洗车 v1.0.0\n\n· 储值为预付消费，赠送金额不可提现、不可开票\n· 自助工位按次计费，超时自动结束\n· 洗车过程中如遇设备故障，请及时联系门店退还本次费用',
       showCancel: false,
-      confirmColor: '#0B6E8F',
+      confirmColor: '#4C2E1B',
     })
   },
 

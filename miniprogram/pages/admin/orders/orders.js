@@ -114,7 +114,7 @@ Page({
       editable: true,
       placeholderText: '填写退款原因，例如：设备故障、重复支付',
       confirmText: '确认退款',
-      confirmColor: '#DC2626',
+      confirmColor: '#C2402A',
       content: isDone ? '该订单已完成，退款后仍保留完成记录，仅退回款项。' : '',
       success: async (res) => {
         if (!res.confirm) return

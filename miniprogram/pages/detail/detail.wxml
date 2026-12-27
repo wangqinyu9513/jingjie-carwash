@@ -2,6 +2,7 @@
 
   <!-- 状态头 -->
   <view class="status-hero status--{{order.status}}">
+    <view class="status-hero__ring"></view>
     <view class="status-hero__label">{{statusLabel}}</view>
     <view class="status-hero__desc">{{statusDesc}}</view>
   </view>

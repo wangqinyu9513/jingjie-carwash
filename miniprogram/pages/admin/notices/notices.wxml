@@ -115,7 +115,7 @@
       <view class="f-label f-label--inline">置顶到首页公告条</view>
       <view class="f-hint">置顶公告会排在所有公告之前</view>
     </view>
-    <switch checked="{{form.pinned}}" color="#0B6E8F" bindchange="onPinned" />
+    <switch checked="{{form.pinned}}" color="#4C2E1B" bindchange="onPinned" />
   </view>
 
   <view class="f-row">

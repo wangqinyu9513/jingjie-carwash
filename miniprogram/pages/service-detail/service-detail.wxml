@@ -1,6 +1,7 @@
 <view class="page-wrap page-wrap--with-bar">
 
   <view class="detail-hero">
+    <view class="detail-hero__ring"></view>
     <view class="detail-hero__tag" wx:if="{{service.tags[0]}}">{{service.tags[0]}}</view>
     <view class="detail-hero__name">{{service.name}}</view>
     <view class="detail-hero__desc">{{service.desc}}</view>
