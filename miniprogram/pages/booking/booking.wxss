@@ -102,3 +102,15 @@
   line-height: 80rpx;
   font-size: 28rpx;
 }
+
+/* 已约满时段置灰不可选（2026-12-28：同一小时窗口最多 3 单 = 3 个工位） */
+.slot.is-full {
+  background: rgba(17, 17, 17, 0.05);
+  border-color: rgba(17, 17, 17, 0.04);
+  color: rgba(17, 17, 17, 0.26);
+  text-decoration: line-through;
+}
+.slot-tip {
+  margin: 0 0 18rpx;
+  line-height: 1.5;
+}

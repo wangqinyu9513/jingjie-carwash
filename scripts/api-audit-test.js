@@ -884,6 +884,7 @@ async function main() {
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const bk1 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '10:00', remark: '上午到店' } })
   assert(bk1.code === 0 && bk1.data.phone === '13800001234' && bk1.data.nickName === '用户老王' && bk1.data.status === 'pending', '绑定手机号后预约成功，初始状态 pending（待员工确认），预约记录带上手机号', JSON.stringify(bk1.data))
+  assert(/^YY[0-9A-Z]{11}$/.test(bk1.data.no || ''), '预约号 13 位短号（YY + 11 位，与订单号 JJ… 等长）', bk1.data.no)
   const bkDup = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '10:00' } })
   assert(bkDup.code === 409, '同一时段重复预约被拒（409）', bkDup.code)
 
@@ -946,6 +947,64 @@ async function main() {
   const delAgain = await api.main({ action: 'admin.booking.delete', payload: { bookingId: bk1.data._id } })
   assert(delAgain.code === 404, '重复删除不存在的预约返回 404', delAgain.code)
 
+  // 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），满了时段置灰、取消/删除后释放
+  const capDate = '2027-01-07'
+  const mkBk = (id, time, owner, status) =>
+    coll('bookings').set(id, {
+      _id: id,
+      _openid: owner,
+      userId: owner === 'oid_user' ? 'u_user' : 'u_' + id,
+      serviceId: 'svc_self',
+      serviceName: '自助精洗',
+      date: capDate,
+      time,
+      status: status || 'confirmed',
+      createdAt: Date.now(),
+    })
+  mkBk('cap_1', '08:30', 'oid_c1')
+  mkBk('cap_2', '09:00', 'oid_user') // 本人（可自己取消）
+  mkBk('cap_3', '09:00', 'oid_c3')
+  mkBk('cap_4', '09:30', 'oid_c4')
+  currentOpenid = 'oid_user'
+  const sl1 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
+  const slAt = (t) => ((sl1.data && sl1.data.slots) || []).find((x) => x.time === t) || {}
+  assert(
+    sl1.code === 0 && sl1.data.capacity === 3 && sl1.data.windowMinutes === 60 &&
+      slAt('09:00').full === true && slAt('09:30').full === true && slAt('10:00').remain === 2 && slAt('11:00').remain === 3 && slAt('08:00').remain === 2,
+    'booking.slots：9:00 / 9:30 已满（置灰），10:00 还可约 2 单、11:00 可约 3 单',
+    JSON.stringify([slAt('09:00'), slAt('09:30'), slAt('10:00'), slAt('11:00')])
+  )
+  const bkFull = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:30' } })
+  assert(bkFull.code === 409 && /已约满/.test(bkFull.message || ''), '9:30 已满不可预约（409 该时段已约满）', bkFull.code + ' ' + bkFull.message)
+  const bkFull9 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:00' } })
+  assert(bkFull9.code === 409 && /已有预约/.test(bkFull9.message || ''), '同一用户 9:00 已有预约 → 重复预约被拒（409）', bkFull9.code + ' ' + bkFull9.message)
+  const bk10 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '10:00' } })
+  assert(bk10.code === 0 && /^YY[0-9A-Z]{11}$/.test(bk10.data.no || ''), '10:00 还可约：下单成功并生成 13 位预约号', JSON.stringify(bk10.data && bk10.data.no))
+  // 本人取消一个 9:00：窗口内还剩 8:30 + 9:00 + 9:30 = 3 单，仍满；店主干掉 8:30 后 9:00 恢复可约
+  const capCancel = await api.main({ action: 'booking.cancel', payload: { bookingId: 'cap_2' } })
+  assert(capCancel.code === 0 && capCancel.data.status === 'cancelled', '本人取消 cap_2 成功', capCancel.code)
+  const sl2 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
+  assert(
+    ((sl2.data && sl2.data.slots) || []).find((x) => x.time === '09:00').full === true,
+    '只取消 1 单 9:00：窗口内仍有 3 单，仍不可约'
+  )
+  currentOpenid = 'oid_owner'
+  const capDel = await api.main({ action: 'admin.booking.delete', payload: { bookingId: 'cap_1' } })
+  assert(capDel.code === 0 && capDel.data.deleted === true, '店主删除 8:30 的占用', capDel.code)
+  currentOpenid = 'oid_user'
+  const sl3 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
+  assert(
+    ((sl3.data && sl3.data.slots) || []).find((x) => x.time === '09:00').full === false,
+    '取消 + 删除释放名额后 9:00 恢复可约'
+  )
+  const bk9Again = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:00' } })
+  assert(bk9Again.code === 0 && !!bk9Again.data._id, '9:00 释放名额后可再预约', bk9Again.code + ' ' + bk9Again.message)
+  currentOpenid = 'oid_staff'
+  // 清理容量测试数据，避免影响后面的 admin.summary 计数断言
+  ;['cap_2', 'cap_3', 'cap_4'].forEach((id) => coll('bookings').delete(id))
+  coll('bookings').delete(bk10.data._id)
+  coll('bookings').delete(bk9Again.data._id)
+
   // 老数据（预约记录里没存 phone）：回查 users 补手机号；admin.summary 带预约计数
   const d0 = new Date()
   d0.setHours(0, 0, 0, 0)
@@ -957,6 +1016,7 @@ async function main() {
   const abOld = await api.main({ action: 'admin.bookings', payload: { date: todayKey } })
   const oldRow = abOld.data.list.find((x) => x.id === 'b_old')
   assert(oldRow && oldRow.phone === '13800001234' && oldRow.nickName === '用户老王', '老预约没存手机号：回查 users 补齐手机号与昵称', oldRow && JSON.stringify(oldRow))
+  assert(/^YY[0-9A-Z]{11}$/.test(oldRow.no || ''), '老预约没有 no：展示时补 13 位同长度预约号', oldRow.no)
   const sm = await api.main({ action: 'admin.summary', payload: {} })
   assert(sm.code === 0 && sm.data.bookings && sm.data.bookings.total === 2 && sm.data.bookings.today === 2 && sm.data.bookings.pending === 1, 'admin.summary.bookings：待服务总数/今日到店/待确认数（pending=1）', JSON.stringify(sm.data && sm.data.bookings))
 

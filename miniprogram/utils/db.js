@@ -417,6 +417,17 @@ async function cancelBooking(bookingId) {
   return store.cancelBooking(bookingId)
 }
 
+/**
+ * 某日期各预约时段的可用情况（用于预约页把「已约满」的时段置灰）
+ * 返回 { date, capacity: 3, windowMinutes: 60, slots: [{ time, used, remain, full }] }
+ */
+async function bookingSlots(date) {
+  if (isCloud()) {
+    return call('api', { action: 'booking.slots', payload: { date } })
+  }
+  return store.bookingSlots(date)
+}
+
 /** 取号排队 */
 async function takeQueueNumber(userId) {
   if (isCloud()) {
@@ -696,6 +707,7 @@ module.exports = {
   finishOrder,
   cancelOrder,
   createBooking,
+  bookingSlots,
   cancelBooking,
   takeQueueNumber,
   recharge,

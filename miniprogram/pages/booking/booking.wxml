@@ -38,13 +38,15 @@
   </view>
   <view class="slot-grid">
     <view
-      class="slot {{timeValue === item ? 'is-active' : ''}}"
+      class="slot {{timeValue === item.time ? 'is-active' : ''}} {{item.full ? 'is-full' : ''}}"
       wx:for="{{slots}}"
-      wx:key="*this"
-      data-value="{{item}}"
+      wx:key="time"
+      data-value="{{item.time}}"
+      data-full="{{item.full}}"
       bindtap="onTime"
-    >{{item}}</view>
+    >{{item.time}}</view>
   </view>
+  <view class="t-tiny slot-tip">灰色时段已约满（同一小时最多 3 单 = 3 个工位）；有人取消预约后自动恢复可约</view>
 
   <!-- 选择车牌 + 备注 -->
   <view class="section-head">

@@ -21,19 +21,50 @@ Page({
   onLoad(options) {
     this.presetServiceId = options.serviceId || ''
     const days = util.nextDays(7)
-    const slots = util.timeSlots()
     this.setData({
       days,
       dateValue: days[0].value,
-      slots,
-      timeValue: slots[0],
+      timeValue: '',
     })
+    this.loadSlots(days[0].value)
     this.load()
   },
 
   onShow() {
-    // 从「我的」绑定车牌后返回本页：重新拉一次车牌
-    if (this.inited) this.loadPlates()
+    // 从「我的」绑定车牌后返回本页：重新拉一次车牌；时段余量也刷新（有人取消/新增预约后要更新置灰）
+    if (this.inited) {
+      this.loadPlates()
+      this.loadSlots(this.data.dateValue)
+    }
+  },
+
+  /**
+   * 拉取某日期各时段的可约情况（2026-12-28 起与云端 booking.slots 一致）：
+   *   每个预约占「开始后 1 小时」窗口，窗口内最多 3 单（= 3 个工位）；满了的时段置灰不可选
+   *   拉取失败时降级为全部可选，不阻塞预约页其它内容
+   */
+  async loadSlots(dateValue) {
+    const base = util.timeSlots()
+    const remainMap = {}
+    try {
+      const r = await db.bookingSlots(dateValue)
+      ;((r && r.slots) || []).forEach((s) => {
+        remainMap[s.time] = Number(s.remain) || 0
+      })
+    } catch (e) {
+      // 忽略：走默认全部可约
+    }
+    const slots = base.map((time) => {
+      const remain = remainMap[time] == null ? 3 : remainMap[time]
+      return { time, remain, full: remain <= 0 }
+    })
+    const cur = this.data.timeValue
+    let timeValue = cur && slots.some((s) => s.time === cur && !s.full) ? cur : ''
+    if (!timeValue) {
+      const first = slots.find((s) => !s.full)
+      timeValue = first ? first.time : ''
+    }
+    this.setData({ slots, timeValue }, () => this.refreshSubmitState())
   },
 
   async loadPlates() {
@@ -90,11 +121,21 @@ Page({
   },
 
   onDate(e) {
-    this.setData({ dateValue: e.currentTarget.dataset.value })
+    const value = e.currentTarget.dataset.value
+    // 换日期：先清空已选时段（原时段在新日期可能已约满），再拉新日期的可约情况
+    this.setData({ dateValue: value, timeValue: '' }, () => {
+      this.refreshSubmitState()
+      this.loadSlots(value)
+    })
   },
 
   onTime(e) {
-    this.setData({ timeValue: e.currentTarget.dataset.value }, () => this.refreshSubmitState())
+    const { value, full } = e.currentTarget.dataset
+    if (full === true || full === 'true') {
+      util.toast('该时段已约满，请换个时间')
+      return
+    }
+    this.setData({ timeValue: value }, () => this.refreshSubmitState())
   },
 
   /** 选择已绑定的车牌 */
@@ -138,11 +179,11 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     this.setData({ submitting: true })
     try {
-      const day = this.data.days.find((d) => d.value === this.data.dateValue)
+      // 预约日期存具体日期（YYYY-MM-DD），不再存「今天 / 明天 / 周X」文案（2026-12-28）
       await db.createBooking({
         userId,
         serviceId: this.data.serviceId,
-        date: day ? day.label : this.data.dateValue,
+        date: this.data.dateValue,
         time: this.data.timeValue,
         carNo: this.data.carNo,
         remark: this.data.remark,
@@ -161,6 +202,8 @@ Page({
         await this.goBindPhone()
         return
       }
+      // 时段刚被约满 / 重复预约：刷新一下时段置灰状态
+      if (/约满|已有预约/.test(msg)) this.loadSlots(this.data.dateValue)
       util.toast(msg)
     }
   },

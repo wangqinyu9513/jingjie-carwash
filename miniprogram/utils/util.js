@@ -146,6 +146,46 @@ function timeSlots() {
   return arr
 }
 
+/**
+ * 预约的日期键（YYYY-MM-DD）
+ * - 新数据直接存 date（YYYY-MM-DD）
+ * - 老数据 date 里存的是「今天 / 明天 / 周X」：按 createdAt 折算成具体日期，避免永远显示「今天」
+ */
+function bookingDateKey(b) {
+  const raw = String((b && b.date) || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const base = Number((b && b.createdAt) || Date.now())
+  const d = new Date(base)
+  if (raw === '今天') return formatDate(base)
+  if (raw === '明天') return formatDate(base + 86400000)
+  const m = /^周([日一二三四五六])$/.exec(raw)
+  if (m) {
+    const target = '日一二三四五六'.indexOf(m[1])
+    const delta = (target - d.getDay() + 7) % 7
+    return formatDate(base + delta * 86400000)
+  }
+  return raw
+}
+
+/** 预约时间展示：MM-DD HH:mm（与洗车订单卡片的时间格式一致） */
+function bookingTimeText(b) {
+  const key = bookingDateKey(b)
+  const md = /^\d{4}-\d{2}-\d{2}$/.test(key) ? key.slice(5) : key
+  return `${md} ${(b && b.time) || ''}`.trim()
+}
+
+/**
+ * 预约号展示：新数据为 13 位（YY + 8 位时间 + 3 位随机，与订单号 JJ… 等长，前缀换 JJ 即可当订单号）
+ * 老数据没有 no 时，用 id 后 11 位补一个同长度的，避免界面出现 32 位长 id
+ */
+function bookingNo(b) {
+  if (b && b.no) return String(b.no)
+  const hex = String((b && (b.id || b._id)) || '')
+    .replace(/[^0-9a-zA-Z]/g, '')
+    .toUpperCase()
+  return 'YY' + hex.slice(-11).padStart(11, '0')
+}
+
 module.exports = {
   pad,
   money,
@@ -163,4 +203,7 @@ module.exports = {
   throttle,
   nextDays,
   timeSlots,
+  bookingDateKey,
+  bookingTimeText,
+  bookingNo,
 }

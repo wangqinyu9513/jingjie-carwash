@@ -49,7 +49,8 @@ Page({
         const sm = STATUS_MAP[b.status] || STATUS_MAP.pending
         return {
           id: b.id || b._id,
-          date: b.date || '',
+          no: b.no || util.bookingNo(b),
+          date: util.bookingDateKey(b) || '',
           time: b.time || '',
           serviceName: b.serviceName || '',
           carNo: b.carNo || '',

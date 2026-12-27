@@ -201,11 +201,14 @@ store.upsertUser({ id: 'u_demo_001', phone: '13800001111' })
 const booking = store.createBooking({
   userId: 'u_demo_001',
   serviceId: 'svc_manual_basic',
-  date: '明天',
+  date: '2027-01-05',
   time: '10:00',
   carNo: '苏A·TEST1',
 })
 assert(!!booking.id, '预约创建成功')
+assert(/^YY[0-9A-Z]{11}$/.test(booking.no), '预约号 13 位短号（YY + 11 位，与订单号等长）', { no: booking.no })
+assertEqual(booking.no.length, 13, '预约号长度 = 13（与订单号 JJ… 一致）')
+assert(/^JJ[0-9A-Z]{11}$/.test('JJ' + booking.no.slice(2)), '预约号换 JJ 前缀即为等长订单号格式')
 assertEqual(booking.status, 'pending', '新建预约状态为「待确认」（需员工在管理端点确认）')
 assertEqual(store.getBookings('u_demo_001').length, 2, '预约列表 2 条（含演示数据）')
 
@@ -234,6 +237,56 @@ assert(abList.total >= 1 && abList.list[0].phone === '13800001111', 'adminBookin
 const delRes = store.adminBookingDelete(booking.id)
 assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
 expectThrow(() => store.adminBookingDelete(booking.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
+
+// —— 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），取消释放 ——
+const capDate = '2027-01-06'
+;['u_cap1', 'u_cap2', 'u_cap3', 'u_cap4', 'u_cap5'].forEach((id, i) =>
+  store.upsertUser({ id, phone: `1380000222${i + 1}` })
+)
+const capBook = (uid, time) =>
+  store.createBooking({ userId: uid, serviceId: 'svc_self', date: capDate, time })
+capBook('u_cap1', '08:30') // 8:30 一单
+capBook('u_cap2', '09:00') // 9:00 两单
+capBook('u_cap3', '09:00')
+capBook('u_cap1', '09:30') // 9:30 一单
+expectThrow(() => capBook('u_cap4', '09:00'), 'SLOT_FULL', '9:00 窗口内已满 3 单（8:30 + 9:00×2 + 9:30）不可约')
+expectThrow(() => capBook('u_cap4', '09:30'), 'SLOT_FULL', '9:30 窗口内已有 3 单不可约')
+expectThrow(() => capBook('u_cap4', '08:30'), 'SLOT_FULL', '8:30 窗口与 9:00×2 重叠已满不可约')
+const bk10a = capBook('u_cap4', '10:00')
+assert(!!bk10a.id, '10:00 只与 9:30 重叠 1 单，可约')
+const bk10b = capBook('u_cap2', '10:00')
+assert(!!bk10b.id, '10:00 还有第 2 个名额')
+expectThrow(() => capBook('u_cap5', '10:00'), 'SLOT_FULL', '10:00 第 3 单后满员')
+expectThrow(() => capBook('u_cap3', '09:00'), 'BOOKING_DUP', '同一用户同一时段重复预约被拒')
+
+const slotsCap = store.bookingSlots(capDate)
+const slotAt = (t) => slotsCap.slots.find((x) => x.time === t)
+assertEqual(slotsCap.capacity, 3, 'bookingSlots 容量 = 3（3 个工位）')
+assertEqual(slotAt('09:00').full, true, 'bookingSlots：9:00 已满（置灰）')
+assertEqual(slotAt('09:30').full, true, 'bookingSlots：9:30 已满（置灰）')
+assertEqual(slotAt('10:00').full, true, 'bookingSlots：10:00 已满')
+assertEqual(slotAt('10:30').remain, 1, '10:30 只与 10:00 两单重叠，还剩 1 个名额')
+assertEqual(slotAt('11:00').remain, 3, '11:00 不受影响可约 3 单')
+assertEqual(slotAt('08:00').remain, 2, '8:00 只与 8:30 重叠 1 单，还剩 2 个名额')
+
+// 取消释放名额：9:00 窗口内原本 8:30 + 9:00×2 + 9:30 共占 4 单（满 3 后即不可约）
+const b9 = store.getBookings('u_cap2').find((b) => b.date === capDate && b.time === '09:00')
+store.cancelBooking(b9.id)
+assertEqual(
+  store.bookingSlots(capDate).slots.find((x) => x.time === '09:00').full,
+  true,
+  '只取消一个 9:00：窗口内仍有 8:30 + 9:00 + 9:30 = 3 单，仍满'
+)
+const b830 = store.getBookings('u_cap1').find((b) => b.date === capDate && b.time === '08:30')
+store.cancelBooking(b830.id)
+assertEqual(
+  store.bookingSlots(capDate).slots.find((x) => x.time === '09:00').full,
+  false,
+  '再取消 8:30：9:00 窗口只剩 2 单，恢复可约'
+)
+const bk9 = capBook('u_cap5', '09:00')
+assert(!!bk9.id, '取消释放名额后可再预约 9:00')
+expectThrow(() => capBook('u_cap4', '09:00'), 'SLOT_FULL', '释放的名额被占用后 9:00 再次满员')
 
 store.upsertUser({ id: 'u_q1' })
 const q = store.takeQueueNumber('u_q1')

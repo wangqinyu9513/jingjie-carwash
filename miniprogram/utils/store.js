@@ -52,6 +52,16 @@ function fail(code, message) {
   throw err
 }
 
+/** 短单号生成（与云端 makeNo 完全一致）：前缀 + 8 位 36 进制时间 + 3 位随机 = 13 位（JJ… 订单号 / YY… 预约号） */
+function makeNo(prefix) {
+  const t = now().toString(36).toUpperCase()
+  const r = Math.floor(Math.random() * 46656)
+    .toString(36)
+    .toUpperCase()
+    .padStart(3, '0')
+  return `${prefix}${t}${r}`
+}
+
 /* ---------------------------- 播种数据 ---------------------------- */
 
 function seed() {
@@ -221,12 +231,13 @@ function seed() {
     bookings: [
       {
         id: 'bk1',
+        no: 'YYDEMO0000001',
         userId: 'u_demo_001',
         serviceId: 'svc_manual_wax',
         serviceName: '人工普洗 + 打蜡',
         bayId: 'bay_3',
         bayName: '3号工位',
-        date: '明天',
+        date: dayKeyToday(t + 86400000),
         time: '10:00',
         carNo: '苏A·8D6K2',
         remark: '车内有点脏，麻烦多吸一下',
@@ -621,7 +632,7 @@ function createOrder(p) {
     fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${(service.price - totalBalance).toFixed(2)}`)
   }
 
-  const orderId = p.orderId || 'JJ' + now() + Math.floor(Math.random() * 1000)
+  const orderId = p.orderId || makeNo('JJ')
 
   // 储值支付：先扣款（changeBalance 内部会再次校验余额；先扣储值余额，不足再扣赠送余额）
   let giftUsed = 0
@@ -943,7 +954,7 @@ function gateOpen(p) {
       fail('BALANCE_NOT_ENOUGH', `储值余额不足，还需充值 ¥${round2(GATE_BILLING.startFee - total).toFixed(2)}`)
     }
 
-    orderId = 'JJ' + t + Math.floor(Math.random() * 1000)
+    orderId = makeNo('JJ')
     const paid = gateCharge(db, u, GATE_BILLING.startFee, {
       title: `自助洗车 · 起步价 ¥${GATE_BILLING.startFee}（含 5 分钟）`,
       orderId,
@@ -1315,15 +1326,86 @@ function addOrderItem(p) {
 
 /* ---------------------------- 预约 ---------------------------- */
 
+/** 预约容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位）；待确认 / 已确认都占名额，已取消释放 */
+const BOOKING_CAPACITY = 3
+/** 每个预约占用的时间窗：开始后 1 小时（如 08:30 的预约占 08:30 - 09:30） */
+const BOOKING_WINDOW_MINUTES = 60
+
+/** 'HH:mm' → 当天分钟数；非法返回 -1 */
+function slotMinutes(time) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''))
+  if (!m) return -1
+  const h = Number(m[1])
+  const mi = Number(m[2])
+  if (h > 23 || mi > 59) return -1
+  return h * 60 + mi
+}
+
+/** 某个时段（占 1 小时）已被多少单占用：窗口重叠即算（|a - b| < 60） */
+function bookingSlotUsed(activeBookings, time) {
+  const t = slotMinutes(time)
+  if (t < 0) return 0
+  return (activeBookings || []).filter((b) => {
+    const a = slotMinutes(b && b.time)
+    return a >= 0 && Math.abs(a - t) < BOOKING_WINDOW_MINUTES
+  }).length
+}
+
+/** 营业时段：08:00 - 21:00，每 30 分钟一档（与 utils/util.js timeSlots() 一致） */
+function bookingTimeSlots() {
+  const arr = []
+  for (let h = 8; h <= 21; h++) {
+    arr.push(`${String(h).padStart(2, '0')}:00`)
+    if (h < 21) arr.push(`${String(h).padStart(2, '0')}:30`)
+  }
+  return arr
+}
+
+/** 某天各时段可约数（预约页置灰用） */
+function bookingSlotsInfo(bookings, date) {
+  const active = (bookings || []).filter(
+    (b) => b && b.date === date && (b.status === 'pending' || b.status === 'confirmed')
+  )
+  const slots = bookingTimeSlots().map((time) => {
+    const used = bookingSlotUsed(active, time)
+    const remain = Math.max(0, BOOKING_CAPACITY - used)
+    return { time, used, remain, full: remain <= 0 }
+  })
+  return { capacity: BOOKING_CAPACITY, windowMinutes: BOOKING_WINDOW_MINUTES, slots }
+}
+
+/** 某日期预约时段可用表（与云端 booking.slots 同构） */
+function bookingSlots(date) {
+  const db = read()
+  return clone(Object.assign({ date }, bookingSlotsInfo(db.bookings || [], date)))
+}
+
 function createBooking(p) {
   const db = read()
   const service = db.services.find((s) => s.id === p.serviceId && s.status === 'on' && !s.deleted)
   if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
   const u = db.users[p.userId] || {}
   if (!String(u.phone || '').trim()) fail('PHONE_REQUIRED', '预约需要先绑定手机号')
+  // 到店日期必须存具体日期（YYYY-MM-DD）：不再存「今天/明天/周X」文案（2026-12-28）
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || ''))) fail('PARAM', '请选择到店日期')
+  if (slotMinutes(p.time) < 0) fail('PARAM', '请选择到店时段')
+
+  // 待确认 / 已确认都占用时段（已取消释放）
+  const active = (db.bookings || []).filter(
+    (b) => b.date === p.date && (b.status === 'pending' || b.status === 'confirmed')
+  )
+  // 同一用户同一时段只能约 1 单
+  const dup = active.find((b) => b.userId === p.userId && slotMinutes(b.time) === slotMinutes(p.time))
+  if (dup) fail('BOOKING_DUP', '该时段你已有预约')
+
+  // 容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位）
+  // 例：8:30 一单、9:00 两单、9:30 一单 → 9:00 / 9:30 窗口内已满 3 单，不可约；10:00 只与 9:30 重叠 1 单，还能约 2 单
+  if (bookingSlotUsed(active, p.time) >= BOOKING_CAPACITY) fail('SLOT_FULL', '该时段已约满，请换个时间')
 
   const booking = {
-    id: 'bk' + now(),
+    id: makeNo('bk'),
+    // 预约号：13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长，可直接把前缀换成 JJ 当订单号用
+    no: makeNo('YY'),
     userId: p.userId,
     serviceId: service.id,
     serviceName: service.name,
@@ -1345,8 +1427,14 @@ function createBooking(p) {
 
 function getBookings(userId) {
   const db = read()
-  return clone(db.bookings.filter((b) => b.userId === userId).sort((a, b) => b.createdAt - a.createdAt))
+  return clone(
+    db.bookings
+      .filter((b) => b.userId === userId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((b) => Object.assign({}, b, { no: util.bookingNo(b) }))
+  )
 }
+
 
 /** 预约状态文案（2026-12-28：新增 pending 待确认，员工确认后才是 confirmed 已确认） */
 const BOOKING_STATUS_TEXT = { pending: '待确认', confirmed: '已确认', cancelled: '已取消' }
@@ -1366,10 +1454,11 @@ function adminBookings(p) {
   rows = rows.map((b) => {
     const u = users[b.userId] || {}
     return Object.assign({}, b, {
+      no: util.bookingNo(b),
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
       statusText: BOOKING_STATUS_TEXT[b.status] || '待确认',
-      timeText: `${b.date || ''} ${b.time || ''}`.trim(),
+      timeText: `${util.bookingDateKey(b)} ${b.time || ''}`.trim(),
     })
   })
   if (kw) {
@@ -2328,6 +2417,7 @@ module.exports = {
   gatePayConfirm,
   addOrderItem,
   createBooking,
+  bookingSlots,
   adminBookings,
   adminBookingConfirm,
   adminBookingDelete,

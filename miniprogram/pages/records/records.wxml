@@ -101,11 +101,14 @@
       <view class="divider"></view>
       <view class="row row--between order__meta">
         <text class="t-muted">{{item.bayName}}</text>
-        <text class="t-muted">{{item.date}} {{item.time}}</text>
+        <text class="t-muted">{{item.timeText}}</text>
       </view>
-      <view class="row row--between order__meta">
+      <!-- 预约号（上）与车牌号（下）上下排布，左对齐位置与洗车订单卡的「车牌 / 单号」一致 -->
+      <view class="order__meta">
+        <text class="t-tiny">预约号 {{item.noText}}</text>
+      </view>
+      <view class="order__meta">
         <text class="t-muted">{{item.carNo || '未填车牌'}}</text>
-        <text class="t-tiny">预约号 {{item.id}}</text>
       </view>
       <view class="row row--between order__meta" wx:if="{{item.remark}}">
         <text class="t-muted">备注：{{item.remark}}</text>
