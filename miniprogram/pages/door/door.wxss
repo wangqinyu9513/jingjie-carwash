@@ -1,6 +1,6 @@
 .door-hero {
   background: var(--banner);
-  border-radius: 44rpx;
+  border-radius: 28rpx;
   padding: 52rpx 32rpx 42rpx;
   text-align: center;
   color: var(--on-brand);

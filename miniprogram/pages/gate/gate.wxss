@@ -1,6 +1,6 @@
 .gate-hero {
   background: var(--banner);
-  border-radius: 44rpx;
+  border-radius: 28rpx;
   padding: 52rpx 32rpx 42rpx;
   text-align: center;
   color: var(--on-brand);
@@ -36,7 +36,7 @@
   border-color: rgba(76, 46, 27, 0.06);
 }
 .gate-hero__bay {
-  font-size: 44rpx;
+  font-size: 40rpx;
   font-weight: 700;
   letter-spacing: 2rpx;
   position: relative;

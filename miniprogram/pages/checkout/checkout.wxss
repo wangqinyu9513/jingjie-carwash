@@ -27,7 +27,7 @@
   width: 48%;
   background: rgba(255, 255, 255, 0.55);
   border: 2rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 30rpx;
+  border-radius: 24rpx;
   padding: 24rpx;
   margin-bottom: 20rpx;
   box-sizing: border-box;

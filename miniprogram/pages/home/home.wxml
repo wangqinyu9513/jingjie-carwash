@@ -119,4 +119,12 @@
     </view>
   </view>
 
+  <!-- 扫码开门：只放在首页内容流末尾（服务项目下方），其他 tab 不显示 -->
+  <view class="card scan-card">
+    <view class="btn-primary flex1 scan-btn" bindtap="onScanDoor">
+      <view class="scan-btn__ico"></view>
+      <text>扫码开门</text>
+    </view>
+  </view>
+
 </view>

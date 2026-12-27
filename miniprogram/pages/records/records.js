@@ -62,19 +62,24 @@ Page({
           timeText: util.formatDateTime(o.createdAt),
         }
       })
-      const bookingList = bookings || []
+      // 预约状态与洗车订单同构映射：状态标签样式对齐订单卡（已确认=ok，已取消=gray）
+      const mappedBookings = (bookings || []).map((b) => ({
+        ...b,
+        statusLabel: b.status === 'confirmed' ? '已确认' : '已取消',
+        statusTag: b.status === 'confirmed' ? 'ok' : 'gray',
+      }))
       const ongoing = mappedOrders.filter(
         (o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid'
       ).length
       const spent = mappedOrders
         .filter((o) => o.status === 'done')
         .reduce((sum, o) => sum + Number(o.price || 0), 0)
-      const confirmed = bookingList.filter((b) => b.status === 'confirmed').length
+      const confirmed = mappedBookings.filter((b) => b.status === 'confirmed').length
 
       this.setData(
         {
           orders: mappedOrders,
-          bookings: bookingList,
+          bookings: mappedBookings,
           heroSubOrders: `${mappedOrders.length} 笔订单${ongoing ? ` · ${ongoing} 笔进行中` : ''} · 累计消费 ¥${util.money(spent)}`,
           heroSubBookings: `${bookingList.length} 个预约${confirmed ? ` · ${confirmed} 个待到店` : ''}`,
         },

@@ -1,9 +1,5 @@
-<!-- 自定义 tabBar：上方「扫码开门」悬浮胶囊（固定在 tabBar 上方，不随页面滚动）+ 下方 4 个 tab -->
+<!-- 自定义 tabBar：4 个 tab（首页 / 服务 / 记录 / 我的）；扫码开门仅首页内容流提供 -->
 <view class="tab-bar">
-  <view class="tab-bar__scan" bindtap="onScanDoor">
-    <view class="tab-bar__ico"></view>
-    <text>扫码开门</text>
-  </view>
   <view class="tab-bar__tabs">
     <view
       class="tab-item {{selected === index ? 'is-active' : ''}}"

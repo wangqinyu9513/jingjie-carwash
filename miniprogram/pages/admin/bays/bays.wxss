@@ -13,7 +13,7 @@
   position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
   width: 1rpx; background: rgba(76, 46, 27, 0.10);
 }
-.stat-bar__num { font-size: 42rpx; font-weight: 700; line-height: 1.2; }
+.stat-bar__num { font-size: 36rpx; font-weight: 700; line-height: 1.2; }
 .stat-bar__num--ok { color: #4C2E1B; }
 .stat-bar__num--accent { color: #4C2E1B; }
 .stat-bar__num--muted { color: rgba(17, 17, 17, 0.42); }

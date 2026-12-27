@@ -3,7 +3,7 @@
   align-items: center;
   padding: 8rpx 4rpx 24rpx;
 }
-.topbar__title { font-size: 40rpx; font-weight: 700; letter-spacing: -1rpx; }
+.topbar__title { font-size: 34rpx; font-weight: 700; letter-spacing: -1rpx; }
 .topbar__sub { font-size: 24rpx; color: rgba(17, 17, 17, 0.42); margin-top: 6rpx; }
 .topbar__badge{
   background: rgba(76, 46, 27, 0.08); color: #79513D;
@@ -28,7 +28,7 @@
   position: absolute; left: 0; top: 12rpx; bottom: 12rpx;
   width: 1rpx; background: rgba(76, 46, 27, 0.10);
 }
-.metric__num { font-size: 44rpx; font-weight: 700; line-height: 1.2; color: #111111; }
+.metric__num { font-size: 40rpx; font-weight: 700; line-height: 1.2; color: #111111; }
 .metric__num--warn { color: #8A5A22; }
 .metric__num--accent { color: #4C2E1B; }
 .metric__num--ok { color: #4C2E1B; }
@@ -41,7 +41,7 @@
 .live__line { width: 1rpx; background: rgba(76, 46, 27, 0.10); margin: 0 24rpx; }
 .live__label { font-size: 24rpx; color: rgba(17, 17, 17, 0.42); margin-bottom: 8rpx; }
 .live__value { display: flex; align-items: baseline; }
-.live__strong { font-size: 44rpx; font-weight: 700; line-height: 1.1; }
+.live__strong { font-size: 40rpx; font-weight: 700; line-height: 1.1; }
 .live__weak { font-size: 24rpx; color: rgba(17, 17, 17, 0.42); margin-left: 8rpx; }
 .live__bar {
   height: 8rpx; border-radius: 4rpx; background: rgba(76, 46, 27, 0.08);

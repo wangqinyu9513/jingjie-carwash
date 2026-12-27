@@ -84,24 +84,25 @@
 
   <!-- ============ 预约 ============ -->
   <block wx:if="{{tab === 'bookings'}}">
-    <view class="card" wx:for="{{bookings}}" wx:key="id">
+    <view class="card order" wx:for="{{bookings}}" wx:key="id">
       <view class="row row--between">
         <view class="row">
-          <text class="tag {{item.status === 'confirmed' ? 'tag--ok' : 'tag--gray'}}">
-            {{item.status === 'confirmed' ? '已确认' : '已取消'}}
-          </text>
+          <text class="tag tag--{{item.statusTag}}">{{item.statusLabel}}</text>
           <text class="t-title ml12">{{item.serviceName}}</text>
         </view>
       </view>
       <view class="divider"></view>
       <view class="row row--between order__meta">
-        <text class="t-sub">{{item.date}} {{item.time}}</text>
         <text class="t-muted">{{item.bayName}}</text>
+        <text class="t-sub">{{item.date}} {{item.time}}</text>
       </view>
-      <view class="t-muted order__meta" wx:if="{{item.remark}}">备注：{{item.remark}}</view>
-      <view class="order__actions" wx:if="{{item.status === 'confirmed'}}">
-        <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}">取消预约</view>
-        <view class="btn-primary btn-sm" catchtap="goBooking">再约一次</view>
+      <view class="row row--between order__meta">
+        <text class="t-muted" wx:if="{{item.remark}}">备注：{{item.remark}}</text>
+        <text class="t-tiny">预约号 {{item.id}}</text>
+      </view>
+      <view class="order__actions" wx:if="{{item.status === 'confirmed' || item.status === 'cancelled'}}">
+        <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.status === 'confirmed'}}">取消预约</view>
+        <view class="btn-primary btn-sm" catchtap="goBooking" wx:if="{{item.status === 'cancelled'}}">再约一次</view>
       </view>
     </view>
 

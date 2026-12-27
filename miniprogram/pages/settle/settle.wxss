@@ -1,6 +1,6 @@
 .settle-hero {
   background: var(--banner);
-  border-radius: 44rpx;
+  border-radius: 28rpx;
   padding: 40rpx 32rpx 34rpx;
   text-align: center;
   color: var(--on-brand);

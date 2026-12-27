@@ -7,7 +7,7 @@
 .page-hero {
   position: relative;
   overflow: hidden;
-  border-radius: 42rpx;
+  border-radius: 28rpx;
   background: #79513D;
   color: #E5F9FF;
   padding: 30rpx 32rpx 28rpx;
@@ -36,7 +36,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40rpx;
+  font-size: 34rpx;
   font-weight: 700;
   color: #E5F9FF;
   margin-right: 22rpx;
@@ -75,7 +75,7 @@
   flex: 1;
 }
 .assets__num {
-  font-size: 40rpx;
+  font-size: 34rpx;
   font-weight: 700;
   color: #111111;
   line-height: 1.2;

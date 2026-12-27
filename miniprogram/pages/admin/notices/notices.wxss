@@ -15,7 +15,7 @@
   position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
   width: 1rpx; background: rgba(76, 46, 27, 0.10);
 }
-.nstat__num { font-size: 40rpx; font-weight: 700; line-height: 1.2; color: #111111; }
+.nstat__num { font-size: 34rpx; font-weight: 700; line-height: 1.2; color: #111111; }
 .nstat__item--pin .nstat__num { color: #79513D; }
 .nstat__item--act .nstat__num { color: #4C2E1B; }
 .nstat__item--sys .nstat__num { color: rgba(17, 17, 17, 0.42); }
@@ -104,7 +104,7 @@
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0;
   background: #FEEFD2;
- border-radius: 32rpx 32rpx 0 0;
+ border-radius: 24rpx 32rpx 0 0;
   padding: 12rpx 32rpx 0;
   z-index: 101;
   max-height: 88vh;
@@ -122,7 +122,7 @@
 .sheet__title { font-size: 34rpx; font-weight: 700; color: #111111; }
 .sheet__close {
   width: 56rpx; height: 56rpx; line-height: 52rpx; text-align: center;
-  font-size: 40rpx; color: rgba(17, 17, 17, 0.42);
+  font-size: 34rpx; color: rgba(17, 17, 17, 0.42);
 }
 .sheet__ops { display: flex; gap: 20rpx; margin-top: 28rpx; }
 .sheet__safe { height: 40rpx; }

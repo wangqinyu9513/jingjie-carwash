@@ -1,5 +1,5 @@
 .status-hero {
-  border-radius: 44rpx;
+  border-radius: 28rpx;
   padding: 40rpx 34rpx;
   color: var(--on-brand);
   margin-bottom: 24rpx;
@@ -43,7 +43,7 @@
   background: var(--brand);
 }
 .status-hero__label {
-  font-size: 42rpx;
+  font-size: 36rpx;
   font-weight: 700;
   position: relative;
 }

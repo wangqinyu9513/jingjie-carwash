@@ -14,7 +14,7 @@
   position: absolute; left: 0; top: 10rpx; bottom: 10rpx;
   width: 1rpx; background: rgba(76, 46, 27, 0.10);
 }
-.qstats__num { font-size: 42rpx; font-weight: 700; line-height: 1.2; }
+.qstats__num { font-size: 36rpx; font-weight: 700; line-height: 1.2; }
 .qstats__label { font-size: 22rpx; color: rgba(17, 17, 17, 0.42); margin-top: 6rpx; }
 .qstats__item--accent .qstats__num { color: #4C2E1B; }
 .qstats__item--ok .qstats__num { color: #4C2E1B; }
