@@ -295,7 +295,15 @@
   color: rgba(17, 17, 17, 0.45);
 }
 
-/* ---------- 底栏「扫码开门」胶囊按钮 ---------- */
+/* ---------- 页面流内「扫码开门」卡片 + 胶囊按钮 ---------- */
+.scan-card {
+  margin-top: 22rpx;
+  margin-bottom: 0;
+  padding: 14rpx;
+}
+.scan-card .card {
+  margin-bottom: 0;
+}
 .scan-btn {
   display: flex;
   align-items: center;
@@ -303,6 +311,7 @@
   height: 96rpx;
   line-height: 1.2;
   font-size: 30rpx;
+  border-radius: 999rpx;
 }
 .scan-btn__ico {
   width: 34rpx;
