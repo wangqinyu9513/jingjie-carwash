@@ -36,13 +36,13 @@
     </view>
   </view>
 
-  <!-- 支付方式：默认储值余额；也可直接选微信支付 -->
+  <!-- 结算方式：仅储值余额（不提供微信支付选择） -->
   <view class="section-head">
     <text class="section-title">结算方式</text>
   </view>
   <view class="card card--tight">
-    <view class="pay-row" data-way="balance" bindtap="onPayWay">
-      <view class="radio {{payWay === 'balance' ? 'is-checked' : ''}}"></view>
+    <view class="pay-row">
+      <view class="radio is-checked"></view>
       <view class="flex1">
         <view class="t-title">储值余额</view>
         <view class="t-muted mt8">可用 ¥{{totalBalanceText}}（储值 ¥{{balanceText}} + 赠送 ¥{{giftText}}）</view>
@@ -50,15 +50,8 @@
       <text class="tag tag--ok" wx:if="{{balanceEnough}}">足够</text>
       <text class="tag tag--warn" wx:else>不足</text>
     </view>
-    <view class="divider"></view>
-    <view class="pay-row" data-way="wxpay" bindtap="onPayWay">
-      <view class="radio {{payWay === 'wxpay' ? 'is-checked' : ''}}"></view>
-      <view class="flex1">
-        <view class="t-title">微信支付</view>
-        <view class="t-muted mt8">本次应付 ¥{{settleText}}，单次支付</view>
-      </view>
-      <text class="tag" wx:if="{{!wxpayEnabled}}">未开通</text>
-    </view>
+    <view class="divider" wx:if="{{!balanceEnough}}"></view>
+    <view class="t-muted" wx:if="{{!balanceEnough}}">余额不足，还需充值 ¥{{shortText}}</view>
   </view>
 
   <view class="t-tiny policy">确认后门自动打开（门开后 30 秒自动下落）；结算完成后可在订单详情查看明细。</view>
@@ -69,5 +62,27 @@
     <view class="t-tiny">本次应付</view>
     <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{settleText}}</text></text>
   </view>
-  <view class="btn-primary bar__btn {{canSubmit ? '' : 'is-disabled'}}" bindtap="onConfirm">{{submitting ? '处理中…' : '确认支付并开门'}}</view>
+  <view class="btn-primary bar__btn {{submitting ? 'is-disabled' : ''}}" bindtap="onConfirm">{{submitting ? '处理中…' : '确认支付'}}</view>
+</view>
+
+<!-- 余额不足弹窗：余额不足，请充值 → 去充值 → 充值完成后点「确定」继续开门 -->
+<view class="mask" wx:if="{{showShortage}}" bindtap="onShortageClose"></view>
+<view class="shortage" wx:if="{{showShortage}}" catchtouchmove="noop">
+  <view class="shortage__title">余额不足，请充值</view>
+  <view class="shortage__desc">本次应付 ¥{{settleText}}，当前可用 ¥{{totalBalanceText}}，还需充值 ¥{{shortText}}。</view>
+  <view class="shortage__ops">
+    <view class="btn-ghost flex1" bindtap="onShortageClose">取消</view>
+    <view class="btn-primary flex1" bindtap="onShortageConfirm">去充值</view>
+  </view>
+</view>
+
+<!-- 确认弹窗：充值完成后点「确定」再开门（避免误触） -->
+<view class="mask" wx:if="{{showReady}}" bindtap="onReadyClose"></view>
+<view class="shortage" wx:if="{{showReady}}" catchtouchmove="noop">
+  <view class="shortage__title">可以开门了</view>
+  <view class="shortage__desc">充值已到账，当前可用 ¥{{totalBalanceText}}，本次应付 ¥{{settleText}}。点「确定」后开门并结算。</view>
+  <view class="shortage__ops">
+    <view class="btn-ghost flex1" bindtap="onReadyClose">取消</view>
+    <view class="btn-primary flex1 {{submitting ? 'is-disabled' : ''}}" bindtap="onReadyConfirm">确定</view>
+  </view>
 </view>

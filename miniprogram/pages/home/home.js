@@ -254,6 +254,11 @@ Page({
     wx.navigateTo({ url: '/pages/wallet/wallet' })
   },
 
+  /** 首页余额条「充值」按钮 → 充值页 */
+  goRecharge() {
+    wx.navigateTo({ url: '/pages/recharge/recharge' })
+  },
+
   goRecords() {
     wx.switchTab({ url: '/pages/records/records' })
   },

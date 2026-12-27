@@ -90,3 +90,11 @@
 .actions > view + view {
   margin-left: 20rpx;
 }
+
+.empty__btn {
+  display: inline-block;
+  margin-top: 28rpx;
+  padding: 0 48rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+}

@@ -5,8 +5,8 @@ Page({
   data: {
     categories: [
       { label: '全部', value: 'all' },
-      { label: '自助洗车', value: 'self' },
-      { label: '人工洗车', value: 'manual' },
+      { label: '汽车服务', value: 'car' },
+      { label: '摩托车服务', value: 'moto' },
     ],
     current: 'all',
     all: [],
@@ -35,8 +35,16 @@ Page({
 
   applyFilter() {
     const { all, current } = this.data
-    const list = current === 'all' ? all : all.filter((s) => s.category === current)
+    const list = current === 'all' ? all : all.filter((s) => this.categoryOf(s) === current)
     this.setData({ list })
+  },
+
+  /** 分类归并：普通自助/人工 → 汽车服务；摩托车相关 → 摩托车服务（兼容旧数据） */
+  categoryOf(s) {
+    const raw = String(s && (s.category || s.categoryName || '')).toLowerCase()
+    const text = String((s && s.name) || '')
+    if (raw === 'moto' || raw === 'motorcycle' || /摩托|机车/.test(text)) return 'moto'
+    return 'car'
   },
 
   onCategory(e) {

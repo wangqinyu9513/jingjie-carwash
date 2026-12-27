@@ -151,13 +151,8 @@ assertEqual(store.getOrder(order.id).status, 'paid', '旧口令被拒后订单�
 // 统一流程：已支付的老式服务单在该工位（bay_1）上走 gateOpen 再次开门（本人使用中 → reopened）
 store.finishOrder(order.id)
 assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '清理老式演示单占用的工位')
-const door = { code: '1234' }
 
-console.log('\n【6】核销')
-// 核销取车码为员工核验流程（与开门口令无关）：用老订单完成后的取车码演示
-const verified = store.verifyPickupCode(door.code)
-assert(verified && typeof verified.ok === 'boolean', '核销接口可用（口令停用不影响核销取车码流程）')
-assertEqual(store.verifyPickupCode('0000').ok, false, '错误口令核销失败')
+// 取车码核销功能已按需求下线（2026-12-27），不再校验该接口
 
 console.log('\n【7】完成与取消')
 store.finishOrder(order.id)

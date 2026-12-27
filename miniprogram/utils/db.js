@@ -419,14 +419,6 @@ async function recharge(p) {
   return store.recharge(p)
 }
 
-/** 员工核销：校验取车码 */
-async function verifyPickupCode(code) {
-  if (isCloud()) {
-    return call('api', { action: 'staff.verify', payload: { code } })
-  }
-  return store.verifyPickupCode(code)
-}
-
 /** 上传洗车照片到云存储，返回 fileID 列表 */
 async function uploadPhotos(localPaths, orderId) {
   if (!isCloud()) {
@@ -681,7 +673,6 @@ module.exports = {
   cancelBooking,
   takeQueueNumber,
   recharge,
-  verifyPickupCode,
   uploadPhotos,
   markMessagesRead,
 

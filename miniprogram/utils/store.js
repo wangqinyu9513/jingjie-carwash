@@ -86,7 +86,7 @@ function seed() {
       {
         id: 'svc_self',
         name: '自助精洗',
-        category: 'self',
+        category: 'car',
         price: 12,
         unit: '15 分钟',
         duration: 15,
@@ -98,7 +98,7 @@ function seed() {
       {
         id: 'svc_self_plus',
         name: '自助精洗（加时）',
-        category: 'self',
+        category: 'car',
         price: 18,
         unit: '25 分钟',
         duration: 25,
@@ -110,7 +110,7 @@ function seed() {
       {
         id: 'svc_manual_basic',
         name: '人工普洗',
-        category: 'manual',
+        category: 'car',
         price: 39,
         unit: '次',
         duration: 40,
@@ -122,7 +122,7 @@ function seed() {
       {
         id: 'svc_manual_wax',
         name: '人工普洗 + 打蜡',
-        category: 'manual',
+        category: 'car',
         price: 89,
         unit: '次',
         duration: 60,
@@ -134,7 +134,7 @@ function seed() {
       {
         id: 'svc_interior',
         name: '内饰深度清洁',
-        category: 'manual',
+        category: 'car',
         price: 129,
         unit: '次',
         duration: 90,
@@ -320,7 +320,7 @@ function saveService(payload) {
   const db = read()
   const data = {
     name,
-    category: ['self', 'manual', 'addon'].indexOf(p.category) > -1 ? p.category : 'manual',
+    category: ['car', 'moto', 'self', 'manual', 'addon'].indexOf(p.category) > -1 ? p.category : 'car',
     price: Math.round(price * 100) / 100,
     unit: String(p.unit || '').trim().slice(0, 20) || '次',
     duration,
@@ -1439,25 +1439,6 @@ function getGift(amount) {
   return 0
 }
 
-/* ---------------------------- 员工核销 ---------------------------- */
-
-function verifyPickupCode(code) {
-  const db = read()
-  for (const log of db.doorLogs) {
-    if (log.code === code) {
-      const order = db.orders.find((o) => o.id === log.orderId)
-      if (order) {
-        return {
-          ok: true,
-          order: clone(order),
-          doorLog: clone(log),
-        }
-      }
-    }
-  }
-  return { ok: false, order: null, doorLog: null }
-}
-
 /* ---------------------------- 消息 ---------------------------- */
 
 function getMessages(userId) {
@@ -2262,7 +2243,6 @@ module.exports = {
   takeQueueNumber,
   recharge,
   getGift,
-  verifyPickupCode,
   getMessages,
   markMessagesRead,
   getPhotos,

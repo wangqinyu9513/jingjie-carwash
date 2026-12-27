@@ -31,8 +31,8 @@
       <text class="t-sub">{{service.duration}} 分钟</text>
     </view>
     <view class="info-row">
-      <text class="t-muted">工位类型</text>
-      <text class="t-sub">{{service.category === 'self' ? '自助工位' : '人工工位'}}</text>
+      <text class="t-muted">服务类型</text>
+      <text class="t-sub">{{service.category === 'moto' ? '摩托车服务' : '汽车服务'}}</text>
     </view>
     <view class="info-row">
       <text class="t-muted">计费方式</text>

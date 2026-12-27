@@ -13,6 +13,7 @@ Page({
   data: {
     orderId: '',
     order: null,
+    loading: true,
     statusLabel: '',
     statusDesc: '',
     priceText: '0.00',
@@ -29,19 +30,34 @@ Page({
   },
 
   onLoad(options) {
-    this.setData({ orderId: options.id || '' })
+    // 兼容两种参数名：?id= 与 ?orderId=
+    this.setData({ orderId: options.id || options.orderId || '' })
   },
 
   onShow() {
     this.load()
   },
 
+  onReload() {
+    this.load()
+  },
+
   async load() {
-    if (!this.data.orderId) return
+    if (!this.data.orderId) {
+      this.setData({ loading: false })
+      return
+    }
+    this.setData({ loading: true })
     try {
       const order = await db.getOrder(this.data.orderId)
       if (!order) {
-        this.setData({ order: null })
+        // 刚结束洗车的单可能因同步延迟暂时取不到：稍后自动重试一次，避免误显示为空
+        if (!this.retried) {
+          this.retried = true
+          setTimeout(() => this.load(), 600)
+          return
+        }
+        this.setData({ order: null, loading: false })
         return
       }
       order.photos = order.photos || []
@@ -53,6 +69,7 @@ Page({
       const total = Number(order.totalPrice != null ? order.totalPrice : order.price || 0)
       this.setData({
         order,
+        loading: false,
         statusLabel: util.orderStatus(order.status).label,
         statusDesc: DESC[order.status] || '',
         priceText: util.money(order.price),
@@ -67,6 +84,7 @@ Page({
         totalText: util.money(total),
       })
     } catch (e) {
+      this.setData({ loading: false })
       util.toast(e.message || '加载失败')
     }
   },
@@ -102,6 +120,10 @@ Page({
 
   goBooking() {
     wx.navigateTo({ url: '/pages/booking/booking' })
+  },
+
+  goHome() {
+    wx.switchTab({ url: '/pages/home/home' })
   },
 
   goWashAgain() {

@@ -57,7 +57,7 @@
     <text class="ticker__more">详情 ›</text>
   </view>
 
-  <!-- 钱包余额：只显示 储值余额 / 赠送余额 两列，点任一列去钱包页 -->
+  <!-- 钱包余额：储值余额 / 赠送金额 + 小幅「充值」按钮（扫码开门同款深棕配色） -->
   <view class="wallet-strip">
     <view class="wallet-strip__col" bindtap="goWallet">
       <text class="wallet-strip__col-label">储值余额</text>
@@ -67,6 +67,7 @@
       <text class="wallet-strip__col-label">赠送金额</text>
       <text class="wallet-strip__col-num">¥{{giftBalanceText}}</text>
     </view>
+    <view class="wallet-strip__recharge" catchtap="goRecharge">充值</view>
   </view>
 
   <!-- 快捷入口：两张玻璃卡 -->

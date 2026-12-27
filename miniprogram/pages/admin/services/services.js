@@ -2,7 +2,7 @@ const db = require('../../../utils/db')
 const staff = require('../../../utils/staff')
 const util = require('../../../utils/util')
 
-const CATEGORY_TEXT = { self: '自助', manual: '人工', addon: '附加' }
+const CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
 
 Page({
   data: {
@@ -22,7 +22,7 @@ Page({
     form: {
       id: '',
       name: '',
-      category: 'manual',
+      category: 'car',
       price: '',
       unit: '次',
       duration: '',
@@ -33,9 +33,8 @@ Page({
       sort: '0',
     },
     categories: [
-      { value: 'self', label: '自助' },
-      { value: 'manual', label: '人工' },
-      { value: 'addon', label: '附加' },
+      { value: 'car', label: '汽车服务' },
+      { value: 'moto', label: '摩托车服务' },
     ],
   },
 
@@ -78,7 +77,7 @@ Page({
   },
 
   decorate(s) {
-    const category = CATEGORY_TEXT[s.category] ? s.category : 'manual'
+    const category = CATEGORY_TEXT[s.category] ? s.category : 'car'
     return {
       id: s.id || s._id || '',
       name: s.name || '',
@@ -110,7 +109,7 @@ Page({
       sheet: true,
       submitting: false,
       form: {
-        id: '', name: '', category: 'manual', price: '', unit: '次',
+        id: '', name: '', category: 'car', price: '', unit: '次',
         duration: '', desc: '', tags: '', features: '', status: 'on', sort: '0',
       },
     })

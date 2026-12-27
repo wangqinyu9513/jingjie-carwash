@@ -17,7 +17,6 @@ const ACTION_LABEL = {
   'booking.cancel': '取消预约',
   'queue.take': '现场取号',
   'recharge.create': '创建充值',
-  'staff.verify': '口令核销',
   'message.read': '标记消息已读',
   'admin.bay.toggle': '启用/停用工位',
   'admin.bay.release': '强制释放工位',

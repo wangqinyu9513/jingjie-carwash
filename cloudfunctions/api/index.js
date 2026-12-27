@@ -1680,39 +1680,6 @@ async function rechargeCreate(payload, user) {
   return ok({ rechargeId, amount, gift, payment })
 }
 
-/* ------------------------------ 员工核销 ------------------------------ */
-
-/**
- * 核销：按口令查开门记录。
- * ⚠️ 生产环境应加员工角色校验（在 users 表上标 role: 'staff'），
- *    否则任何用户都能调用核销接口。这里保留校验位，上线前必须打开。
- */
-async function staffVerify(payload, user) {
-  const { code } = payload
-  if (!code || String(code).length !== 4) return fail(400, '请输入 4 位口令')
-
-  // 上线前打开：仅员工可用
-  // if (user.role !== 'staff') return fail(403, '无核销权限')
-
-  const nowTs = now()
-  const res = await db
-    .collection(C.DOOR_LOGS)
-    .where({ code: String(code), expiresAt: _.gt(nowTs) })
-    .orderBy('time', 'desc')
-    .limit(1)
-    .get()
-
-  if (!res.data.length) return ok({ ok: false, order: null, doorLog: null })
-
-  const log = res.data[0]
-  const orderRes = await db.collection(C.ORDERS).doc(log.orderId).get().catch(() => null)
-  return ok({
-    ok: true,
-    order: orderRes ? orderRes.data : null,
-    doorLog: log,
-  })
-}
-
 /* ------------------------------ 消息 ------------------------------ */
 
 async function messageList(payload, user) {
@@ -1838,8 +1805,8 @@ async function adminNoticeDelete(payload, user) {
 
 /* ------------------------------ 服务项目管理 ------------------------------ */
 
-const SERVICE_CATEGORIES = ['self', 'manual', 'addon']
-const SERVICE_CATEGORY_TEXT = { self: '自助', manual: '人工', addon: '附加' }
+const SERVICE_CATEGORIES = ['car', 'moto', 'self', 'manual', 'addon']
+const SERVICE_CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
 
 /** 管理端服务列表：包含已软删除的记录（数据不删，只是标记），前端目录会过滤 deleted */
 async function adminServiceList(payload, user) {
@@ -1871,7 +1838,7 @@ async function adminServiceSave(payload, user) {
   const duration = Math.round(Number(payload.duration) || 0)
   if (!Number.isFinite(duration) || duration < 0 || duration > 1440) return fail(400, '时长需在 0~1440 分钟之间')
   const desc = String(payload.desc || '').trim().slice(0, 200)
-  const category = SERVICE_CATEGORIES.indexOf(payload.category) > -1 ? payload.category : 'manual'
+  const category = SERVICE_CATEGORIES.indexOf(payload.category) > -1 ? payload.category : 'car'
   const status = payload.status === 'off' ? 'off' : 'on'
   const sort = Number.isFinite(Number(payload.sort)) ? Math.min(Math.max(Math.round(Number(payload.sort)), 0), 999) : 0
 
@@ -3073,7 +3040,6 @@ const ROUTES = {
   'queue.take': auth(queueTake),
   'balance.logs': auth(balanceLogs),
   'recharge.create': auth(rechargeCreate),
-  'staff.verify': auth(staffVerify),
   'message.list': auth(messageList),
   'admin.notice.list': auth(adminNoticeList),
   'admin.notice.save': auth(adminNoticeSave),

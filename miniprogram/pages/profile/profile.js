@@ -109,10 +109,6 @@ Page({
     wx.navigateTo({ url: '/pages/messages/messages' })
   },
 
-  goStaff() {
-    wx.navigateTo({ url: '/pages/staff/staff' })
-  },
-
   /** 门店管理后台（独立分包，首次进入会自动下载） */
   goAdmin() {
     wx.navigateTo({ url: '/pages/admin/index/index' })
