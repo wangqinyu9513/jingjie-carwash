@@ -5,10 +5,12 @@
 
 流程（每 BACKUP_INTERVAL_HOURS 小时跑一轮，默认 12 小时）：
   1. 通过云开发 HTTP 网关（tcb gateway route → 云函数 api 的 action=backup.export）
-     分页拉取 orders / users / balance_logs / audit_logs / admin_logs / bookings / door_logs
+     分页拉取 orders / services / users / balance_logs / audit_logs / admin_logs / bookings / door_logs
   2. 写入 MySQL：一个集合一张表（表名同集合名），_id 当主键，INSERT ... ON DUPLICATE KEY UPDATE 覆盖
      原始文档整体存进 doc JSON 列（字段全保留），同时把常用字段抽成列方便 SQL 查询/对账
-  3. 每次运行写 backup_runs 表（开始/结束时间、各集合拉取条数、是否成功、错误信息）
+  3. 把 orders 的基础服务与 extras 附加服务展开到 order_items 明细表，
+     一条 SQL 即可按「客人 → 订单 → 服务 → 单价/数量/金额」对账
+  4. 每次运行写 backup_runs 表（开始/结束时间、各集合拉取条数、是否成功、错误信息）
 
 增量策略：
   - 默认全量（每轮都拉全表；数据量几百条级别，全量最稳、不会漏更新）
@@ -54,13 +56,20 @@ GATEWAY_PATH = os.environ.get('CLOUD_GATEWAY_PATH', '/jitubackup')
 
 # 每张表的时间索引列（用抽取后的列名）
 INDEX_COL = {
-    'orders': 'created_at', 'users': 'created_at', 'balance_logs': 'time', 'audit_logs': 'time',
+    'orders': 'created_at', 'services': 'updated_at', 'users': 'created_at',
+    'balance_logs': 'time', 'audit_logs': 'time',
     'admin_logs': 'time', 'bookings': 'created_at', 'door_logs': 'time',
 }
 
 # 要备份的集合 + 用于增量过滤的时间字段（与云函数 backup.export 的 BACKUP_COLLECTIONS 对齐）
 COLLECTIONS = [
     # (集合名, 时间字段, 建表时抽出的常用列)
+    ('services', 'updatedAt', [
+        ('name', 'VARCHAR(80)'), ('category', 'VARCHAR(24)'), ('price', 'DECIMAL(12,2)'),
+        ('unit', 'VARCHAR(32)'), ('duration', 'INT'), ('description', 'VARCHAR(255)'),
+        ('tags', 'VARCHAR(255)'), ('features', 'VARCHAR(255)'), ('status', 'VARCHAR(16)'),
+        ('deleted', 'TINYINT(1)'), ('sort', 'INT'), ('created_at', 'BIGINT'), ('updated_at', 'BIGINT'),
+    ]),
     ('orders', 'createdAt', [
         ('user_id', 'VARCHAR(64)'), ('status', 'VARCHAR(24)'), ('service_id', 'VARCHAR(64)'),
         ('service_name', 'VARCHAR(128)'), ('price', 'DECIMAL(12,2)'), ('total_price', 'DECIMAL(12,2)'),
@@ -186,6 +195,26 @@ def ensure_schema(conn):
             ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             % (name, (''.join(c + ', ' for c in col_defs)), INDEX_COL.get(name, tfield.lower()))
         )
+    # 订单服务明细表：基础服务 + 附加服务逐行展开，方便按客人/订单/服务直接 SQL 对账
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS `order_items` ("
+        "`_id` VARCHAR(120) NOT NULL PRIMARY KEY,"
+        "`order_id` VARCHAR(80) NOT NULL,"
+        "`user_id` VARCHAR(64) NULL,"
+        "`service_id` VARCHAR(64) NULL,"
+        "`service_name` VARCHAR(128) NULL,"
+        "`kind` VARCHAR(16) NULL,"
+        "`unit_price` DECIMAL(12,2) NULL,"
+        "`qty` INT NULL,"
+        "`amount` DECIMAL(12,2) NULL,"
+        "`item_time` BIGINT NULL,"
+        "`created_at` BIGINT NULL,"
+        "`doc` JSON NOT NULL,"
+        "`synced_at` BIGINT NOT NULL,"
+        "INDEX idx_order (order_id), INDEX idx_user (user_id),"
+        "INDEX idx_service (service_id), INDEX idx_time (created_at)"
+        ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+    )
     conn.commit()
 
 
@@ -199,6 +228,14 @@ def _get(doc, *keys):
 
 def build_columns(name):
     """把原始文档映射到抽出的列（按集合名写死的映射，保持简单可读）"""
+    if name == 'services':
+        return lambda d: [
+            _get(d, 'name'), _get(d, 'category'), _get(d, 'price'), _get(d, 'unit'), _get(d, 'duration'),
+            _get(d, 'desc'), json.dumps(d.get('tags') or [], ensure_ascii=False),
+            json.dumps(d.get('features') or [], ensure_ascii=False),
+            _get(d, 'status'), 1 if d.get('deleted') else 0, _get(d, 'sort'),
+            _get(d, 'createdAt'), _get(d, 'updatedAt', 'createdAt'),
+        ]
     if name == 'orders':
         return lambda d: [
             _get(d, 'userId'), _get(d, 'status'), _get(d, 'serviceId'), _get(d, 'serviceName'),
@@ -266,6 +303,87 @@ def upsert_rows(conn, name, rows, now_ms):
     return n
 
 
+def sync_order_items(conn, orders, now_ms):
+    """把订单的基础服务与 extras 附加服务展开成 order_items 明细行（幂等重建）"""
+    if not orders:
+        return 0
+    cur = conn.cursor()
+    by_order = {}
+    for d in orders:
+        if not isinstance(d, dict) or not d.get('_id'):
+            continue
+        oid = str(d['_id'])
+        uid = _get(d, 'userId')
+        created = _get(d, 'createdAt')
+        items = [{
+            '_id': oid + '#base',
+            'order_id': oid,
+            'user_id': uid,
+            'service_id': _get(d, 'serviceId'),
+            'service_name': _get(d, 'serviceName'),
+            'kind': 'base',
+            'unit_price': _get(d, 'price'),
+            'qty': 1,
+            'amount': _get(d, 'price'),
+            'item_time': _get(d, 'startedAt', 'createdAt'),
+            'created_at': created,
+            'doc': {k: v for k, v in d.items() if k != '_id'},
+        }]
+        extras = d.get('extras') or []
+        if isinstance(extras, list):
+            for i, e in enumerate(extras):
+                if not isinstance(e, dict):
+                    continue
+                price = _get(e, 'price')
+                qty = _get(e, 'qty') or 1
+                items.append({
+                    '_id': '%s#e%s' % (oid, i),
+                    'order_id': oid,
+                    'user_id': uid,
+                    'service_id': _get(e, 'serviceId', 'id'),
+                    'service_name': _get(e, 'serviceName'),
+                    'kind': 'extra',
+                    'unit_price': price,
+                    'qty': qty,
+                    'amount': _get(e, 'amount', price),
+                    'item_time': _get(e, 'time'),
+                    'created_at': created,
+                    'doc': e,
+                })
+        by_order[oid] = items
+
+    sql = (
+        'INSERT INTO `order_items` ('
+        '`_id`, `order_id`, `user_id`, `service_id`, `service_name`, `kind`,'
+        '`unit_price`, `qty`, `amount`, `item_time`, `created_at`, `doc`, `synced_at`'
+        ') VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+        'ON DUPLICATE KEY UPDATE '
+        '`order_id`=VALUES(`order_id`), `user_id`=VALUES(`user_id`),'
+        '`service_id`=VALUES(`service_id`), `service_name`=VALUES(`service_name`),'
+        '`kind`=VALUES(`kind`), `unit_price`=VALUES(`unit_price`), `qty`=VALUES(`qty`),'
+        '`amount`=VALUES(`amount`), `item_time`=VALUES(`item_time`),'
+        '`created_at`=VALUES(`created_at`), `doc`=VALUES(`doc`), `synced_at`=VALUES(`synced_at`)'
+    )
+    oids = list(by_order.keys())
+    # 先删掉本轮涉及订单的旧明细，再按最新订单文档重建（避免附加服务改动后残留旧行）
+    for i in range(0, len(oids), 200):
+        chunk = oids[i:i + 200]
+        ph = ', '.join(['%s'] * len(chunk))
+        cur.execute('DELETE FROM `order_items` WHERE `order_id` IN (' + ph + ')', chunk)
+
+    n = 0
+    for items in by_order.values():
+        for it in items:
+            cur.execute(sql, (
+                it['_id'], it['order_id'], it['user_id'], it['service_id'], it['service_name'],
+                it['kind'], it['unit_price'], it['qty'], it['amount'], it['item_time'],
+                it['created_at'], json.dumps(it['doc'], ensure_ascii=False, default=str), now_ms,
+            ))
+            n += 1
+    conn.commit()
+    return n
+
+
 def latest_ok_time(conn):
     cur = conn.cursor()
     cur.execute("SELECT finished_at FROM backup_runs WHERE ok=1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1")
@@ -303,17 +421,30 @@ def run_once():
         log('开始备份 mode=%s since=%s' % ('full' if full else 'inc', since or '-'))
         detail = {}
         total = 0
+        orders_rows = []
         for (name, tfield, cols) in COLLECTIONS:
             try:
                 rows = fetch_collection(name, full=full, since_ms=since)
                 n = upsert_rows(conn, name, rows, now_ms)
                 detail[name] = n
                 total += n
+                if name == 'orders':
+                    orders_rows = rows
                 log('  %-14s 拉取 %d 条' % (name, len(rows)))
             except Exception as e:
                 # 单个集合失败记下来，其它集合继续；最后把该轮标失败
                 detail[name] = 'ERR: %s' % str(e)[:200]
                 log('  %-14s 失败: %s' % (name, str(e)[:200]))
+
+        # 订单服务明细表：按本轮拉取到的订单重建（全量轮覆盖全部历史订单）
+        try:
+            n = sync_order_items(conn, orders_rows, now_ms)
+            detail['order_items'] = n
+            total += n
+            log('  %-14s 展开 %d 行' % ('order_items', n))
+        except Exception as e:
+            detail['order_items'] = 'ERR: %s' % str(e)[:200]
+            log('  %-14s 失败: %s' % ('order_items', str(e)[:200]))
 
         has_err = any(isinstance(v, str) for v in detail.values())
         cur.execute(

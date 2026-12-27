@@ -132,6 +132,7 @@ const READ_ONLY_ACTIONS = new Set([
   'queue.list',
   'message.list',
   'admin.notice.list',
+  'admin.service.list',
   'photo.list',
   'staff.whoami',
   'admin.summary',
@@ -265,13 +266,15 @@ async function userPlatesSet(payload, user) {
 
 async function catalogGet() {
   const [services, bays, settings] = await Promise.all([
-    db.collection(C.SERVICES).where({ status: 'on' }).orderBy('sort', 'asc').limit(50).get(),
+    db.collection(C.SERVICES).where({ status: 'on' }).orderBy('sort', 'asc').limit(200).get(),
     db.collection(C.BAYS).orderBy('sort', 'asc').limit(20).get(),
     db.collection(C.SETTINGS).doc('shop').get().catch(() => ({ data: null })),
   ])
+  // 软删除的服务只做 deleted 标记，数据仍留在库里；前端一律不展示
+  const visible = (services.data || []).filter((s) => !s.deleted)
   return ok({
     shop: settings.data || {},
-    services: services.data,
+    services: visible,
     bays: bays.data,
   })
 }
@@ -371,7 +374,7 @@ async function orderCreate(payload, user) {
   }
 
   const svcRes = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
-  if (!svcRes || !svcRes.data) return fail(404, '服务项目不存在')
+  if (!svcRes || !svcRes.data || svcRes.data.deleted) return fail(404, '服务项目不存在')
   const service = svcRes.data
   if (service.status !== 'on') return fail(400, '该服务已下架')
 
@@ -733,7 +736,7 @@ async function gateScan(payload, user) {
   const gateId = gateIdOf(bay)
 
   const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
-  const service = svcRes && svcRes.data ? svcRes.data : null
+  const service = svcRes && svcRes.data && !svcRes.data.deleted ? svcRes.data : null
 
   let order = null
   if (bay.orderId) {
@@ -855,7 +858,7 @@ async function gateOpen(payload, user) {
 
   if (bay.status === 'idle') {
     const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
-    if (!svcRes || !svcRes.data) return fail(404, '默认服务项目不存在，请先初始化数据')
+    if (!svcRes || !svcRes.data || svcRes.data.deleted) return fail(404, '默认服务项目不存在，请先初始化数据')
     const service = svcRes.data
     if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
 
@@ -1266,7 +1269,7 @@ async function orderAddItem(payload, user) {
   if (qtyNum > 20) qtyNum = 20
 
   const svcRes = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
-  if (!svcRes || !svcRes.data) return fail(404, '服务项目不存在')
+  if (!svcRes || !svcRes.data || svcRes.data.deleted) return fail(404, '服务项目不存在')
   const service = svcRes.data
   if (service.status !== 'on') return fail(400, '该服务已下架')
 
@@ -1471,6 +1474,7 @@ async function gatePing() {
  */
 const BACKUP_COLLECTIONS = {
   orders: { name: C.ORDERS, timeField: 'createdAt' },
+  services: { name: C.SERVICES, timeField: 'updatedAt' },
   users: { name: C.USERS, timeField: 'createdAt' },
   balance_logs: { name: C.BALANCE_LOGS, timeField: 'time' },
   audit_logs: { name: C.AUDIT_LOGS, timeField: 'time' },
@@ -1521,7 +1525,8 @@ async function bookingCreate(payload, user) {
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
   const svc = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
-  if (!svc || !svc.data) return fail(404, '服务项目不存在')
+  if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
+  if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
 
   // 同一时段同一用户不允许重复预约
   const dup = await db
@@ -1829,6 +1834,117 @@ async function adminNoticeDelete(payload, user) {
   await db.collection(C.MESSAGES).doc(id).remove()
   await audit(user, 'notice.delete', `删除公告「${old.data.title || id}」`)
   return ok({ id, deleted: true })
+}
+
+/* ------------------------------ 服务项目管理 ------------------------------ */
+
+const SERVICE_CATEGORIES = ['self', 'manual', 'addon']
+const SERVICE_CATEGORY_TEXT = { self: '自助', manual: '人工', addon: '附加' }
+
+/** 管理端服务列表：包含已软删除的记录（数据不删，只是标记），前端目录会过滤 deleted */
+async function adminServiceList(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const res = await db.collection(C.SERVICES).orderBy('sort', 'asc').limit(200).get()
+  const list = (res.data || []).map((s) => Object.assign({}, s, { id: s._id || s.id || '' }))
+  return ok({
+    list,
+    total: list.length,
+    activeCount: list.filter((s) => !s.deleted).length,
+    deletedCount: list.filter((s) => !!s.deleted).length,
+  })
+}
+
+/** 新增 / 编辑服务：自动生成稳定唯一 _id；价格与计费口径均由服务端落库 */
+async function adminServiceSave(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+
+  const name = String(payload.name || '').trim()
+  if (name.length < 2 || name.length > 40) return fail(400, '服务名称需 2~40 个字')
+
+  const price = Number(payload.price)
+  if (!Number.isFinite(price) || price < 0 || price > 9999) return fail(400, '价格需在 0~9999 之间')
+  const price2 = round2(price)
+
+  const unit = String(payload.unit || '').trim().slice(0, 20) || '次'
+  const duration = Math.round(Number(payload.duration) || 0)
+  if (!Number.isFinite(duration) || duration < 0 || duration > 1440) return fail(400, '时长需在 0~1440 分钟之间')
+  const desc = String(payload.desc || '').trim().slice(0, 200)
+  const category = SERVICE_CATEGORIES.indexOf(payload.category) > -1 ? payload.category : 'manual'
+  const status = payload.status === 'off' ? 'off' : 'on'
+  const sort = Number.isFinite(Number(payload.sort)) ? Math.min(Math.max(Math.round(Number(payload.sort)), 0), 999) : 0
+
+  const normArr = (v, maxLen, itemMax) => {
+    if (!Array.isArray(v)) return []
+    return v
+      .map((x) => String(x || '').trim().slice(0, itemMax))
+      .filter(Boolean)
+      .slice(0, maxLen)
+  }
+  const features = normArr(payload.features, 10, 30)
+  const tags = normArr(payload.tags, 5, 10)
+
+  const id = String(payload.id || '').trim()
+  const t = now()
+  const data = {
+    name, category, price: price2, unit, duration, desc,
+    features, tags, status, sort,
+    updatedAt: t,
+  }
+
+  if (id) {
+    if (!/^[0-9A-Za-z_-]{4,64}$/.test(id)) return fail(400, '服务 id 格式不正确')
+    const old = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+    if (!old || !old.data) return fail(404, '服务项目不存在')
+    // 已软删除的服务编辑时保持删除标记，需通过恢复操作重新上架
+    await db.collection(C.SERVICES).doc(id).update({ data })
+    await audit(user, 'service.save', `修改服务「${name}」(${id} · ¥${price2} · ${SERVICE_CATEGORY_TEXT[category]})`)
+    return ok({ id, created: false, deleted: !!old.data.deleted })
+  }
+
+  // 自动生成唯一服务 id，历史订单通过 serviceId 引用，删除/改名都不影响旧账单
+  let newId = ''
+  for (let i = 0; i < 5; i++) {
+    const cand = `svc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+    const exists = await db.collection(C.SERVICES).doc(cand).get().catch(() => null)
+    if (!exists || !exists.data) {
+      newId = cand
+      break
+    }
+  }
+  if (!newId) return fail(500, '生成服务 id 失败，请重试')
+
+  const doc = Object.assign(
+    { _id: newId, deleted: false, deletedAt: null, createdAt: t },
+    data
+  )
+  await db.collection(C.SERVICES).add({ data: doc })
+  await audit(user, 'service.save', `新增服务「${name}」(${newId} · ¥${price2} · ${SERVICE_CATEGORY_TEXT[category]})`)
+  return ok({ id: newId, created: true, deleted: false })
+}
+
+/** 软删除 / 恢复服务：只改 deleted 标记，绝不 remove，历史订单服务快照不受影响 */
+async function adminServiceDelete(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const id = String(payload.id || '').trim()
+  if (!id) return fail(400, '缺少服务 id')
+  const old = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+  if (!old || !old.data) return fail(404, '服务项目不存在')
+  const restore = !!payload.restore
+  const t = now()
+  await db.collection(C.SERVICES).doc(id).update({
+    data: restore
+      ? { deleted: false, deletedAt: null, status: 'on', updatedAt: t }
+      : { deleted: true, deletedAt: t, status: 'off', updatedAt: t },
+  })
+  await audit(
+    user,
+    restore ? 'service.restore' : 'service.delete',
+    `${restore ? '恢复' : '标记删除'}服务「${old.data.name || id}」(${id})`
+  )
+  return ok({ id, deleted: !restore, deletedAt: restore ? null : t })
 }
 
 /* ------------------------------ 照片 ------------------------------ */
@@ -2963,6 +3079,9 @@ const ROUTES = {
   'admin.notice.save': auth(adminNoticeSave),
   'admin.notice.pin': auth(adminNoticePin),
   'admin.notice.delete': auth(adminNoticeDelete),
+  'admin.service.list': auth(adminServiceList),
+  'admin.service.save': auth(adminServiceSave),
+  'admin.service.delete': auth(adminServiceDelete),
   'message.read': auth(messageRead),
   'photo.list': photoList,
 

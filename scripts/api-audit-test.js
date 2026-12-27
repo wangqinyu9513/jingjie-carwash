@@ -983,6 +983,57 @@ async function main() {
   assert(gwB64.code === 0 && gwB64.data.service === 'backup.export', 'base64 编码的 HTTP 网关事件体也能解包')
   delete process.env.BACKUP_TOKEN
 
+  section('【17】服务管理 CRUD、软删除标记与备份白名单')
+  seed()
+  currentOpenid = 'oid_staff'
+  const svcListStaff = await api.main({ action: 'admin.service.list', payload: {} })
+  assert(svcListStaff.code === 0 && svcListStaff.data.list.length >= 2, '店员可查看服务列表')
+  const svcDenySave = await api.main({ action: 'admin.service.save', payload: { name: '越权服务', price: 10 } })
+  const svcDenyDel = await api.main({ action: 'admin.service.delete', payload: { id: 'svc_self' } })
+  assert(svcDenySave.code === 403 && svcDenyDel.code === 403, '店员不能新增/删除服务')
+
+  currentOpenid = 'oid_owner'
+  const svcCreated = await api.main({ action: 'admin.service.save', payload: {
+    name: '轮胎深度养护', price: 58.5, unit: '次', duration: 30, desc: '轮胎清洁 + 上光',
+    category: 'addon', features: ['轮胎清洁', '轮胎上光'], tags: ['推荐'], status: 'on', sort: 9,
+  } })
+  assert(svcCreated.code === 0 && svcCreated.data.created && /^svc_[0-9a-z_]+$/.test(svcCreated.data.id), '店主新增服务自动生成唯一 id', JSON.stringify(svcCreated))
+  const newSvcId = svcCreated.data.id
+  const svcDoc = coll('services').get(newSvcId)
+  assert(svcDoc && svcDoc.price === 58.5 && svcDoc.desc === '轮胎清洁 + 上光' && svcDoc.tags[0] === '推荐', '服务名称/价格/注释/标签正确落库')
+  const cat1 = await api.main({ action: 'catalog.get', payload: {} })
+  assert(cat1.data.services.some((s) => s._id === newSvcId), '新增服务在前端目录可见')
+
+  const svcEdited = await api.main({ action: 'admin.service.save', payload: {
+    id: newSvcId, name: '轮胎养护升级', price: 66, unit: '次', duration: 35, desc: '升级配方',
+    category: 'addon', features: ['轮胎清洁'], tags: [], status: 'on', sort: 3,
+  } })
+  assert(svcEdited.code === 0 && !svcEdited.data.created && coll('services').get(newSvcId).price === 66, '编辑服务更新名称/价格/注释')
+
+  const svcDel = await api.main({ action: 'admin.service.delete', payload: { id: newSvcId } })
+  assert(svcDel.code === 0 && svcDel.data.deleted === true, '软删除服务返回 deleted=true')
+  assert(coll('services').get(newSvcId) && coll('services').get(newSvcId).deleted === true, '软删除不删除服务数据，仅打 deleted 标记')
+  const cat2 = await api.main({ action: 'catalog.get', payload: {} })
+  assert(!cat2.data.services.some((s) => s._id === newSvcId), '被标记删除的服务前端目录不展示')
+  currentOpenid = 'oid_user'
+  coll('users').get('u_user').phone = '13800000000'
+  const svcOrder = await api.main({ action: 'order.create', payload: { serviceId: newSvcId, bayId: 'bay_1', payMethod: 'balance' } })
+  const svcBook = await api.main({ action: 'booking.create', payload: { serviceId: newSvcId, date: '2026-12-28', time: '10:00', carNo: '苏A12345' } })
+  assert(svcOrder.code === 404 && svcBook.code === 404, '被标记删除的服务无法下单或预约', JSON.stringify({ order: svcOrder, book: svcBook }))
+  currentOpenid = 'oid_owner'
+
+  const svcRestore = await api.main({ action: 'admin.service.delete', payload: { id: newSvcId, restore: true } })
+  assert(svcRestore.code === 0 && svcRestore.data.deleted === false, '服务可恢复上架')
+  const cat3 = await api.main({ action: 'catalog.get', payload: {} })
+  assert(cat3.data.services.some((s) => s._id === newSvcId), '恢复后前端目录重新可见')
+
+  process.env.BACKUP_TOKEN = 'test-backup-token'
+  const svcPing = await api.main({ action: 'backup.export', payload: { ping: true, token: 'test-backup-token' } })
+  assert(svcPing.code === 0 && svcPing.data.collections.includes('services'), '备份白名单包含 services')
+  const svcBx = await api.main({ action: 'backup.export', payload: { collection: 'services', token: 'test-backup-token' } })
+  assert(svcBx.code === 0 && svcBx.data.rows.some((r) => r._id === newSvcId), 'backup.export 可导出 services 集合')
+  delete process.env.BACKUP_TOKEN
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

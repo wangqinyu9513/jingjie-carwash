@@ -257,7 +257,8 @@ function getShop() {
 }
 
 function getServices() {
-  return clone(read().services.filter((s) => s.status === 'on'))
+  // 软删除的服务只打 deleted 标记，用户侧目录不展示
+  return clone(read().services.filter((s) => s.status === 'on' && !s.deleted))
 }
 
 function getBays() {
@@ -293,6 +294,77 @@ function adminNoticeList() {
   const db = read()
   const list = sortNotices(db.shop.notices || []).map((n) => clone(n))
   return { list, total: list.length }
+}
+
+/* ---------------------------- 服务项目管理（本地演示） ---------------------------- */
+
+function adminServiceList() {
+  const list = clone(read().services || []).sort((a, b) => (a.sort || 0) - (b.sort || 0))
+  return {
+    list,
+    total: list.length,
+    activeCount: list.filter((s) => !s.deleted).length,
+    deletedCount: list.filter((s) => !!s.deleted).length,
+  }
+}
+
+function saveService(payload) {
+  const p = payload || {}
+  const name = String(p.name || '').trim()
+  if (name.length < 2 || name.length > 40) fail(400, '服务名称需 2~40 个字')
+  const price = Number(p.price)
+  if (!Number.isFinite(price) || price < 0 || price > 9999) fail(400, '价格需在 0~9999 之间')
+  const duration = Math.round(Number(p.duration) || 0)
+  if (!Number.isFinite(duration) || duration < 0 || duration > 1440) fail(400, '时长需在 0~1440 分钟之间')
+
+  const db = read()
+  const data = {
+    name,
+    category: ['self', 'manual', 'addon'].indexOf(p.category) > -1 ? p.category : 'manual',
+    price: Math.round(price * 100) / 100,
+    unit: String(p.unit || '').trim().slice(0, 20) || '次',
+    duration,
+    desc: String(p.desc || '').trim().slice(0, 200),
+    features: Array.isArray(p.features) ? p.features.slice(0, 10) : [],
+    tags: Array.isArray(p.tags) ? p.tags.slice(0, 5) : [],
+    status: p.status === 'off' ? 'off' : 'on',
+    sort: Math.min(Math.max(Math.round(Number(p.sort) || 0), 0), 999),
+    updatedAt: now(),
+  }
+  const id = String(p.id || '').trim()
+  if (id) {
+    const hit = db.services.find((s) => s.id === id)
+    if (!hit) fail(404, '服务项目不存在')
+    Object.assign(hit, data)
+    logAdmin(db, 'service.save', `修改服务「${name}」(${id})`)
+    write(db)
+    return { id, created: false, deleted: !!hit.deleted }
+  }
+  const newId = 'svc_' + now().toString(36) + Math.floor(Math.random() * 10000).toString(36)
+  db.services.push(Object.assign({ id: newId, deleted: false, deletedAt: null, createdAt: now() }, data))
+  logAdmin(db, 'service.save', `新增服务「${name}」(${newId})`)
+  write(db)
+  return { id: newId, created: true, deleted: false }
+}
+
+function deleteService(id, restore) {
+  const db = read()
+  const hit = db.services.find((s) => s.id === id)
+  if (!hit) fail(404, '服务项目不存在')
+  const t = now()
+  if (restore) {
+    hit.deleted = false
+    hit.deletedAt = null
+    hit.status = 'on'
+  } else {
+    hit.deleted = true
+    hit.deletedAt = t
+    hit.status = 'off'
+  }
+  hit.updatedAt = t
+  logAdmin(db, restore ? 'service.restore' : 'service.delete', `${restore ? '恢复' : '标记删除'}服务「${hit.name || id}」(${id})`)
+  write(db)
+  return { id, deleted: !restore, deletedAt: restore ? null : t }
 }
 
 /** 新增 / 编辑公告：type 仅允许 notice / activity / system */
@@ -500,7 +572,7 @@ function getOrder(orderId) {
  */
 function createOrder(p) {
   const db = read()
-  const service = db.services.find((s) => s.id === p.serviceId)
+  const service = db.services.find((s) => s.id === p.serviceId && s.status === 'on' && !s.deleted)
   if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
 
   const bay = db.bays.find((b) => b.id === p.bayId)
@@ -1120,8 +1192,8 @@ function addOrderItem(p) {
   if (qty > 20) qty = 20
 
   const db = read()
-  const service = db.services.find((s) => s.id === p.serviceId)
-  if (!service || service.status !== 'on') fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
+  const service = db.services.find((s) => s.id === p.serviceId && s.status === 'on' && !s.deleted)
+  if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
 
   const busyBays = (db.bays || []).filter((b) => b.status === 'busy' && b.occupiedBy === p.userId)
   if (!busyBays.length) {
@@ -1203,8 +1275,8 @@ function addOrderItem(p) {
 
 function createBooking(p) {
   const db = read()
-  const service = db.services.find((s) => s.id === p.serviceId)
-  if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在')
+  const service = db.services.find((s) => s.id === p.serviceId && s.status === 'on' && !s.deleted)
+  if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
   const u = db.users[p.userId] || {}
   if (!String(u.phone || '').trim()) fail('PHONE_REQUIRED', '预约需要先绑定手机号')
 
@@ -2157,6 +2229,9 @@ module.exports = {
   saveNotice,
   pinNotice,
   deleteNotice,
+  adminServiceList,
+  saveService,
+  deleteService,
   getUser,
   getProfile,
   savePlates,

@@ -1,0 +1,151 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 顶部概览 -->
+  <view class="sstat">
+    <view class="sstat__item">
+      <view class="sstat__num">{{activeCount}}</view>
+      <view class="sstat__label">在架服务</view>
+    </view>
+    <view class="sstat__item sstat__item--off">
+      <view class="sstat__num">{{offCount}}</view>
+      <view class="sstat__label">已下架</view>
+    </view>
+    <view class="sstat__item sstat__item--del">
+      <view class="sstat__num">{{deletedCount}}</view>
+      <view class="sstat__label">已标记删除</view>
+    </view>
+  </view>
+
+  <view class="tip">
+    新增服务自动生成唯一服务 ID 并同步至云端 MySQL；删除只做标记、数据留档，历史订单服务与收费不受影响，前端不展示已标记的服务。
+  </view>
+
+  <view class="btn-primary sbtn" bindtap="onCreate" wx:if="{{canEdit}}">+ 新建服务</view>
+  <view class="tip" wx:if="{{!canEdit}}">店员仅可查看服务，新增/修改/删除需店主（owner）</view>
+
+  <view class="f-row s-filter">
+    <view class="f-row__left">
+      <view class="f-label f-label--inline">显示已标记删除的服务</view>
+      <view class="f-hint">用于核对留档数据或恢复上架</view>
+    </view>
+    <switch checked="{{showDeleted}}" color="#4C2E1B" bindchange="onToggleDeleted" />
+  </view>
+
+  <!-- 服务列表 -->
+  <view class="card scard {{svc.deleted ? 'scard--deleted' : ''}}" wx:for="{{list}}" wx:for-item="svc" wx:for-index="idx" wx:key="id">
+    <view class="scard__head">
+      <view class="row flex1">
+        <text class="stag stag--{{svc.category}}">{{svc.categoryText}}</text>
+        <text class="scard__name">{{svc.name}}</text>
+        <text class="stag stag--deleted" wx:if="{{svc.deleted}}">已删除</text>
+        <text class="stag stag--off" wx:elif="{{svc.status === 'off'}}">已下架</text>
+      </view>
+      <view class="scard__price"><text class="scard__symbol">¥</text>{{svc.priceText}}</view>
+    </view>
+
+    <view class="scard__id">ID：{{svc.id}} · {{svc.unit}}<text wx:if="{{svc.duration > 0}}"> / {{svc.duration}} 分钟</text> · 排序 {{svc.sort}}</view>
+    <view class="scard__desc" wx:if="{{svc.desc}}">{{svc.desc}}</view>
+    <view class="scard__chips" wx:if="{{svc.tags.length > 0 || svc.features.length > 0}}">
+      <text class="schip schip--tag" wx:for="{{svc.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
+      <text class="schip" wx:for="{{svc.features}}" wx:for-item="feat" wx:key="*this">{{feat}}</text>
+    </view>
+
+    <view class="scard__foot" wx:if="{{canEdit}}">
+      <text class="t-tiny">{{svc.deleted ? '仅留档 · 前端不展示' : '前端目录可见'}}</text>
+      <view class="scard__ops">
+        <block wx:if="{{svc.deleted}}">
+          <view class="sop" data-id="{{svc.id}}" data-index="{{idx}}" bindtap="onRestore">恢复</view>
+        </block>
+        <block wx:else>
+          <view class="sop" data-id="{{svc.id}}" data-index="{{idx}}" bindtap="onEdit">编辑</view>
+          <view class="sop" data-id="{{svc.id}}" data-status="{{svc.status}}" bindtap="onToggleStatus">{{svc.status === 'on' ? '下架' : '上架'}}</view>
+          <view class="sop sop--danger" data-id="{{svc.id}}" data-index="{{idx}}" bindtap="onDelete">删除</view>
+        </block>
+      </view>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{list.length === 0 && !loading}}">
+    <text class="empty__icon">🧾</text>
+    <view>暂无服务</view>
+    <view class="t-tiny mt16" wx:if="{{canEdit}}">点上面「+ 新建服务」添加第一个项目</view>
+  </view>
+  <view class="loading" wx:if="{{loading && list.length === 0}}">加载中…</view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 新建 / 编辑 弹层 -->
+<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet"></view>
+<view class="sheet" wx:if="{{sheet}}" catchtouchmove="noop">
+  <view class="sheet__bar"></view>
+  <view class="sheet__head">
+    <view class="sheet__title">{{form.id ? '编辑服务' : '新建服务'}}</view>
+    <view class="sheet__close" bindtap="closeSheet">×</view>
+  </view>
+  <view class="f-hint" wx:if="{{form.id}}">服务 ID：{{form.id}}（保持稳定，历史订单据此关联）</view>
+  <view class="f-hint" wx:else>保存后自动生成唯一服务 ID，历史订单服务与收费不受后续改名影响</view>
+
+  <view class="f-label">服务名称</view>
+  <input class="f-input" value="{{form.name}}" placeholder="例如：轮胎深度养护" maxlength="40" data-key="name" bindinput="onFormInput" />
+
+  <view class="f-label">服务分类</view>
+  <view class="f-types">
+    <view
+      class="f-type {{form.category === cat.value ? 'is-active' : ''}}"
+      wx:for="{{categories}}"
+      wx:for-item="cat"
+      wx:key="value"
+      data-category="{{cat.value}}"
+      bindtap="onCategory"
+    >{{cat.label}}</view>
+  </view>
+
+  <view class="f-grid">
+    <view class="f-cell">
+      <view class="f-label">价格（元）</view>
+      <input class="f-input" type="digit" value="{{form.price}}" placeholder="0.00" data-key="price" bindinput="onFormInput" />
+    </view>
+    <view class="f-cell">
+      <view class="f-label">单位</view>
+      <input class="f-input" value="{{form.unit}}" placeholder="次" maxlength="20" data-key="unit" bindinput="onFormInput" />
+    </view>
+  </view>
+
+  <view class="f-grid">
+    <view class="f-cell">
+      <view class="f-label">时长（分钟）</view>
+      <input class="f-input" type="number" value="{{form.duration}}" placeholder="0" data-key="duration" bindinput="onFormInput" />
+    </view>
+    <view class="f-cell">
+      <view class="f-label">排序（越小越前）</view>
+      <input class="f-input" type="number" value="{{form.sort}}" placeholder="0" data-key="sort" bindinput="onFormInput" />
+    </view>
+  </view>
+
+  <view class="f-label">注释 / 服务说明</view>
+  <textarea class="f-textarea" value="{{form.desc}}" placeholder="写清楚包含哪些内容、适用范围" maxlength="200" auto-height data-key="desc" bindinput="onFormInput" />
+
+  <view class="f-label">标签（顿号或逗号分隔，最多 5 个）</view>
+  <input class="f-input" value="{{form.tags}}" placeholder="热门、推荐" data-key="tags" bindinput="onFormInput" />
+
+  <view class="f-label">包含项目（顿号或逗号分隔，最多 10 个）</view>
+  <input class="f-input" value="{{form.features}}" placeholder="高压水枪、泡沫枪、车载吸尘器" data-key="features" bindinput="onFormInput" />
+
+  <view class="f-row">
+    <view class="f-row__left">
+      <view class="f-label f-label--inline">上架状态</view>
+      <view class="f-hint">下架仅隐藏，不会删除服务数据</view>
+    </view>
+    <switch checked="{{form.status === 'on'}}" color="#4C2E1B" bindchange="onFormInput" data-key="status" />
+  </view>
+
+  <view class="sheet__ops">
+    <view class="btn-ghost flex1" bindtap="closeSheet">取消</view>
+    <view class="btn-primary flex1 {{submitting ? 'is-disabled' : ''}}" bindtap="onSubmit">{{submitting ? '保存中…' : '保存'}}</view>
+  </view>
+  <view class="sheet__safe"></view>
+</view>

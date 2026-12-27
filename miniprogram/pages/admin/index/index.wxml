@@ -97,6 +97,10 @@
       <view class="grid__icon grid__icon--purple">告</view>
       <view class="grid__text">公告管理</view>
     </view>
+    <view class="grid__item" data-url="/pages/admin/services/services" bindtap="go">
+      <view class="grid__icon grid__icon--brand">服</view>
+      <view class="grid__text">服务管理</view>
+    </view>
   </view>
 
   <!-- 近 7 日 -->

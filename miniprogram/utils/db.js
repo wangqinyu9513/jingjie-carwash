@@ -221,6 +221,32 @@ async function deleteNotice(id) {
   return store.deleteNotice(id)
 }
 
+/* ---------------- 服务项目管理（管理端） ---------------- */
+
+/** 管理端：服务列表（含软删除留档，用户侧目录自动过滤 deleted） */
+async function adminServiceList() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.service.list' })
+  }
+  return store.adminServiceList()
+}
+
+/** 管理端：新增 / 编辑服务 */
+async function saveService(payload) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.service.save', payload })
+  }
+  return store.saveService(payload)
+}
+
+/** 管理端：软删除 / 恢复服务（不删数据） */
+async function deleteService(id, restore) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.service.delete', payload: { id, restore: !!restore } })
+  }
+  return store.deleteService(id, restore)
+}
+
 /** 洗车门店照片墙 */
 async function listPhotos() {
   if (isCloud()) {
@@ -637,6 +663,9 @@ module.exports = {
   saveNotice,
   pinNotice,
   deleteNotice,
+  adminServiceList,
+  saveService,
+  deleteService,
   listPhotos,
   createOrder,
   addOrderItem,

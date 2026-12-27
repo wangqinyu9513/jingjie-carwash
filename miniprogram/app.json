@@ -68,7 +68,8 @@
         "members/members",
         "audit/audit",
         "notices/notices",
-        "bookings/bookings"
+        "bookings/bookings",
+        "services/services"
       ]
     }
   ],

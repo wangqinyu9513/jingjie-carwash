@@ -290,6 +290,55 @@ async function run() {
     check(p.data.list.some((n) => n.id === added.id), '弹窗点取消时不删除公告')
   }
 
+  console.log('\n【5.2】服务管理 pages/admin/services')
+  {
+    const staff = require(path.resolve(__dirname, '../miniprogram/utils/staff.js'))
+    staff.saveRole('owner')
+    const store = require(path.resolve(__dirname, '../miniprogram/utils/store.js'))
+    const p = loadPage('services/services.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.ready === true && p.data.canEdit === true && p.data.activeCount >= 5, '店主进入服务管理并加载服务列表')
+
+    p.onCreate()
+    p.onFormInput({ currentTarget: { dataset: { key: 'name' } }, detail: { value: '冒烟测试服务' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'price' } }, detail: { value: '66.5' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'unit' } }, detail: { value: '次' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'duration' } }, detail: { value: '30' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'desc' } }, detail: { value: '服务说明测试' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'tags' } }, detail: { value: '推荐、热门' } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'features' } }, detail: { value: '项目A、项目B' } })
+    await p.onSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    const created = p.data.list.find((s) => s.name === '冒烟测试服务')
+    check(!!created && created.price === 66.5 && created.tags.length === 2 && created.features.length === 2, '新建服务含名称/价格/注释/标签/项目且自动生成 id')
+    check(store.getServices().some((s) => s.id === created.id), '新建服务在前端目录可见')
+
+    const idx = p.data.list.findIndex((s) => s.id === created.id)
+    p.onEdit({ currentTarget: { dataset: { index: idx } } })
+    p.onFormInput({ currentTarget: { dataset: { key: 'price' } }, detail: { value: '88' } })
+    await p.onSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.list.find((s) => s.id === created.id).price === 88, '编辑服务更新价格')
+
+    const origModal = global.wx.showModal
+    global.wx.showModal = (opts) => { if (opts && opts.success) opts.success({ confirm: true, content: '' }); if (opts && opts.complete) opts.complete() }
+    const delIdx = p.data.list.findIndex((s) => s.id === created.id)
+    await p.onDelete({ currentTarget: { dataset: { id: created.id, index: delIdx } } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(!p.data.list.some((s) => s.id === created.id), '软删除后默认列表不展示')
+    check(!store.getServices().some((s) => s.id === created.id), '软删除后前端目录不展示')
+    check(store.adminServiceList().list.some((s) => s.id === created.id && s.deleted === true), '软删除仅打标记，服务数据仍留档')
+    await p.onToggleDeleted({ detail: { value: true } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.list.some((s) => s.id === created.id && s.deleted === true), '管理端可查看已标记删除的服务')
+    const resIdx = p.data.list.findIndex((s) => s.id === created.id)
+    await p.onRestore({ currentTarget: { dataset: { id: created.id, index: resIdx } } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(store.getServices().some((s) => s.id === created.id), '恢复后前端目录重新可见')
+    global.wx.showModal = origModal
+  }
+
   console.log('\n【6】权限拦截')
   {
     // 模拟云端模式且角色为空 —— 应当直接拒绝进入
