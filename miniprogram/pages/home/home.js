@@ -27,6 +27,8 @@ Page({
   },
 
   onShow() {
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 })
+    // 每次回到首页都刷新状态，但用节流避免频繁切 tab 时重复请求（错误对照 E-07）  onShow() {
     // 每次回到首页都刷新状态，但用节流避免频繁切 tab 时重复请求（错误对照 E-07）
     this.refreshThrottled = this.refreshThrottled || util.throttle(this.refresh, 1500)
     this.refreshThrottled()

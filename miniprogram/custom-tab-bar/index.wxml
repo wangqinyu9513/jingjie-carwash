@@ -1,0 +1,19 @@
+<!-- 自定义 tabBar：上方「扫码开门」悬浮胶囊（固定在 tabBar 上方，不随页面滚动）+ 下方 4 个 tab -->
+<view class="tab-bar">
+  <view class="tab-bar__scan" bindtap="onScanDoor">
+    <view class="tab-bar__ico"></view>
+    <text>扫码开门</text>
+  </view>
+  <view class="tab-bar__tabs">
+    <view
+      class="tab-item {{selected === index ? 'is-active' : ''}}"
+      wx:for="{{list}}"
+      wx:key="pagePath"
+      data-index="{{index}}"
+      bindtap="onTabTap"
+    >
+      <text class="tab-item__text">{{item.text}}</text>
+      <view class="tab-item__dot" wx:if="{{selected === index}}"></view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,72 @@
+/* =========================================================
+   自定义 tabBar · 暖色 Liquid Glass
+   #FEEFD2 页底 + 深棕扫码胶囊 + 4 个 tab 文字
+   ========================================================= */
+.tab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 99;
+  background: #FEEFD2;
+  box-sizing: border-box;
+  padding: 0 24rpx calc(18rpx + env(safe-area-inset-bottom));
+}
+
+/* 悬浮扫码胶囊：固定在 tabBar 正上方 */
+.tab-bar__scan {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96rpx;
+  margin-bottom: 8rpx;
+  border-radius: 999rpx;
+  background: #4C2E1B;
+  color: #E5F9FF;
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 12rpx 24rpx rgba(76, 46, 27, 0.24);
+}
+.tab-bar__scan:active {
+  opacity: 0.9;
+}
+.tab-bar__ico {
+  width: 34rpx;
+  height: 34rpx;
+  margin-right: 14rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 34rpx 34rpx;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M20 8V5.5A1.5 1.5 0 0 0 18.5 4H16M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
+}
+
+/* 4 个 tab */
+.tab-bar__tabs {
+  display: flex;
+  justify-content: space-around;
+  padding: 8rpx 0 0;
+}
+.tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6rpx 0 2rpx;
+}
+.tab-item__text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: rgba(17, 17, 17, 0.4);
+  line-height: 1.4;
+}
+.tab-item.is-active .tab-item__text {
+  color: #4C2E1B;
+}
+.tab-item__dot {
+  width: 8rpx;
+  height: 8rpx;
+  margin-top: 6rpx;
+  border-radius: 50%;
+  background: #4C2E1B;
+}

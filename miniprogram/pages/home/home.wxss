@@ -295,30 +295,3 @@
   color: rgba(17, 17, 17, 0.45);
 }
 
-/* ---------- 页面流内「扫码开门」卡片 + 胶囊按钮 ---------- */
-.scan-card {
-  margin-top: 22rpx;
-  margin-bottom: 0;
-  padding: 14rpx;
-}
-.scan-card .card {
-  margin-bottom: 0;
-}
-.scan-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 96rpx;
-  line-height: 1.2;
-  font-size: 30rpx;
-  border-radius: 999rpx;
-}
-.scan-btn__ico {
-  width: 34rpx;
-  height: 34rpx;
-  margin-right: 14rpx;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 34rpx 34rpx;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M20 8V5.5A1.5 1.5 0 0 0 18.5 4H16M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
-}

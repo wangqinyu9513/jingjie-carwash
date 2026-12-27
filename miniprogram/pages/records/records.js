@@ -26,6 +26,8 @@ Page({
   },
 
   onShow() {
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2 })
+    // 外部入口（我的 → 预约中 / 预约成功）带过来的 tab：一次性生效并清掉，  onShow() {
     // 外部入口（我的 → 预约中 / 预约成功）带过来的 tab：一次性生效并清掉，
     // 否则之后从别处进来会落到上次停留的 tab（用户反馈的「跳错 tab」）
     // 旧的 balance（储值流水）tab 已迁到「钱包」页，这里做个兜底忽略

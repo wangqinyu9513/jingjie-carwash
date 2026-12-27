@@ -1,4 +1,4 @@
-<view class="page-wrap">
+<view class="page-wrap page-wrap--tabbar">
 
   <!-- 顶部深色页头卡（与首页 banner 同款 #79513D） -->
   <view class="page-hero">

@@ -59,10 +59,10 @@ function extractDataKeys(jsSrc) {
   return keys
 }
 
-/** 提取 Page 对象上的方法名 */
+/** 提取 Page / Component 对象上的方法名（Component 的方法在 methods: {} 里，多缩进一级） */
 function extractMethods(jsSrc) {
   const names = new Set()
-  const re = /^\s{2}(?:async\s+)?([a-zA-Z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
+  const re = /^\s{2,4}(?:async\s+)?([a-zA-Z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
   let m
   while ((m = re.exec(jsSrc))) {
     names.add(m[1])
