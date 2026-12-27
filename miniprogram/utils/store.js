@@ -256,6 +256,31 @@ function getShop() {
   return clone(read().shop)
 }
 
+/** 管理端：修改门店信息（店主），字段白名单，与云端 admin.shop.save 一致 */
+function saveShop(payload) {
+  const db = read()
+  const p = payload || {}
+  const name = String(p.name || '').trim()
+  if (name.length < 2 || name.length > 30) fail('VALIDATION', '门店名称需 2~30 个字')
+  const numOrNull = (v) => {
+    if (v === null || v === undefined || String(v).trim() === '') return null
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+  db.shop = Object.assign({}, db.shop, {
+    name,
+    branch: String(p.branch || '').trim().slice(0, 30),
+    hours: String(p.hours || '').trim().slice(0, 40),
+    address: String(p.address || '').trim().slice(0, 80),
+    phone: String(p.phone || '').trim().slice(0, 20),
+    notice: String(p.notice || '').trim().slice(0, 120),
+    latitude: numOrNull(p.latitude),
+    longitude: numOrNull(p.longitude),
+  })
+  write(db)
+  return clone({ shop: db.shop })
+}
+
 function getServices() {
   // 软删除的服务只打 deleted 标记，用户侧目录不展示
   return clone(read().services.filter((s) => s.status === 'on' && !s.deleted))
@@ -2213,6 +2238,7 @@ module.exports = {
   adminServiceList,
   saveService,
   deleteService,
+  saveShop,
   getUser,
   getProfile,
   savePlates,

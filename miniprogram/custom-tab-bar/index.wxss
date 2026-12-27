@@ -27,6 +27,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  /* 文字 + 选中圆点整体往下压一点，避免激活时文字顶到格子上沿 */
+  padding-top: 14rpx;
+  box-sizing: border-box;
 }
 .tab-item__text {
   font-size: 26rpx;
@@ -41,7 +44,7 @@
 .tab-item__dot {
   width: 8rpx;
   height: 8rpx;
-  margin-top: 6rpx;
+  margin-top: 4rpx;
   border-radius: 50%;
   background: #4C2E1B;
 }

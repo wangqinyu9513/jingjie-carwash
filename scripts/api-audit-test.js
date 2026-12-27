@@ -1034,6 +1034,48 @@ async function main() {
   assert(svcBx.code === 0 && svcBx.data.rows.some((r) => r._id === newSvcId), 'backup.export 可导出 services 集合')
   delete process.env.BACKUP_TOKEN
 
+  /* ========== 【18】门店信息（店主可改首页门店卡内容） ========== */
+  section('【18】门店信息：店员只读、店主可改、白名单字段、首页 catalog 同步')
+  coll('settings').set('shop', { _id: 'shop', name: '净界自助洗车', branch: '城东旗舰店', hours: '08:00 - 21:00', address: '旧地址', phone: '13400000000', notice: '旧公告', bays: 3 })
+
+  // 店员可读、不可写
+  currentOpenid = 'oid_staff'
+  const shopGetStaff = await api.main({ action: 'admin.shop.get', payload: {} })
+  assert(shopGetStaff.code === 0 && shopGetStaff.data.shop.name === '净界自助洗车', '店员可读取门店信息')
+  const shopSaveStaff = await api.main({ action: 'admin.shop.save', payload: { name: '店员改名', hours: '09:00 - 20:00' } })
+  assert(shopSaveStaff.code === 403, '店员不能修改门店信息')
+
+  // 普通用户不可读
+  currentOpenid = 'oid_user'
+  const shopGetUser = await api.main({ action: 'admin.shop.get', payload: {} })
+  assert(shopGetUser.code === 403, '普通用户不能读取管理端门店信息')
+
+  // 店主可写
+  currentOpenid = 'oid_owner'
+  const shopSaveOwner = await api.main({ action: 'admin.shop.save', payload: {
+    name: '净界自助洗车（新店）', branch: '城西店', hours: '09:00 - 22:00',
+    address: '上海市浦东新区某某路 1 号', phone: '13811112222', notice: '今日全场 8 折',
+    latitude: 31.23, longitude: 121.47,
+  } })
+  assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop.name === '净界自助洗车（新店）', '店主可修改门店信息')
+  const shopDoc = coll('settings').get('shop')
+  assert(shopDoc.name === '净界自助洗车（新店）' && shopDoc.branch === '城西店' && shopDoc.hours === '09:00 - 22:00', '门店名称/分店/营业时间正确落库')
+  assert(shopDoc.address === '上海市浦东新区某某路 1 号' && shopDoc.phone === '13811112222' && shopDoc.notice === '今日全场 8 折', '地址/电话/公告正确落库')
+  assert(shopDoc.latitude === 31.23 && shopDoc.longitude === 121.47, '经纬度正确落库')
+  assert(shopDoc.bays === 3, '未在表单内的旧字段（工位数）保留不被覆盖')
+
+  // 首页目录同步返回新门店信息
+  const catShop = await api.main({ action: 'catalog.get', payload: {} })
+  assert(catShop.code === 0 && catShop.data.shop.name === '净界自助洗车（新店）' && catShop.data.shop.hours === '09:00 - 22:00', 'catalog.get 返回首页门店卡的新内容')
+
+  // 非法名称被拒
+  const shopBad = await api.main({ action: 'admin.shop.save', payload: { name: 'X' } })
+  assert(shopBad.code === 400, '门店名称过短（<2 字）被拒')
+
+  // 经纬度留空可为 null
+  const shopClear = await api.main({ action: 'admin.shop.save', payload: { name: '净界自助洗车（新店）', latitude: '', longitude: '' } })
+  assert(shopClear.code === 0 && coll('settings').get('shop').latitude === null && coll('settings').get('shop').longitude === null, '经纬度留空写为 null')
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

@@ -68,6 +68,22 @@
   font-weight: 600;
   line-height: 1.4;
 }
+/* 店主专属：门店卡右上角「编辑门店信息」小入口 */
+.banner__edit {
+  position: absolute;
+  top: 24rpx;
+  right: 24rpx;
+  z-index: 2;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #4C2E1B;
+  background: rgba(229, 249, 255, 0.92);
+}
+.banner__edit:active {
+  opacity: 0.85;
+}
 
 /* ---------- 钱包余额条（首页玻璃卡：储值余额 / 赠送余额 两列） ---------- */
 .wallet-strip {

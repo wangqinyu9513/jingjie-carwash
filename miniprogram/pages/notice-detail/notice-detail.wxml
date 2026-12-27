@@ -1,0 +1,32 @@
+<view class="page-wrap">
+
+  <block wx:if="{{notice}}">
+    <!-- 公告头卡 -->
+    <view class="notice-hero notice-hero--{{notice.type}}">
+      <view class="notice-hero__ring"></view>
+      <view class="notice-hero__tagwrap">
+        <text class="notice-hero__tag">{{typeText}}</text>
+        <text class="notice-hero__time" wx:if="{{notice.pinned}}">置顶</text>
+      </view>
+      <view class="notice-hero__title">{{notice.title}}</view>
+      <view class="notice-hero__time">{{timeText}}</view>
+    </view>
+
+    <!-- 正文 -->
+    <view class="card notice-body">
+      <view class="notice-body__text">{{notice.content}}</view>
+    </view>
+  </block>
+
+  <view class="empty" wx:elif="{{loading}}">
+    <text class="empty__icon">📢</text>
+    <view class="empty__text">加载中…</view>
+  </view>
+
+  <view class="empty" wx:else>
+    <text class="empty__icon">📢</text>
+    <view class="empty__text">公告不存在或已下线</view>
+    <view class="btn-ghost empty__btn" bindtap="onRetry">重新加载</view>
+  </view>
+
+</view>

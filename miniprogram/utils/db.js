@@ -247,6 +247,22 @@ async function deleteService(id, restore) {
   return store.deleteService(id, restore)
 }
 
+/** 管理端：读取门店信息（首页门店卡内容） */
+async function adminShopGet() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.shop.get' })
+  }
+  return { shop: store.getShop() }
+}
+
+/** 管理端：修改门店信息（仅店主，首页门店卡内容） */
+async function saveShop(payload) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.shop.save', payload })
+  }
+  return store.saveShop(payload)
+}
+
 /** 洗车门店照片墙 */
 async function listPhotos() {
   if (isCloud()) {
@@ -658,6 +674,8 @@ module.exports = {
   adminServiceList,
   saveService,
   deleteService,
+  adminShopGet,
+  saveShop,
   listPhotos,
   createOrder,
   addOrderItem,

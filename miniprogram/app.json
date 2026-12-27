@@ -18,7 +18,8 @@
     "pages/wash/wash",
     "pages/settle/settle",
     "pages/login/login",
-    "pages/messages/messages"
+    "pages/messages/messages",
+    "pages/notice-detail/notice-detail"
   ],
   "window": {
     "navigationBarBackgroundColor": "#FEEFD2",
@@ -68,7 +69,8 @@
         "audit/audit",
         "notices/notices",
         "bookings/bookings",
-        "services/services"
+        "services/services",
+        "shop/shop"
       ]
     }
   ],

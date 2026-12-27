@@ -1,0 +1,52 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <view class="tip">
+    这里修改的是首页顶部「门店卡」展示的内容（店名、营业时间、门店公告等）。保存后首页刷新即可看到。
+  </view>
+
+  <view class="tip tip--warn" wx:if="{{!canEdit}}">
+    仅店主（owner）可修改门店信息，店员只可查看。
+  </view>
+
+  <view class="card shop-form">
+    <view class="f-label">门店名称</view>
+    <input class="f-input" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="30" placeholder="如：净界自助洗车" disabled="{{!canEdit}}" />
+
+    <view class="f-label">门店副标题 / 分店</view>
+    <input class="f-input" value="{{form.branch}}" data-field="branch" bindinput="onInput" maxlength="30" placeholder="如：城东旗舰店" disabled="{{!canEdit}}" />
+
+    <view class="f-label">营业时间</view>
+    <input class="f-input" value="{{form.hours}}" data-field="hours" bindinput="onInput" maxlength="40" placeholder="如：08:00 - 21:00" disabled="{{!canEdit}}" />
+
+    <view class="f-label">联系电话</view>
+    <input class="f-input" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="20" placeholder="门店联系电话" disabled="{{!canEdit}}" />
+
+    <view class="f-label">门店地址</view>
+    <input class="f-input" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="80" placeholder="门店真实地址（导航用）" disabled="{{!canEdit}}" />
+
+    <view class="f-label">门店公告</view>
+    <textarea class="f-textarea" value="{{form.notice}}" data-field="notice" bindinput="onInput" maxlength="120" placeholder="首页门店公告提示" disabled="{{!canEdit}}" />
+
+    <view class="f-grid">
+      <view class="f-cell">
+        <view class="f-label">纬度（选填）</view>
+        <input class="f-input" type="digit" value="{{form.latitude}}" data-field="latitude" bindinput="onInput" placeholder="latitude" disabled="{{!canEdit}}" />
+      </view>
+      <view class="f-cell">
+        <view class="f-label">经度（选填）</view>
+        <input class="f-input" type="digit" value="{{form.longitude}}" data-field="longitude" bindinput="onInput" placeholder="longitude" disabled="{{!canEdit}}" />
+      </view>
+    </view>
+
+    <view class="shop-form__foot" wx:if="{{canEdit}}">
+      <view class="btn-primary shop-form__save {{submitting ? 'is-disabled' : ''}}" bindtap="onSave">
+        {{submitting ? '保存中…' : '保存门店信息'}}
+      </view>
+    </view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

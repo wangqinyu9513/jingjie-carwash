@@ -1,0 +1,61 @@
+.tip {
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: rgba(17, 17, 17, 0.5);
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 18rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+.tip--warn {
+  color: #9a622a;
+  background: rgba(154, 98, 42, 0.12);
+}
+
+.shop-form {
+  padding: 24rpx 28rpx 30rpx;
+}
+.f-label {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: rgba(17, 17, 17, 0.68);
+  margin: 20rpx 0 12rpx;
+}
+.f-input {
+  height: 84rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 16rpx;
+  padding: 0 22rpx;
+  font-size: 28rpx;
+  color: #111111;
+  box-sizing: border-box;
+  width: 100%;
+}
+.f-textarea {
+  width: 100%;
+  min-height: 130rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 16rpx;
+  padding: 18rpx 22rpx;
+  font-size: 27rpx;
+  color: #111111;
+  line-height: 1.6;
+  box-sizing: border-box;
+}
+.f-grid {
+  display: flex;
+  gap: 16rpx;
+}
+.f-cell {
+  flex: 1;
+  min-width: 0;
+}
+.shop-form__foot {
+  margin-top: 32rpx;
+}
+.shop-form__save {
+  text-align: center;
+}
+.shop-form__save.is-disabled {
+  opacity: 0.6;
+}

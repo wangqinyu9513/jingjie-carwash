@@ -97,8 +97,11 @@
         <text class="t-sub">{{item.date}} {{item.time}}</text>
       </view>
       <view class="row row--between order__meta">
-        <text class="t-muted" wx:if="{{item.remark}}">备注：{{item.remark}}</text>
+        <text class="t-muted">{{item.carNo || '未填车牌'}}</text>
         <text class="t-tiny">预约号 {{item.id}}</text>
+      </view>
+      <view class="row row--between order__meta" wx:if="{{item.remark}}">
+        <text class="t-muted">备注：{{item.remark}}</text>
       </view>
       <view class="order__actions" wx:if="{{item.status === 'confirmed' || item.status === 'cancelled'}}">
         <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.status === 'confirmed'}}">取消预约</view>

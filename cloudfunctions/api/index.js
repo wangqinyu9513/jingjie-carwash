@@ -133,6 +133,7 @@ const READ_ONLY_ACTIONS = new Set([
   'message.list',
   'admin.notice.list',
   'admin.service.list',
+  'admin.shop.get',
   'photo.list',
   'staff.whoami',
   'admin.summary',
@@ -1914,6 +1915,50 @@ async function adminServiceDelete(payload, user) {
   return ok({ id, deleted: !restore, deletedAt: restore ? null : t })
 }
 
+/* ------------------------------ 门店信息（店主可改首页门店卡） ------------------------------ */
+
+/** 门店信息：店员可读，店主可写 */
+async function adminShopGet(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const res = await db.collection(C.SETTINGS).doc('shop').get().catch(() => ({ data: null }))
+  return ok({ shop: res.data || {} })
+}
+
+/** 修改门店信息：仅店主。字段白名单，避免写入任意内容 */
+async function adminShopSave(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const old = await db.collection(C.SETTINGS).doc('shop').get().catch(() => ({ data: null }))
+
+  const name = String(payload.name || '').trim()
+  if (name.length < 2 || name.length > 30) return fail(400, '门店名称需 2~30 个字')
+  const branch = String(payload.branch || '').trim().slice(0, 30)
+  const hours = String(payload.hours || '').trim().slice(0, 40)
+  const address = String(payload.address || '').trim().slice(0, 80)
+  const phone = String(payload.phone || '').trim().slice(0, 20)
+  const notice = String(payload.notice || '').trim().slice(0, 120)
+
+  // 经纬度留空 = null；填了必须是数字
+  const numOrNull = (v) => {
+    if (v === null || v === undefined || String(v).trim() === '') return null
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+  const latitude = numOrNull(payload.latitude)
+  const longitude = numOrNull(payload.longitude)
+
+  const t = now()
+  const data = Object.assign({}, old.data || {}, {
+    name, branch, hours, address, phone, notice,
+    latitude, longitude,
+    updatedAt: t,
+  })
+  await db.collection(C.SETTINGS).doc('shop').set({ data })
+  await audit(user, 'shop.save', `修改门店信息「${name}」(${branch || '未填分店'} · ${hours || '未填营业时间'})`)
+  return ok({ shop: data })
+}
+
 /* ------------------------------ 照片 ------------------------------ */
 
 async function photoList() {
@@ -3048,6 +3093,8 @@ const ROUTES = {
   'admin.service.list': auth(adminServiceList),
   'admin.service.save': auth(adminServiceSave),
   'admin.service.delete': auth(adminServiceDelete),
+  'admin.shop.get': auth(adminShopGet),
+  'admin.shop.save': auth(adminShopSave),
   'message.read': auth(messageRead),
   'photo.list': photoList,
 

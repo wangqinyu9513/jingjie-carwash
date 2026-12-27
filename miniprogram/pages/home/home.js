@@ -1,5 +1,6 @@
 const db = require('../../utils/db')
 const auth = require('../../utils/auth')
+const staff = require('../../utils/staff')
 const util = require('../../utils/util')
 
 Page({
@@ -15,6 +16,7 @@ Page({
     hotServices: [],
     notices: [],
     isLoggedIn: false,
+    isOwner: false,
     refreshing: false,
     tickerX: 0,
     balanceText: '0.00',
@@ -33,6 +35,8 @@ Page({
     this.refreshThrottled()
     this.startCountdown()
     this.initTicker()
+    // 店主才能在首页门店卡上看到「编辑」入口
+    staff.fetchRole().then(() => this.setData({ isOwner: staff.isOwner() })).catch(() => {})
   },
 
   onHide() {
@@ -395,9 +399,31 @@ Page({
     wx.navigateTo({ url: '/pages/queue/queue' })
   },
 
-  /** 点击广告轮播（门店卡 / 公告卡）→ 消息页看公告全文 */
-  onBannerTap() {
+  /** 点击广告轮播：公告卡 → 本条公告详情；门店卡 → 消息（全部公告） */
+  onBannerTap(e) {
+    const kind = e.currentTarget.dataset.kind
+    const id = e.currentTarget.dataset.id
+    if (kind && kind !== 'shop' && id) {
+      wx.navigateTo({ url: `/pages/notice-detail/notice-detail?id=${encodeURIComponent(id)}` })
+      return
+    }
     this.goMessages()
+  },
+
+  /** 店主从首页门店卡直接进「门店信息」编辑 */
+  goShopEdit() {
+    wx.navigateTo({ url: '/pages/admin/shop/shop' })
+  },
+
+  /** 首页常驻公告条：点开看本条公告的详情（不是全部公告列表） */
+  goNoticeDetail() {
+    const t = this.data.noticeTicker
+    const id = t && (t.id || t._id)
+    if (!id) {
+      this.goMessages()
+      return
+    }
+    wx.navigateTo({ url: `/pages/notice-detail/notice-detail?id=${encodeURIComponent(id)}` })
   },
 
   goMessages() {

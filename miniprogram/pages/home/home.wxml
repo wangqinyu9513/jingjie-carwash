@@ -19,8 +19,9 @@
     duration="420"
   >
     <swiper-item wx:for="{{banners}}" wx:key="id">
-      <view class="banner__slide banner__slide--{{item.kind}}" data-kind="{{item.kind}}" bindtap="onBannerTap">
+      <view class="banner__slide banner__slide--{{item.kind}}" data-kind="{{item.kind}}" data-id="{{item.id}}" bindtap="onBannerTap">
         <view class="banner__ring"></view>
+        <view class="banner__edit" wx:if="{{item.kind === 'shop' && isOwner}}" catchtap="goShopEdit">编辑门店信息</view>
         <view class="banner__title">{{item.title}}</view>
         <view class="banner__sub">{{item.sub}}</view>
         <view class="banner__cta">{{item.cta}} ›</view>
@@ -49,7 +50,7 @@
   </view>
 
   <!-- 公告跑马灯：常驻首页，紧急公告不被广告轮播淹没 -->
-  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goMessages">
+  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goNoticeDetail">
     <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
     <view class="ticker__body">
       <view class="ticker__text" style="transform: translateX({{tickerX}}px);">{{noticeTicker.title}}</view>

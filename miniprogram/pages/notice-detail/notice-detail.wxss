@@ -1,0 +1,60 @@
+.notice-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24rpx;
+  padding: 30rpx 30rpx 28rpx;
+  margin-bottom: 22rpx;
+  background: #79513D;
+  color: #E5F9FF;
+}
+.notice-hero--activity { background: #9C5F33; }
+.notice-hero--system { background: #5E4034; }
+.notice-hero--notice { background: #4C2E1B; }
+
+.notice-hero__ring {
+  position: absolute;
+  right: -90rpx;
+  top: -100rpx;
+  width: 320rpx;
+  height: 320rpx;
+  border-radius: 50%;
+  border: 48rpx solid rgba(229, 249, 255, 0.07);
+  pointer-events: none;
+}
+.notice-hero__tagwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.notice-hero__tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(229, 249, 255, 0.18);
+  color: #E5F9FF;
+}
+.notice-hero__time {
+  position: relative;
+  margin-left: 12rpx;
+  font-size: 22rpx;
+  color: rgba(229, 249, 255, 0.72);
+}
+.notice-hero__title {
+  position: relative;
+  margin-top: 18rpx;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.notice-body {
+  padding: 30rpx;
+}
+.notice-body__text {
+  font-size: 28rpx;
+  line-height: 1.85;
+  color: #2B1B10;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

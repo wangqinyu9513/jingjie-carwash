@@ -101,6 +101,10 @@
       <view class="grid__icon grid__icon--brand">服</view>
       <view class="grid__text">服务管理</view>
     </view>
+    <view class="grid__item" data-url="/pages/admin/shop/shop" bindtap="go">
+      <view class="grid__icon grid__icon--brand">店</view>
+      <view class="grid__text">门店信息</view>
+    </view>
   </view>
 
   <!-- 近 7 日 -->
