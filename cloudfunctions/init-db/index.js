@@ -51,7 +51,7 @@ const SERVICES = [
   {
     _id: 'svc_self',
     name: '自助精洗',
-    category: 'self',
+    category: 'car',
     price: 12,
     unit: '15 分钟',
     duration: 15,
@@ -64,7 +64,7 @@ const SERVICES = [
   {
     _id: 'svc_self_plus',
     name: '自助精洗（加时）',
-    category: 'self',
+    category: 'car',
     price: 18,
     unit: '25 分钟',
     duration: 25,
@@ -77,7 +77,7 @@ const SERVICES = [
   {
     _id: 'svc_manual_basic',
     name: '人工普洗',
-    category: 'manual',
+    category: 'car',
     price: 39,
     unit: '次',
     duration: 40,
@@ -90,7 +90,7 @@ const SERVICES = [
   {
     _id: 'svc_manual_wax',
     name: '人工普洗 + 打蜡',
-    category: 'manual',
+    category: 'car',
     price: 89,
     unit: '次',
     duration: 60,
@@ -103,7 +103,7 @@ const SERVICES = [
   {
     _id: 'svc_interior',
     name: '内饰深度清洁',
-    category: 'manual',
+    category: 'car',
     price: 129,
     unit: '次',
     duration: 90,
