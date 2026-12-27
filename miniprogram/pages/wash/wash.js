@@ -9,11 +9,29 @@ const RATE_PER_MIN = 0.5
 /** 再次开门时间窗：距上次开门（首次开门/上次再次开门）40 秒内才可再次开门 */
 const REOPEN_WINDOW_MS = 40 * 1000
 
-/** 实时费用 = 起步价 + 超时费 + 附加服务（一次洗车一张订单，结束后统一结算） */
+/** 实时费用 = 起步价 + 超时费 + 附加服务（一次洗车统一结算） */
 function calcFee(seconds, extrasAmount) {
   const over = Math.max(0, Number(seconds || 0) - FREE_SECONDS)
   const time = over <= 0 ? 0 : Math.ceil(over / 60) * RATE_PER_MIN
   return Math.round((START_FEE + time + Number(extrasAmount || 0)) * 100) / 100
+}
+
+/**
+ * 是否「人工洗车」订单（决定是否加载照片栏，2026-12-28 老板要求正面判定）：
+ *   1) 自助计时单（gateBilling）→ 明确不是人工
+ *   2) 服务 id / 名称带 self / 自助 → 明确不是人工
+ *   3) 服务 id / 名称带 manual / 人工、或订单/工位明确标了人工 → 是人工
+ *   4) 其余（判定不到）→ 不算人工，不加载照片栏（避免网络/字段缺失时误显示）
+ */
+function isManualWash(order) {
+  if (!order) return false
+  const id = String(order.serviceId || '')
+  const name = String(order.serviceName || '')
+  if (order.gateBilling) return false
+  if (/self/i.test(id) || /自助/.test(name)) return false
+  if (order.manual === true || order.isManual === true) return true
+  if (/manual/i.test(id) || /人工/.test(name)) return true
+  return false
 }
 
 Page({
@@ -31,7 +49,8 @@ Page({
     progress: 0,
     startTimeText: '--:--',
     photos: [],
-    isSelf: false,
+    // 照片栏（正面判定）：只有明确为「人工洗车」才加载，默认不加载
+    isManual: false,
     busy: false,
     extras: [],
     extrasAmount: 0,
@@ -77,10 +96,9 @@ Page({
         util.toast('订单不存在')
         return
       }
-      const isSelf =
-        !!order.gateBilling ||
-        order.serviceId === 'svc_self' ||
-        /自助/.test(String(order.serviceName || ''))
+      // 照片栏正面判定（2026-12-28）：只有明确是「人工洗车」才加载，
+      // 自助计时单（扫码/点工位开门）与判定不到的一律不加载 —— 不再用「非自助即人工」的反向兜底
+      const isManual = isManualWash(order)
       const extras = (Array.isArray(order.extras) ? order.extras : []).map((x) =>
         Object.assign({}, x, { amountText: util.money(Number(x.amount || 0)) })
       )
@@ -88,7 +106,7 @@ Page({
         order,
         running: order.status === 'in_progress',
         photos: order.photos || [],
-        isSelf,
+        isManual,
         extras,
         extrasAmount: Number(order.extrasAmount || 0),
         extrasAmountText: util.money(Number(order.extrasAmount || 0)),
@@ -206,10 +224,10 @@ Page({
     return util.pad(d.getHours()) + ':' + util.pad(d.getMinutes())
   },
 
-  /* ---------------- 拍照（仅人工洗车；自助洗车隐藏） ---------------- */
+  /* ---------------- 拍照（仅人工洗车加载；自助洗车不加载照片栏） ---------------- */
 
   choosePhoto() {
-    if (this.data.isSelf) return
+    if (!this.data.isManual) return
     const remain = 6 - this.data.photos.length
     wx.chooseMedia({
       count: remain,

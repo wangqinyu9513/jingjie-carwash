@@ -60,9 +60,16 @@
       </view>
 
       <view class="order__actions" wx:if="{{item.status === 'paid' || item.status === 'in_progress'}}">
-        <view class="btn-ghost btn-sm" catchtap="onCancel" data-id="{{item.id}}">取消</view>
-        <view class="btn-primary btn-sm" catchtap="onGoWash" data-id="{{item.id}}">
-          {{item.status === 'paid' ? '去开门' : '查看洗车'}}
+        <!-- 进行中：左下角实时计时，且不提供取消（取消按钮只给待开始订单） -->
+        <view class="order__live" wx:if="{{item.status === 'in_progress' && item.liveText}}">
+          <text class="order__live-dot"></text>
+          <text class="order__live-text">当前计时 {{item.liveText}}</text>
+        </view>
+        <view class="order__actions-right">
+          <view class="btn-ghost btn-sm" wx:if="{{item.status === 'paid'}}" catchtap="onCancel" data-id="{{item.id}}">取消</view>
+          <view class="btn-primary btn-sm" catchtap="onGoWash" data-id="{{item.id}}">
+            {{item.status === 'paid' ? '去开门' : '查看洗车'}}
+          </view>
         </view>
       </view>
     </view>
@@ -94,7 +101,7 @@
       <view class="divider"></view>
       <view class="row row--between order__meta">
         <text class="t-muted">{{item.bayName}}</text>
-        <text class="t-sub">{{item.date}} {{item.time}}</text>
+        <text class="t-muted">{{item.date}} {{item.time}}</text>
       </view>
       <view class="row row--between order__meta">
         <text class="t-muted">{{item.carNo || '未填车牌'}}</text>
@@ -103,9 +110,11 @@
       <view class="row row--between order__meta" wx:if="{{item.remark}}">
         <text class="t-muted">备注：{{item.remark}}</text>
       </view>
-      <view class="order__actions" wx:if="{{item.status === 'confirmed' || item.status === 'cancelled'}}">
-        <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.status === 'confirmed'}}">取消预约</view>
-        <view class="btn-primary btn-sm" catchtap="goBooking" wx:if="{{item.status === 'cancelled'}}">再约一次</view>
+      <view class="order__actions" wx:if="{{item.status === 'pending' || item.status === 'confirmed' || item.status === 'cancelled'}}">
+        <view class="order__actions-right">
+          <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.status !== 'cancelled'}}">取消预约</view>
+          <view class="btn-primary btn-sm" catchtap="goBooking" wx:if="{{item.status === 'cancelled'}}">再约一次</view>
+        </view>
       </view>
     </view>
 

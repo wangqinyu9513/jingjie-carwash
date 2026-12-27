@@ -4,6 +4,36 @@ const util = require('../../utils/util')
 
 const CURRENT_USER = 'u_demo_001'
 
+/** 自助计时单实时费用（与 wash.js / 云端 gate.finish 同口径）：起步 5 元含 5 分钟，超时 0.5 元/分钟 */
+const GATE_START = 5
+const GATE_FREE_SECONDS = 5 * 60
+const GATE_RATE_PER_MIN = 0.5
+
+/** 进行中且有计时的订单：左下角显示「当前计时」 */
+function hasTimer(order) {
+  return !!(order && order.status === 'in_progress' && order.startedAt)
+}
+
+/** 进行中的自助计时单：金额按当前用时实时算（人工单金额不随时间变） */
+function isLive(order) {
+  return !!(hasTimer(order) && order.gateBilling)
+}
+
+function liveFee(order, seconds) {
+  const over = Math.max(0, Number(seconds || 0) - GATE_FREE_SECONDS)
+  const time = over <= 0 ? 0 : Math.ceil(over / 60) * GATE_RATE_PER_MIN
+  const start = Number(order.startFee != null ? order.startFee : GATE_START)
+  return Math.round((start + time + Number(order.extrasAmount || 0)) * 100) / 100
+}
+
+function fmtElapsed(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  return h > 0 ? `${h}:${util.pad(m)}:${util.pad(r)}` : `${util.pad(m)}:${util.pad(r)}`
+}
+
 Page({
   data: {
     tabs: [
@@ -51,29 +81,39 @@ Page({
         db.listBookings(userId),
       ])
 
-      // 页头卡副标题：订单笔数 / 进行中 / 累计消费（只统计已完成），预约笔数 / 待到店
+      // 页头卡副标题：订单笔数 / 进行中 / 累计消费（只统计已完成），预约笔数 / 待确认
       const mappedOrders = (orders || []).map((o) => {
         const s = util.orderStatus(o.status)
+        const timer = hasTimer(o)
+        const live = isLive(o)
+        const sec = timer ? Math.max(0, Math.floor((Date.now() - o.startedAt) / 1000)) : 0
         return {
           ...o,
           statusLabel: s.label,
           statusTag: s.tag,
-          priceText: util.money(o.price),
+          // 进行中的自助单：金额按当前用时实时算（后续由 tick 每秒刷新）
+          priceText: util.money(live ? liveFee(o, sec) : o.price),
+          liveText: timer ? fmtElapsed(sec) : '',
           timeText: util.formatDateTime(o.createdAt),
         }
       })
-      // 预约状态与洗车订单同构映射：状态标签样式对齐订单卡（已确认=ok，已取消=gray）
-      const mappedBookings = (bookings || []).map((b) => ({
-        ...b,
-        statusLabel: b.status === 'confirmed' ? '已确认' : '已取消',
-        statusTag: b.status === 'confirmed' ? 'ok' : 'gray',
-      }))
+      // 预约状态与洗车订单同构映射：待确认=warn / 已确认=ok / 已取消=gray
+      const mappedBookings = (bookings || []).map((b) => {
+        const pending = b.status === 'pending'
+        const cancelled = b.status === 'cancelled'
+        return {
+          ...b,
+          statusLabel: cancelled ? '已取消' : pending ? '待确认' : '已确认',
+          statusTag: cancelled ? 'gray' : pending ? 'warn' : 'ok',
+        }
+      })
       const ongoing = mappedOrders.filter(
         (o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid'
       ).length
       const spent = mappedOrders
         .filter((o) => o.status === 'done')
         .reduce((sum, o) => sum + Number(o.price || 0), 0)
+      const pendingBooking = mappedBookings.filter((b) => b.status === 'pending').length
       const confirmed = mappedBookings.filter((b) => b.status === 'confirmed').length
 
       this.setData(
@@ -81,9 +121,11 @@ Page({
           orders: mappedOrders,
           bookings: mappedBookings,
           heroSubOrders: `${mappedOrders.length} 笔订单${ongoing ? ` · ${ongoing} 笔进行中` : ''} · 累计消费 ¥${util.money(spent)}`,
-          heroSubBookings: `${mappedBookings.length} 个预约${confirmed ? ` · ${confirmed} 个待到店` : ''}`,
+          heroSubBookings: `${mappedBookings.length} 个预约${pendingBooking ? ` · ${pendingBooking} 个待确认` : ''}${confirmed ? ` · ${confirmed} 个已确认` : ''}`,
         },
-        () => this.applyFilter()
+        () => {
+          this.applyFilter()
+        }
       )
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -102,7 +144,49 @@ Page({
     } else if (orderFilter !== 'all') {
       list = orders.filter((o) => o.status === orderFilter)
     }
-    this.setData({ shownOrders: list })
+    this.setData({ shownOrders: list }, () => this.syncTick())
+  },
+
+  /**
+   * 进行中订单的实时计时与金额（2026-12-28 老板要求）：
+   * 每秒按 startedAt 重算「当前计时」与「当前金额」，用路径 setData 只改这两项
+   */
+  syncTick() {
+    this.stopTick()
+    const hasLive = (this.data.shownOrders || []).some(hasTimer)
+    if (!hasLive) return
+    this.tick()
+    this.timer = setInterval(() => this.tick(), 1000)
+  },
+
+  tick() {
+    const list = this.data.shownOrders || []
+    const patch = {}
+    let any = false
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i]
+      if (!hasTimer(o)) continue
+      const sec = Math.max(0, Math.floor((Date.now() - o.startedAt) / 1000))
+      patch['shownOrders[' + i + '].liveText'] = fmtElapsed(sec)
+      if (isLive(o)) patch['shownOrders[' + i + '].priceText'] = util.money(liveFee(o, sec))
+      any = true
+    }
+    if (any) this.setData(patch)
+  },
+
+  stopTick() {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+  },
+
+  onHide() {
+    this.stopTick()
+  },
+
+  onUnload() {
+    this.stopTick()
   },
 
   onTab(e) {

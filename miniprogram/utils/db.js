@@ -566,6 +566,14 @@ async function adminBookings(p) {
   return store.adminBookings(p || {})
 }
 
+/** 确认预约（管理后台：pending → confirmed，用户端「我的预约」才显示已确认） */
+async function adminBookingConfirm(bookingId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.confirm', payload: { bookingId } })
+  }
+  return store.adminBookingConfirm(bookingId)
+}
+
 /** 删除预约（管理后台，仅店主；用于清理无手机号的旧预约） */
 async function adminBookingDelete(bookingId) {
   if (isCloud()) {
@@ -574,12 +582,12 @@ async function adminBookingDelete(bookingId) {
   return store.adminBookingDelete(bookingId)
 }
 
-/** 门店退款 */
-async function refundOrder(orderId, reason) {
+/** 门店退款：amount 可选，不传按订单全额退 */
+async function refundOrder(orderId, reason, amount) {
   if (isCloud()) {
-    return call('api', { action: 'admin.order.refund', payload: { orderId, reason } })
+    return call('api', { action: 'admin.order.refund', payload: { orderId, reason, amount } })
   }
-  return store.refundOrder(orderId, reason)
+  return store.refundOrder(orderId, reason, amount)
 }
 
 /** 会员查询 */
@@ -707,6 +715,7 @@ module.exports = {
   finishQueueService,
   adminOrders,
   adminBookings,
+  adminBookingConfirm,
   adminBookingDelete,
   refundOrder,
   searchMembers,

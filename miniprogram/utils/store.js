@@ -1335,7 +1335,7 @@ function createBooking(p) {
     remark: p.remark || '',
     phone: String(u.phone || '').trim(),
     nickName: u.nickName || '',
-    status: 'confirmed',
+    status: 'pending',
     createdAt: now(),
   }
   db.bookings.unshift(booking)
@@ -1348,6 +1348,9 @@ function getBookings(userId) {
   return clone(db.bookings.filter((b) => b.userId === userId).sort((a, b) => b.createdAt - a.createdAt))
 }
 
+/** 预约状态文案（2026-12-28：新增 pending 待确认，员工确认后才是 confirmed 已确认） */
+const BOOKING_STATUS_TEXT = { pending: '待确认', confirmed: '已确认', cancelled: '已取消' }
+
 /** 预约管理（管理后台，本地版）：预约列表 + 手机号 */
 function adminBookings(p) {
   const db = read()
@@ -1358,14 +1361,14 @@ function adminBookings(p) {
   let rows = (db.bookings || [])
     .slice()
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  if (status === 'confirmed' || status === 'cancelled') rows = rows.filter((b) => b.status === status)
+  if (status) rows = rows.filter((b) => b.status === status)
   if (date) rows = rows.filter((b) => b.date === date)
   rows = rows.map((b) => {
     const u = users[b.userId] || {}
     return Object.assign({}, b, {
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
-      statusText: b.status === 'cancelled' ? '已取消' : '已预约',
+      statusText: BOOKING_STATUS_TEXT[b.status] || '待确认',
       timeText: `${b.date || ''} ${b.time || ''}`.trim(),
     })
   })
@@ -1375,6 +1378,20 @@ function adminBookings(p) {
     )
   }
   return clone({ list: rows, total: rows.length })
+}
+
+/** 确认预约（管理后台，本地版）：pending → confirmed，用户端「我的预约」才会显示已确认 */
+function adminBookingConfirm(bookingId) {
+  const db = read()
+  const b = (db.bookings || []).find((x) => (x.id || x._id) === bookingId)
+  if (!b) fail('BOOKING_NOT_FOUND', '预约不存在')
+  if (b.status === 'cancelled') fail('BOOKING_STATUS_INVALID', '该预约已取消，不能确认')
+  if (b.status === 'confirmed') fail('BOOKING_STATUS_INVALID', '该预约已确认，请勿重复操作')
+  b.status = 'confirmed'
+  b.confirmedAt = now()
+  logAdmin(db, 'booking.confirm', `确认预约 ${b.id}（${b.date || ''} ${b.time || ''}）`)
+  write(db)
+  return clone(b)
 }
 
 /** 删除预约（管理后台，本地版）：按 id 移除 */
@@ -1621,8 +1638,11 @@ function adminSummary() {
       balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
     },
     bookings: {
-      total: (db.bookings || []).filter((b) => b.status === 'confirmed').length,
-      today: (db.bookings || []).filter((b) => b.status === 'confirmed' && b.date === dayKeyToday()).length,
+      // 待确认（员工在预约管理点「确认」后 -1，用户端才变成「已确认」）
+      pending: (db.bookings || []).filter((b) => b.status === 'pending').length,
+      // 待服务 = 待确认 + 已确认（未取消的都算）
+      total: (db.bookings || []).filter((b) => b.status === 'pending' || b.status === 'confirmed').length,
+      today: (db.bookings || []).filter((b) => (b.status === 'pending' || b.status === 'confirmed') && b.date === dayKeyToday()).length,
     },
     trend,
     recent: db.orders
@@ -1860,12 +1880,13 @@ function adminOrders(p) {
 }
 
 /**
- * 门店退款。
- * - 未完成订单：走取消流程，工位释放 + 余额原路退回
- * - 已完成订单：订单不能取消（已提供服务），只标记 refunded 并退款
+ * 门店退款（2026-12-28：老板要求退款需填写「退款金额 + 原因」）。
+ * amount 默认 = 订单金额（全额）；传了就按该金额退（0 < amount ≤ 订单金额）。
+ * - 未完成订单：取消并释放工位，按金额退回余额
+ * - 已完成订单：订单不能取消（已提供服务），只标记 refunded + refundAmount 并退款
  * - 微信支付订单：需调商户退款接口，这里标记待退款，由 pay-notify 或人工处理
  */
-function refundOrder(orderId, reason) {
+function refundOrder(orderId, reason, amount) {
   const db = read()
   const order = db.orders.find((o) => o.id === orderId)
   if (!order) fail('ORDER_NOT_FOUND', '订单不存在')
@@ -1874,28 +1895,57 @@ function refundOrder(orderId, reason) {
     fail('ORDER_STATUS_INVALID', '该订单当前状态不可退款')
   }
 
+  const total = Number(order.price || 0)
+  const rawAmount = amount === undefined || amount === null || amount === '' ? total : Number(amount)
+  const refundAmount = Math.round(rawAmount * 100) / 100
+  if (!isFinite(refundAmount) || refundAmount <= 0) fail('AMOUNT_INVALID', '退款金额需大于 0')
+  if (refundAmount > total + 0.001) {
+    fail('AMOUNT_INVALID', `退款金额不能超过订单金额 ¥${total.toFixed(2)}`)
+  }
+
   const isBalance = order.payMethod === 'balance'
   const wasDone = order.status === 'done'
+  // 该单当时用掉的赠送余额：按「先退本金、再退赠送」拆分退回，退不超原支付构成
+  const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
+  const backPrincipal = Math.min(refundAmount, Math.round((total - giftUsed) * 100) / 100)
+  const backGift = Math.round((refundAmount - backPrincipal) * 100) / 100
 
   if (wasDone) {
     // 已完成的订单保留状态，避免财务口径里「完成的单消失」
     order.refunded = true
     order.refundAt = now()
     order.refundReason = reason || '门店退款'
-    logAdmin(db, 'order.refund', `已完成订单退款 ${order.id}（¥${order.price}）`)
-    write(db)
-    if (isBalance) {
-      changeBalance(order.userId, Number(order.price), `门店退款 · ${order.serviceName}`, order.id)
-    }
+    order.refundAmount = refundAmount
   } else {
-    // 未完成：走标准取消流程，内部会释放工位并退回余额
-    logAdmin(db, 'order.refund', `取消并退款 ${order.id}（¥${order.price}，${reason || '未填原因'}）`)
-    write(db)
-    cancelOrder(order.id, reason || '门店退款')
+    // 未完成：取消订单 + 释放工位（余额按本次金额退回，不再走 cancelOrder 的全额退回）
+    order.status = 'cancelled'
+    order.cancelReason = reason || '门店退款'
+    order.cancelledAt = now()
+    order.refunded = true
+    order.refundAt = now()
+    order.refundReason = reason || '门店退款'
+    order.refundAmount = refundAmount
+    const bay = db.bays.find((b) => b.orderId === orderId)
+    if (bay) {
+      bay.status = 'idle'
+      bay.orderId = null
+    }
+  }
+
+  logAdmin(
+    db,
+    'order.refund',
+    `订单退款 ${order.id}（¥${refundAmount}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}${reason ? '，' + reason : ''}）`
+  )
+  write(db)
+
+  if (isBalance) {
+    changeBalance(order.userId, refundAmount, `门店退款 · ${order.serviceName}`, order.id, backGift)
   }
 
   return clone(
     Object.assign({}, getOrder(orderId), {
+      refundAmount,
       refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
     })
   )
@@ -2279,6 +2329,7 @@ module.exports = {
   addOrderItem,
   createBooking,
   adminBookings,
+  adminBookingConfirm,
   adminBookingDelete,
   getBookings,
   cancelBooking,

@@ -58,8 +58,8 @@
   </view>
 
   <!-- 附加服务入口已移除（2026-12-28 老板要求：洗车中页不再展示附加服务） -->
-  <!-- 拍照留存：仅人工洗车显示；自助洗车没有洗车照片 -->
-  <view class="card" wx:if="{{!isSelf}}">
+  <!-- 拍照留存：只有明确为「人工洗车」才加载（isManual 正面判定），自助洗车不加载 -->
+  <view class="card" wx:if="{{isManual}}">
     <view class="section-head">
       <text class="section-title">洗车照片</text>
       <text class="section-more">{{photos.length}}/6</text>

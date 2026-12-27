@@ -1537,6 +1537,9 @@ async function backupExport(payload, user) {
 
 /* ------------------------------ 预约 ------------------------------ */
 
+/** 预约状态文案：pending 待确认（用户提交）→ confirmed 已确认（员工确认）→ cancelled 已取消 */
+const BOOKING_STATUS_TEXT = { pending: '待确认', confirmed: '已确认', cancelled: '已取消' }
+
 async function bookingCreate(payload, user) {
   const { serviceId, date, time, carNo, remark } = payload
   if (!serviceId || !date || !time) return fail(400, '请选择项目与时间')
@@ -1547,17 +1550,17 @@ async function bookingCreate(payload, user) {
   if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
   if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
 
-  // 同一时段同一用户不允许重复预约
+  // 同一时段同一用户不允许重复预约（待确认与已确认都算占用时段）
   const dup = await db
     .collection(C.BOOKINGS)
-    .where({ _openid: user._openid, date, time, status: 'confirmed' })
+    .where({ _openid: user._openid, date, time, status: _.in(['pending', 'confirmed']) })
     .count()
   if (dup.total > 0) return fail(409, '该时段你已有预约')
 
-  // 容量控制：每时段最多 4 单
+  // 容量控制：每时段最多 4 单（待确认与已确认都占名额）
   const cnt = await db
     .collection(C.BOOKINGS)
-    .where({ date, time, status: 'confirmed' })
+    .where({ date, time, status: _.in(['pending', 'confirmed']) })
     .count()
   if (cnt.total >= 4) return fail(409, '该时段已约满，请换个时间')
 
@@ -1572,7 +1575,8 @@ async function bookingCreate(payload, user) {
     remark: remark || '',
     phone: String(user.phone || '').trim(),
     nickName: user.nickName || '',
-    status: 'confirmed',
+    // 2026-12-28：提交后为「待确认」，员工在管理端预约管理点「确认」才变「已确认」
+    status: 'pending',
     createdAt: now(),
   }
   const add = await db.collection(C.BOOKINGS).add({ data: booking })
@@ -2231,7 +2235,7 @@ async function adminBookings(payload, user) {
   const { status, date, keyword } = payload || {}
 
   const where = {}
-  if (status === 'confirmed' || status === 'cancelled') where.status = status
+  if (status) where.status = String(status)
   if (date) where.date = String(date)
 
   let q = db.collection(C.BOOKINGS)
@@ -2253,7 +2257,7 @@ async function adminBookings(payload, user) {
       id: b._id,
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
-      statusText: b.status === 'cancelled' ? '已取消' : '已预约',
+      statusText: BOOKING_STATUS_TEXT[b.status] || '待确认',
       timeText: `${b.date || ''} ${b.time || ''}`.trim(),
     })
   })
@@ -2266,6 +2270,27 @@ async function adminBookings(payload, user) {
   }
 
   return ok({ list: rows, total: rows.length })
+}
+
+/**
+ * 确认预约（管理后台：pending → confirmed；店员/店主都可确认）
+ * 确认后管理端「待确认」计数 -1，用户端「我的预约」状态变「已确认」
+ */
+async function adminBookingConfirm(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { bookingId } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  const b = res.data
+  if (b.status === 'cancelled') return fail(400, '该预约已取消，不能确认')
+  if (b.status === 'confirmed') return fail(400, '该预约已确认，请勿重复操作')
+  await db.collection(C.BOOKINGS).doc(bookingId).update({
+    data: { status: 'confirmed', confirmedAt: now(), confirmedBy: user._id || '' },
+  })
+  await audit(user, 'booking.confirm', `确认预约 ${bookingId}（${b.date || ''} ${b.time || ''}）`)
+  return ok({ bookingId, status: 'confirmed' })
 }
 
 /**
@@ -2294,7 +2319,7 @@ async function adminSummary(payload, user) {
     db.collection(C.BAYS).limit(50).get(),
     db.collection(C.QUEUE).where({ status: _.in(['waiting', 'called', 'serving']) }).limit(200).get(),
     db.collection(C.USERS).limit(1000).get(),
-    db.collection(C.BOOKINGS).where({ status: 'confirmed' }).limit(500).get().catch(() => ({ data: [] })),
+    db.collection(C.BOOKINGS).where({ status: _.in(['pending', 'confirmed']) }).limit(500).get().catch(() => ({ data: [] })),
   ])
 
   const orders = orderRes.data || []
@@ -2364,6 +2389,8 @@ async function adminSummary(payload, user) {
       giftTotal: Math.round(users.reduce((s, u) => s + Number(u.giftBalance || 0), 0) * 100) / 100,
     },
     bookings: {
+      // 待确认数量（员工在预约管理点「确认」后 -1，用户端才变「已确认」）
+      pending: (bookingRes.data || []).filter((b) => b.status === 'pending').length,
       total: (bookingRes.data || []).length,
       today: (bookingRes.data || []).filter((b) => b.date === dayKey(t0)).length,
     },
@@ -2678,7 +2705,7 @@ async function adminOrderRefund(payload, user) {
   const deny = denyOwner(user)
   if (deny) return deny
 
-  const { orderId, reason } = payload
+  const { orderId, reason, amount } = payload || {}
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
 
@@ -2688,24 +2715,41 @@ async function adminOrderRefund(payload, user) {
     return fail(400, '该订单当前状态不可退款')
   }
 
+  // 退款金额（2026-12-28）：不传按订单全额；传了校验 0 < amount ≤ 订单金额
+  const total = Number(order.price || 0)
+  const rawAmount = amount === undefined || amount === null || amount === '' ? total : Number(amount)
+  const refundAmount = Math.round(rawAmount * 100) / 100
+  if (!isFinite(refundAmount) || refundAmount <= 0) return fail(400, '退款金额需大于 0')
+  if (refundAmount > total + 0.001) return fail(400, `退款金额不能超过订单金额 ¥${total.toFixed(2)}`)
+
   const isBalance = order.payMethod === 'balance'
   const wasDone = order.status === 'done'
 
   if (wasDone) {
     // 已完成的订单保留完成状态，只标记退款，避免财务口径里「完成的单消失」
     await db.collection(C.ORDERS).doc(orderId).update({
-      data: { refunded: true, refundAt: now(), refundReason: reason || '门店退款' },
+      data: { refunded: true, refundAt: now(), refundReason: reason || '门店退款', refundAmount },
     })
   } else {
     await db.collection(C.ORDERS).doc(orderId).update({
-      data: { status: 'cancelled', cancelReason: reason || '门店退款', cancelledAt: now() },
+      data: {
+        status: 'cancelled',
+        cancelReason: reason || '门店退款',
+        cancelledAt: now(),
+        refunded: true,
+        refundAt: now(),
+        refundReason: reason || '门店退款',
+        refundAmount,
+      },
     })
     await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
   }
 
   if (isBalance) {
-    const backGift = Math.min(Math.max(Number(order.giftUsed || 0), 0), Number(order.price || 0))
-    const backPrincipal = Math.round((Number(order.price || 0) - backGift) * 100) / 100
+    // 按「先退本金、再退赠送」拆分，退回金额不超过原支付构成
+    const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
+    const backPrincipal = Math.min(refundAmount, Math.round((total - giftUsed) * 100) / 100)
+    const backGift = Math.round((refundAmount - backPrincipal) * 100) / 100
     await db.collection(C.USERS).doc(order.userId).update({
       data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
     })
@@ -2714,7 +2758,7 @@ async function adminOrderRefund(payload, user) {
         _openid: order._openid,
         userId: order.userId,
         type: 'refund',
-        amount: order.price,
+        amount: refundAmount,
         title: `门店退款 · ${order.serviceName}`,
         orderId,
         time: now(),
@@ -2722,10 +2766,15 @@ async function adminOrderRefund(payload, user) {
     })
   }
 
-  await audit(user, 'order.refund', `退款 ${orderId}（¥${order.price}，${reason || '未填原因'}）`)
+  await audit(
+    user,
+    'order.refund',
+    `退款 ${orderId}（¥${refundAmount}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}，${reason || '未填原因'}）`
+  )
   return ok({
     orderId,
     refunded: true,
+    refundAmount,
     refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
   })
 }
@@ -3129,6 +3178,7 @@ const ROUTES = {
   'admin.queue.finish': auth(adminQueueFinish),
   'admin.orders': auth(adminOrders),
   'admin.bookings': auth(adminBookings),
+  'admin.booking.confirm': auth(adminBookingConfirm),
   'admin.booking.delete': auth(adminBookingDelete),
   'admin.order.refund': auth(adminOrderRefund),
   'admin.members': auth(adminMembers),

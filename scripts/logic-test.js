@@ -206,7 +206,21 @@ const booking = store.createBooking({
   carNo: '苏A·TEST1',
 })
 assert(!!booking.id, '预约创建成功')
+assertEqual(booking.status, 'pending', '新建预约状态为「待确认」（需员工在管理端点确认）')
 assertEqual(store.getBookings('u_demo_001').length, 2, '预约列表 2 条（含演示数据）')
+
+// 管理端预约列表：待确认文案 + 员工确认后 → confirmed（管理端待确认计数 -1）
+const abList0 = store.adminBookings({ keyword: '13800001111' })
+assertEqual(abList0.list[0].statusText, '待确认', '管理端预约列表状态文案为「待确认」')
+const abPending = store.adminBookings({ status: 'pending' })
+assertEqual(abPending.total, 1, '「待确认」筛选命中新预约')
+const bkConfirmed = store.adminBookingConfirm(booking.id)
+assertEqual(bkConfirmed.status, 'confirmed', '店员确认预约后状态变 confirmed')
+assertEqual(store.adminBookings({ status: 'pending' }).total, 0, '确认后「待确认」数量 -1')
+assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'confirmed', '用户端我的预约显示已确认')
+expectThrow(() => store.adminBookingConfirm(booking.id), 'BOOKING_STATUS_INVALID', '重复确认预约被拒绝')
+expectThrow(() => store.adminBookingConfirm('bk_not_exist'), 'BOOKING_NOT_FOUND', '确认不存在的预约返回 BOOKING_NOT_FOUND')
+
 store.cancelBooking(booking.id)
 assertEqual(
   store.getBookings('u_demo_001').find((b) => b.id === booking.id).status,
@@ -260,6 +274,17 @@ assertEqual(store.getOrder('JJDEMO0002').status, 'done', '退款不改变已完�
 assertEqual(store.getBalance('u_demo_001'), 219.5, '退款金额回到余额（180.5 + 39）')
 expectThrow(() => store.refundOrder('JJDEMO0002', '再退一次'), 'ORDER_REFUNDED', '重复退款被拒绝')
 
+// 退款需填金额（2026-12-28）：金额校验 + 部分退款
+expectThrow(() => store.refundOrder('JJDEMO0003', '意思一下', 0), 'AMOUNT_INVALID', '退款金额 0 被拒')
+expectThrow(() => store.refundOrder('JJDEMO0003', '填多了', 100), 'AMOUNT_INVALID', '退款金额超过订单金额被拒')
+const r2 = store.refundOrder('JJDEMO0003', '客户投诉少洗了一遍', 20)
+assertEqual(r2.refundAmount, 20, '部分退款记录退款金额 20')
+assertEqual(store.getBalance('u_demo_001'), 239.5, '部分退款只退填写金额（219.5 + 20）')
+assertEqual(store.getOrder('JJDEMO0003').refunded, true, '部分退款也标记 refunded')
+assertEqual(store.getOrder('JJDEMO0003').refundReason, '客户投诉少洗了一遍', '退款原因落库')
+assertEqual(store.getOrder('JJDEMO0003').status, 'done', '部分退款不改变已完成状态')
+expectThrow(() => store.refundOrder('JJDEMO0003', '再退', 10), 'ORDER_REFUNDED', '部分退款后不可再退')
+
 console.log('\n【12】门店管理端 · 排号叫号')
 const q0 = store.adminQueue()
 assertEqual(q0.waiting.length, 2, '等待队列 2 位')
@@ -304,8 +329,8 @@ assertEqual(members.length, 1, '按车牌搜索命中会员')
 assertEqual(members[0].orderCount >= 1, true, '会员带出消费次数')
 
 const adj = store.adjustBalance('u_demo_001', 10.5, '服务补偿')
-assertEqual(adj.balance, 230, '余额增加正确（219.5 + 10.5）')
-assertEqual(store.adjustBalance('u_demo_001', -0.5, '抹零').balance, 229.5, '余额扣减正确')
+assertEqual(adj.balance, 250, '余额增加正确（239.5 + 10.5）')
+assertEqual(store.adjustBalance('u_demo_001', -0.5, '抹零').balance, 249.5, '余额扣减正确')
 expectThrow(() => store.adjustBalance('u_demo_001', 0, '零元'), 'AMOUNT_INVALID', '调整金额为 0 被拒绝')
 expectThrow(() => store.adjustBalance('u_demo_001', 10, ''), 'REASON_REQUIRED', '未填原因被拒绝')
 expectThrow(() => store.adjustBalance('u_demo_001', -10000, '扣爆'), 'BALANCE_NOT_ENOUGH', '扣成负数被拒绝')

@@ -65,7 +65,7 @@
         <text class="live__strong">{{bookings.today}}</text>
         <text class="live__weak">今日到店</text>
       </view>
-      <view class="live__hint">待服务预约共 {{bookings.total}} 条</view>
+      <view class="live__hint">待确认预约 {{bookings.pending}} 条 · 待服务共 {{bookings.total}} 条</view>
     </view>
   </view>
 
@@ -74,7 +74,7 @@
     <view class="grid__item" data-url="/pages/admin/bookings/bookings" bindtap="go">
       <view class="grid__icon grid__icon--brand">约</view>
       <view class="grid__text">预约管理</view>
-      <view class="grid__badge" wx:if="{{bookings.total > 0}}">{{bookings.total}}</view>
+      <view class="grid__badge" wx:if="{{bookings.pending > 0}}">{{bookings.pending}}</view>
     </view>
     <view class="grid__item" data-url="/pages/admin/bays/bays" bindtap="go">
       <view class="grid__icon grid__icon--ok">位</view>
@@ -89,21 +89,21 @@
       <view class="grid__icon grid__icon--gray">会</view>
       <view class="grid__text">会员管理</view>
     </view>
-    <view class="grid__item" data-url="/pages/admin/audit/audit" bindtap="go">
-      <view class="grid__icon grid__icon--purple">审</view>
-      <view class="grid__text">审计中心</view>
+    <view class="grid__item" data-url="/pages/admin/services/services" bindtap="go">
+      <view class="grid__icon grid__icon--brand">服</view>
+      <view class="grid__text">服务管理</view>
     </view>
     <view class="grid__item" data-url="/pages/admin/notices/notices" bindtap="go">
       <view class="grid__icon grid__icon--purple">告</view>
       <view class="grid__text">公告管理</view>
     </view>
-    <view class="grid__item" data-url="/pages/admin/services/services" bindtap="go">
-      <view class="grid__icon grid__icon--brand">服</view>
-      <view class="grid__text">服务管理</view>
-    </view>
     <view class="grid__item" data-url="/pages/admin/shop/shop" bindtap="go">
       <view class="grid__icon grid__icon--brand">店</view>
       <view class="grid__text">门店信息</view>
+    </view>
+    <view class="grid__item" data-url="/pages/admin/audit/audit" bindtap="go">
+      <view class="grid__icon grid__icon--purple">审</view>
+      <view class="grid__text">审计中心</view>
     </view>
   </view>
 

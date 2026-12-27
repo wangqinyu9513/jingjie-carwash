@@ -88,3 +88,12 @@
 .bk-card__meta { align-items: center; }
 .bk-card__del { color: var(--danger, #C2402A); font-size: 24rpx; padding: 6rpx 16rpx; }
 .bk-card__del:active { opacity: .6; }
+
+/* 待确认 / 按钮组（2026-12-28：预约需员工确认） */
+.bk-tag--warn { background: rgba(194, 140, 42, 0.14); color: #A6741B; }
+.bk-card__ops { display: flex; align-items: center; }
+.bk-card__confirm {
+  color: #FFFFFF; background: #4C2E1B; font-size: 24rpx; font-weight: 600;
+  padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
+}
+.bk-card__confirm:active { opacity: .8; }

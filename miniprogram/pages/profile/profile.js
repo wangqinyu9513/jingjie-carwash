@@ -70,7 +70,7 @@ Page({
             : Number(summary.balance || 0) + Number(summary.giftBalance || 0)
         ),
         orderCount: (orders || []).filter((o) => o.status === 'done').length,
-        bookingCount: (bookings || []).filter((b) => b.status === 'confirmed').length,
+        bookingCount: (bookings || []).filter((b) => b.status === 'pending' || b.status === 'confirmed').length,
         unreadCount: (notices || []).filter((n) => !n.read).length,
         shop: (catalog && catalog.shop) || {},
         showDebug: !isCloud,

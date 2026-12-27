@@ -24,6 +24,7 @@ Page({
     keyword: '',
     list: [],
     stats: { count: 0, amountText: '0.00' },
+    refund: null,
   },
 
   async onLoad(query) {
@@ -105,34 +106,96 @@ Page({
     }
   },
 
-  /** 退款：必须填原因，且不可重复退 */
+  /**
+   * 退款弹层（2026-12-28：老板要求填写退款金额 + 原因）
+   * 金额默认带出订单全额，可改（0 < 金额 ≤ 订单金额），原因必填
+   */
   onRefund(e) {
-    const { id, car, price, status } = e.currentTarget.dataset
-    const isDone = status === 'done'
-    wx.showModal({
-      title: `退款 ¥${price}`,
-      editable: true,
-      placeholderText: '填写退款原因，例如：设备故障、重复支付',
-      confirmText: '确认退款',
-      confirmColor: '#C2402A',
-      content: isDone ? '该订单已完成，退款后仍保留完成记录，仅退回款项。' : '',
-      success: async (res) => {
-        if (!res.confirm) return
-        const reason = (res.content || '').trim()
-        if (reason.length < 2) {
-          util.toast('请填写退款原因')
-          return
-        }
-        try {
-          const r = await db.refundOrder(id, reason)
-          util.toast(`已退款至${r.refundChannel || '原支付方式'}`)
-          this.load()
-        } catch (err) {
-          util.toast(err.message || '退款失败')
-        }
+    const { id, car, price, service, status } = e.currentTarget.dataset
+    const max = Math.round(Number(price) * 100) / 100
+    if (!id || !(max > 0)) {
+      util.toast('订单金额异常，无法退款')
+      return
+    }
+    this.setData({
+      refund: {
+        id,
+        car: car || '',
+        serviceName: service || '',
+        status: status || '',
+        max,
+        maxText: util.money(max),
+        priceText: util.money(max),
+        amount: util.money(max),
+        reason: '',
+        submitDisabled: true,
       },
     })
   },
+
+  closeRefund() {
+    this.setData({ refund: null })
+  },
+
+  /** 金额 / 原因变化后统一算一次「能不能提交」 */
+  refreshRefund(next) {
+    const r = Object.assign({}, this.data.refund, next || {})
+    if (!r) return
+    const amount = Number(String(r.amount || '').trim())
+    const reason = String(r.reason || '').trim()
+    r.submitDisabled = !(amount > 0 && amount <= r.max + 0.001 && reason.length >= 2)
+    this.setData({ refund: r })
+  },
+
+  onRefundAmount(e) {
+    this.refreshRefund({ amount: e.detail.value })
+  },
+
+  onRefundReason(e) {
+    this.refreshRefund({ reason: e.detail.value })
+  },
+
+  onRefundAll() {
+    this.refreshRefund({ amount: util.money(this.data.refund.max) })
+  },
+
+  async onRefundSubmit() {
+    const r = this.data.refund
+    if (!r || this.refunding) return
+    const amount = Math.round(Number(String(r.amount || '').trim()) * 100) / 100
+    const reason = String(r.reason || '').trim()
+    if (!(amount > 0)) {
+      util.toast('请输入正确的退款金额')
+      return
+    }
+    if (amount > r.max + 0.001) {
+      util.toast(`退款金额不能超过 ¥${r.maxText}`)
+      return
+    }
+    if (reason.length < 2) {
+      util.toast('请填写退款原因')
+      return
+    }
+    const partial = Math.abs(amount - r.max) > 0.001
+    const yes = await util.confirm(
+      `确认退款 ¥${util.money(amount)}（${partial ? '部分退款' : '全额退款'}）？\n原因：${reason}`,
+      '确认退款'
+    )
+    if (!yes) return
+    this.refunding = true
+    try {
+      const ret = await db.refundOrder(r.id, reason, amount)
+      util.toast(`已退款 ¥${util.money(ret.refundAmount != null ? ret.refundAmount : amount)}`)
+      this.setData({ refund: null })
+      this.load()
+    } catch (err) {
+      util.toast(err.message || '退款失败')
+    } finally {
+      this.refunding = false
+    }
+  },
+
+  noop() {},
 
   onDetail(e) {
     const id = e.currentTarget.dataset.id

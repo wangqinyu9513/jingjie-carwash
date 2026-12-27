@@ -20,7 +20,7 @@ Page({
     },
     bays: { total: 0, idle: 0, busy: 0, disabled: 0, idlePercent: 0, busyPercent: 0, hint: '' },
     queue: { waiting: 0, called: 0, serving: 0, hint: '' },
-    bookings: { total: 0, today: 0 },
+    bookings: { pending: 0, total: 0, today: 0 },
     members: { total: 0, balanceTotal: '0.00' },
     trend: [],
     weekTotal: '0.00',
@@ -116,6 +116,7 @@ Page({
           hint: this.queueHint(q),
         },
         bookings: {
+          pending: bk.pending || 0,
           total: bk.total || 0,
           today: bk.today || 0,
         },

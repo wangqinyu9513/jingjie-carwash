@@ -12,7 +12,6 @@
   <view class="card">
     <view class="section-head">
       <text class="section-title">计费项目</text>
-      <text class="section-more">一次洗车一张订单</text>
     </view>
     <view class="info-row">
       <text class="t-muted">起步价（含 5 分钟，开门已扣）</text>

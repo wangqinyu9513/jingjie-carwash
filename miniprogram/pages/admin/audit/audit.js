@@ -15,6 +15,7 @@ const ACTION_LABEL = {
   'gate.open': '扫码/点击开门',
   'booking.create': '创建预约',
   'booking.cancel': '取消预约',
+  'booking.confirm': '确认预约',
   'queue.take': '现场取号',
   'recharge.create': '创建充值',
   'message.read': '标记消息已读',

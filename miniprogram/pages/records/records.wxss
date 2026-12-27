@@ -104,11 +104,41 @@
 }
 .order__actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   margin-top: 24rpx;
 }
-.order__actions > view + view {
+.order__actions-right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.order__actions-right > view + view {
   margin-left: 16rpx;
+}
+/* 进行中订单：左下角实时计时 */
+.order__live {
+  display: flex;
+  align-items: center;
+}
+.order__live-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #4C2E1B;
+  margin-right: 10rpx;
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+.order__live-text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #4C2E1B;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes live-pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.25; }
+  100% { opacity: 1; }
 }
 .btn-sm {
   height: 64rpx;

@@ -4,9 +4,17 @@ const util = require('../../../utils/util')
 
 const TABS = [
   { label: '全部', value: 'all' },
-  { label: '已预约', value: 'confirmed' },
+  { label: '待确认', value: 'pending' },
+  { label: '已确认', value: 'confirmed' },
   { label: '已取消', value: 'cancelled' },
 ]
+
+/** 预约状态 → 文案 / 标签样式（2026-12-28：新增 pending 待确认，员工确认后才是已确认） */
+const STATUS_MAP = {
+  pending: { text: '待确认', cls: 'warn' },
+  confirmed: { text: '已确认', cls: 'ok' },
+  cancelled: { text: '已取消', cls: 'muted' },
+}
 
 Page({
   data: {
@@ -37,19 +45,23 @@ Page({
         keyword: this.data.keyword,
       })
       this.loadedOnce = true
-      const list = (res.list || []).map((b) => ({
-        id: b.id || b._id,
-        date: b.date || '',
-        time: b.time || '',
-        serviceName: b.serviceName || '',
-        carNo: b.carNo || '',
-        remark: b.remark || '',
-        phone: b.phone || '',
-        nickName: b.nickName || '',
-        statusText: b.status === 'cancelled' ? '已取消' : '已预约',
-        statusClass: b.status === 'cancelled' ? 'muted' : 'ok',
-        createdText: util.formatDateTime(b.createdAt),
-      }))
+      const list = (res.list || []).map((b) => {
+        const sm = STATUS_MAP[b.status] || STATUS_MAP.pending
+        return {
+          id: b.id || b._id,
+          date: b.date || '',
+          time: b.time || '',
+          serviceName: b.serviceName || '',
+          carNo: b.carNo || '',
+          remark: b.remark || '',
+          phone: b.phone || '',
+          nickName: b.nickName || '',
+          status: b.status || 'pending',
+          statusText: b.statusText || sm.text,
+          statusClass: sm.cls,
+          createdText: util.formatDateTime(b.createdAt),
+        }
+      })
       this.setData({ list, total: res.total || list.length })
     } catch (e) {
       util.toast(e.message || '加载失败')
@@ -82,6 +94,22 @@ Page({
       return
     }
     wx.makePhoneCall({ phoneNumber: String(phone) })
+  },
+
+  /** 确认预约（员工/店主）：pending → confirmed，管理端待确认计数 -1，用户端变「已确认」 */
+  async onConfirm(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id || this.confirming) return
+    this.confirming = true
+    try {
+      await db.adminBookingConfirm(id)
+      util.toast('已确认，用户端显示已确认')
+      this.load()
+    } catch (err) {
+      util.toast((err && err.message) || '确认失败')
+    } finally {
+      this.confirming = false
+    }
   },
 
   /** 删除预约（仅店主）：清理无手机号的旧预约/失效预约 */

@@ -67,7 +67,8 @@
         wx:if="{{item.canRefund}}"
         data-id="{{item.id}}"
         data-car="{{item.carNo}}"
-        data-price="{{item.priceText}}"
+        data-service="{{item.serviceName}}"
+        data-price="{{item.price}}"
         data-status="{{item.status}}"
         bindtap="onRefund"
       >退款</view>
@@ -86,4 +87,50 @@
 
 <view class="page-wrap" wx:else>
   <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 退款弹层：填写退款金额 + 原因 -->
+<view class="mask" wx:if="{{refund}}" bindtap="closeRefund"></view>
+<view class="sheet" wx:if="{{refund}}" catchtouchmove="noop">
+  <view class="sheet__bar"></view>
+  <view class="sheet__head">
+    <view class="sheet__title">订单退款</view>
+    <view class="sheet__close" bindtap="closeRefund">×</view>
+  </view>
+
+  <view class="refund-info">
+    <text>{{refund.car || '未填车牌'}} · {{refund.serviceName}}</text>
+    <text class="refund-info__price">原单 ¥{{refund.priceText}}</text>
+  </view>
+
+  <view class="f-label">退款金额（元）</view>
+  <view class="refund-amount">
+    <text class="refund-amount__symbol">¥</text>
+    <input
+      class="refund-amount__input"
+      type="digit"
+      value="{{refund.amount}}"
+      placeholder="请输入退款金额"
+      bindinput="onRefundAmount"
+    />
+    <view class="refund-amount__all" bindtap="onRefundAll">全额</view>
+  </view>
+  <view class="f-hint">最多可退 ¥{{refund.maxText}}；未填原因不可提交</view>
+
+  <view class="f-label">退款原因</view>
+  <textarea
+    class="f-textarea"
+    value="{{refund.reason}}"
+    placeholder="例如：设备故障、重复支付、客户投诉"
+    maxlength="60"
+    auto-height
+    bindinput="onRefundReason"
+  />
+  <view class="f-count">{{refund.reason.length}}/60</view>
+
+  <view class="sheet__ops">
+    <view class="btn-ghost flex1" bindtap="closeRefund">取消</view>
+    <view class="btn-primary flex1 {{refund.submitDisabled ? 'is-disabled' : ''}}" bindtap="onRefundSubmit">确认退款</view>
+  </view>
+  <view class="sheet__safe"></view>
 </view>

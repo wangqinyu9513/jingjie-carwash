@@ -28,7 +28,7 @@
 | **进行中自助单不能走订单接口** | `order.finish` / `order.cancel` 对 `gateBilling && status==='in_progress'` 单据返回 409（必须走结束洗车：先开门再结算） |
 | **开门口令已下线** | `door.open` 返回 410「开门口令已停用，请升级小程序后扫码或点工位开门」；页面 `pages/door` 改为提示页（无口令输入），`canGo` 时跳 `pages/gate/gate?bay=<bayId>` |
 | 超时扣成欠费 | `gate.finish` 扣超时费允许扣到负（`debt` 记差额）；之后 `gate.scan` 按 `起步价 + 欠费 - 余额` 给出 `needRecharge`，充值补足前不能再次开门 |
-| 自助洗车没有洗车照片 | `pages/wash/wash`：`isSelf`（`order.gateBilling` 或 `serviceId==='svc_self'` 或名称含「自助」）时隐藏「洗车照片」添加区 |
+| 洗车照片=正面判定（2026-12-28 改） | `pages/wash/wash`：只有明确是「人工洗车」才渲染照片栏（`isManual`）：非 `gateBilling`、服务 id/名称不含 self/自助，且 id/名称含 manual/人工或订单标 `manual`。**默认不加载**，判定不到也不显示（不再用「非自助即人工」反向兜底，避免网络/字段缺失时误显示） |
 | 全部操作留记录 | `door_logs`（`type:'gate'`：userId/bayId/gateId/mode(`start/reopen/addon/finish`)/source/reqId/timeFee/ok/topic/time）+ 审计 `audit_logs`（`gate.open` / `gate.finish` / `order.addItem`） |
 
 > 说明：原「订单下单 → 开门口令」流程已废弃——扫码与点击工位都是 `gate.open`（`source` 仅记 `scan`/`click`），同走 MQTT 开门；普通 `order.create` 仅在本人**未在洗车中**时可用（建 `paid` 单占工位，随后扫码/点工位开门）；本人洗车中下单会被 409 拦住，需改用追加服务（`order.addItem` / `addon:true`）。
