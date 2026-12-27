@@ -738,6 +738,7 @@ const GATE_BILLING = {
   startFee: 5,
   freeSeconds: 5 * 60,
   ratePerMin: 0.5,
+  reopenWindowMs: 40 * 1000, // 再次开门时间窗：距上次开门 40 秒内才可再次开门，超过即不可用
 }
 
 function round2(n) {
@@ -827,6 +828,7 @@ function gateScan(p) {
   let otherBayName = ''
   let otherBayId = ''
   let otherOrderId = ''
+  let reopenRemainMs = 0
 
   if (bay.status === 'disabled') reason = 'disabled'
   else if (bay.status === 'idle') {
@@ -844,8 +846,16 @@ function gateScan(p) {
       mode = 'start'
     }
   } else if (mine) {
-    canOpen = true
-    mode = 'reopen'
+    // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
+    const lastOpenAt = Number(bay.lastOpenAt) || 0
+    if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      reason = 'reopen_expired'
+      reopenRemainMs = 0
+    } else {
+      canOpen = true
+      mode = 'reopen'
+      reopenRemainMs = lastOpenAt ? Math.max(0, GATE_BILLING.reopenWindowMs - (t - lastOpenAt)) : GATE_BILLING.reopenWindowMs
+    }
   } else {
     reason = 'busy'
   }
@@ -875,6 +885,9 @@ function gateScan(p) {
     usedSeconds,
     extrasAmount,
     timeFee: calcGateOvertimeFee(usedSeconds),
+    reopenRemainMs,
+    reopenWindowMs: GATE_BILLING.reopenWindowMs,
+    reopenExpired: reason === 'reopen_expired',
     totalPrice: canOpen && mode === 'reopen' ? reopenTotal : 0,
     currentFee: canOpen && mode === 'reopen' ? reopenTotal : 0,
   }
@@ -984,6 +997,10 @@ function gateOpen(p) {
     const order = bay.orderId ? db.orders.find((o) => o.id === bay.orderId) : null
     const mine = (bay.occupiedBy && bay.occupiedBy === p.userId) || (order && order.userId === p.userId)
     if (!mine) fail('BAY_BUSY', '该工位正在使用中，暂不能开门')
+    // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
+    if (bay.lastOpenAt && t - bay.lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      fail('REOPEN_EXPIRED', '已超过再次开门时间')
+    }
     orderId = order ? order.id : null
     mode = 'reopen'
 

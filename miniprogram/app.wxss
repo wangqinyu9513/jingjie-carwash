@@ -127,6 +127,8 @@ page {
 }
 .btn-ghost::after { border: none; }
 .btn-primary.is-disabled { background: rgba(76, 46, 27, 0.25); color: rgba(229, 249, 255, 0.75); box-shadow: none; }
+/* 禁用态（如超过再次开门时间）：置灰，不再强调可点 */
+.btn-ghost.is-disabled { background: rgba(17, 17, 17, 0.05); color: rgba(17, 17, 17, 0.32); border-color: rgba(76, 46, 27, 0.1); }
 
 .divider { height: 1rpx; background: var(--line); margin: 18rpx 0; }
 

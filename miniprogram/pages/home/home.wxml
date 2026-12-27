@@ -29,7 +29,16 @@
     </swiper-item>
   </swiper>
 
-  <!-- 进行中的订单：最优先展示 -->
+  <!-- 公告跑马灯：常驻首页，紧急公告不被广告轮播淹没 -->
+  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goNoticeDetail">
+    <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
+    <view class="ticker__body">
+      <view class="ticker__text" style="transform: translateX({{tickerX}}px);">{{noticeTicker.title}}</view>
+    </view>
+    <text class="ticker__more">详情 ›</text>
+  </view>
+
+  <!-- 进行中的订单：放在公告下面（老板要求 3：洗车中放在公告下方） -->
   <view class="card running" wx:if="{{runningOrder}}" bindtap="goRunning">
     <view class="row row--between">
       <view class="flex1">
@@ -47,15 +56,6 @@
       <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
       <text class="running__timer running__timer--off" wx:else>--:--</text>
     </view>
-  </view>
-
-  <!-- 公告跑马灯：常驻首页，紧急公告不被广告轮播淹没 -->
-  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goNoticeDetail">
-    <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
-    <view class="ticker__body">
-      <view class="ticker__text" style="transform: translateX({{tickerX}}px);">{{noticeTicker.title}}</view>
-    </view>
-    <text class="ticker__more">详情 ›</text>
   </view>
 
   <!-- 钱包余额：储值余额 / 赠送金额 + 小幅「充值」按钮（扫码开门同款深棕配色） -->
@@ -91,13 +91,19 @@
     <text class="section-title">工位状态</text>
     <text class="section-more {{refreshing ? 'is-loading' : ''}}" bindtap="onRefreshTap">{{refreshing ? '刷新中…' : '刷新'}}</text>
   </view>
-  <!-- 三列等宽：1号工位 / 2号工位 / 3号工位，状态在名称下方 -->
+  <!-- 三列等宽：1号工位 / 2号工位 / 3号工位，状态在名称下方（紧凑版：老板要求 4 格子不要那么大） -->
   <view class="bay-grid">
     <view class="bay-cell {{item.status === 'idle' ? 'is-idle' : (item.myBayId ? 'is-mine' : 'is-busy')}}" wx:for="{{bays}}" wx:key="id" data-id="{{item.id}}" bindtap="onBayTap">
       <view class="bay-cell__dot"></view>
       <view class="bay-cell__name">{{item.displayName}}</view>
       <text class="bay-cell__state">{{item.status === 'idle' ? '空闲' : (item.myBayId ? '使用中' : '占用')}}</text>
     </view>
+  </view>
+
+  <!-- 扫码开门：放在「我」的 tab 栏上方留白区（老板要求 6 红框位置） -->
+  <view class="scan-float" bindtap="onScanDoor">
+    <view class="scan-float__ico"></view>
+    <text>扫码开门</text>
   </view>
 
   <!-- 热门服务 -->
@@ -121,10 +127,4 @@
     </view>
   </view>
 
-</view>
-
-<!-- 首页底部浮窗：固定在自定义 tabBar 上方，页面滚动时随时可点扫码开门（仅首页） -->
-<view class="scan-float" bindtap="onScanDoor">
-  <view class="scan-float__ico"></view>
-  <text>扫码开门</text>
 </view>

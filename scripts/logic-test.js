@@ -569,12 +569,17 @@ store.reset()
   s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.usedSeconds, 320, '已用 320 秒')
   assertEqual(s.timeFee, 0.5, '超出 20 秒按 1 分钟 → 0.5 元')
-  assertEqual(s.currentFee, 59.5, '当前合计 5 + 0.5 + 54 = 59.5 元')
+  // 距上次开门已超过 40 秒：不可再次开门（老板要求 1：超过 40 秒按钮不可用）
+  assertEqual(s.canOpen, false, '超过 40 秒后不可再次开门')
+  assertEqual(s.reason, 'reopen_expired', 'reason=reopen_expired')
+  assertEqual(s.reopenRemainMs, 0, '剩余再次开门时间 0')
+  assertEqual(s.reopenExpired, true, 'reopenExpired=true')
+  assertEqual(s.currentFee, 0, '过期后不返回可开合计')
   offset += 400000 // 共 720 秒 → 超出 420 秒 → 7 分钟
   s = store.gateScan({ userId: 'u_gate', bayId: 'bay_1' })
   assertEqual(s.usedSeconds, 720, '已用 720 秒')
   assertEqual(s.timeFee, 3.5, '超出 7 分钟 → 3.5 元')
-  assertEqual(s.currentFee, 62.5, '当前合计 5 + 3.5 + 54 = 62.5 元')
+  assertEqual(s.reason, 'reopen_expired', '720 秒仍为已过期（不可再次开门）')
 
   // 8) 结束洗车：统一结算「起步价（已扣）+ 超时费 + 附加服务」、订单完成、释放工位
   const balBeforeFinish = store.getBalance('u_gate')

@@ -606,6 +606,7 @@ const GATE_BILLING = {
   startFee: 5,           // 开门起步价 5 元（含 5 分钟）
   freeSeconds: 5 * 60,   // 起步价含 5 分钟
   ratePerMin: 0.5,       // 超出后 0.5 元/分钟（不足 1 分钟按 1 分钟）
+  reopenWindowMs: 40 * 1000, // 再次开门时间窗：距上次开门 40 秒内才可再次开门，超过即不可用
 }
 
 function round2(n) {
@@ -759,6 +760,7 @@ async function gateScan(payload, user) {
   let otherBayName = ''
   let otherBayId = ''
   let otherOrderId = ''
+  let reopenRemainMs = 0
 
   if (bay.status === 'disabled') {
     reason = 'disabled'
@@ -778,8 +780,16 @@ async function gateScan(payload, user) {
       mode = 'start'
     }
   } else if (mine) {
-    canOpen = true
-    mode = 'reopen'
+    // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
+    const lastOpenAt = Number(bay.lastOpenAt) || 0
+    if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      reason = 'reopen_expired'
+      reopenRemainMs = 0
+    } else {
+      canOpen = true
+      mode = 'reopen'
+      reopenRemainMs = lastOpenAt ? Math.max(0, GATE_BILLING.reopenWindowMs - (t - lastOpenAt)) : GATE_BILLING.reopenWindowMs
+    }
   } else {
     reason = 'busy'
   }
@@ -809,6 +819,10 @@ async function gateScan(payload, user) {
     usedSeconds,
     extrasAmount,
     timeFee: calcGateOvertimeFee(usedSeconds),
+    // 再次开门时间窗：reopenRemainMs（剩余毫秒，0=已过期）；reason='reopen_expired' 表示已超过再次开门时间
+    reopenRemainMs,
+    reopenWindowMs: GATE_BILLING.reopenWindowMs,
+    reopenExpired: reason === 'reopen_expired',
     totalPrice: canOpen && mode === 'reopen' ? round2(GATE_BILLING.startFee + calcGateOvertimeFee(usedSeconds) + extrasAmount) : 0,
     currentFee: canOpen && mode === 'reopen' ? round2(GATE_BILLING.startFee + calcGateOvertimeFee(usedSeconds) + extrasAmount) : 0,
   })
@@ -948,6 +962,10 @@ async function gateOpen(payload, user) {
       if (order && order.userId === user._id) mine = true
     }
     if (!mine) return fail(403, '该工位正在使用中，暂不能开门')
+    // 再次开门时间窗：距上次开门（首次开门 / 上次再次开门）超过 40 秒 → 不可再开
+    if (bay.lastOpenAt && t - bay.lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      return fail(400, '已超过再次开门时间')
+    }
     mode = 'reopen'
   }
 

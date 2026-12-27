@@ -116,6 +116,8 @@ Page({
             ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门，请先结束原订单后再开这个工位`
             : s.reason === 'balance'
             ? `储值余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}。开门起步价 ¥${Number(s.startFee || 5).toFixed(2)}（含 ${Math.round((s.freeSeconds || 300) / 60)} 分钟）。`
+            : s.reason === 'reopen_expired'
+            ? '已超过再次开门时间（距上次开门超过 40 秒），请重新扫码开门'
             : '当前暂不能开门'
         this.setState('blocked', { message: why })
         return

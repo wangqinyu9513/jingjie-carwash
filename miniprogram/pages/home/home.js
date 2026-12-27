@@ -298,6 +298,8 @@ Page({
             ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门。要结束原订单后再开这个工位吗？`
             : s.reason === 'balance'
             ? `余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}`
+            : s.reason === 'reopen_expired'
+            ? '已超过再次开门时间，请重新扫码开门'
             : '当前暂不能开门'
         if (canEndHere && s.otherOrderId) {
           const go = await util.confirm(msg, '请先结束原订单')
@@ -305,6 +307,11 @@ Page({
           return
         }
         util.toast(msg)
+        // 再次开门已超过时间窗：直接进洗车页（按钮为「已超过再次开门时间」不可用），
+        // 方便用户结束洗车或重新扫码开门
+        if (s.reason === 'reopen_expired' && s.orderId) {
+          wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.orderId}` })
+        }
         return
       }
       // 同一工位且本人使用中：直接进入洗车页（再次开门在洗车页里操作）

@@ -607,13 +607,15 @@ async function main() {
   assert(coll('bays').get('bay_1').startedAt === startedBefore && coll('users').get('u_user').balance === 45, '再次开门：计费起点不动、不扣费', JSON.stringify([coll('bays').get('bay_1').startedAt, startedBefore]))
   assert(coll('orders').get(orderId1).status === 'in_progress', '再次开门时订单仍进行中')
 
-  // 320 秒（超 20 秒 → 不足 1 分钟按 1 分钟 = 0.5 元）；720 秒（超 7 分钟 = 3.5 元）
+  // 320 秒（超 20 秒 → 不足 1 分钟按 1 分钟 = 0.5 元）；但距上次开门已超 40 秒 → 不可再次开门
   offset14 += 300000
   const s4 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
-  assert(s4.data.mode === 'reopen' && s4.data.usedSeconds === 320 && s4.data.timeFee === 0.5 && s4.data.currentFee === 5.5, '320 秒：超时 0.5 元、实时费用 5.5 元', JSON.stringify(s4.data))
+  assert(s4.data.canOpen === false && s4.data.reason === 'reopen_expired' && s4.data.reopenExpired === true && s4.data.reopenRemainMs === 0 && s4.data.usedSeconds === 320 && s4.data.timeFee === 0.5, '320 秒：超过 40 秒不可再次开门（reason=reopen_expired）、超时 0.5 元', JSON.stringify(s4.data))
+  const gExp = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(gExp.code === 400 && /已超过再次开门时间/.test(gExp.message || ''), '超过 40 秒后再次开门被拒（400 已超过再次开门时间）', gExp.code + ' ' + gExp.message)
   offset14 += 400000
   const s5 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
-  assert(s5.data.usedSeconds === 720 && s5.data.timeFee === 3.5 && s5.data.currentFee === 8.5, '720 秒：超时费 3.5 元、实时费用 8.5 元', JSON.stringify(s5.data))
+  assert(s5.data.usedSeconds === 720 && s5.data.timeFee === 3.5 && s5.data.reason === 'reopen_expired', '720 秒：已过期仍不可再次开门、超时费 3.5 元', JSON.stringify(s5.data))
 
   // 只有本人能结束洗车
   currentOpenid = 'oid_other'
