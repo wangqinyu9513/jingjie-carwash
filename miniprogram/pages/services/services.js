@@ -19,7 +19,6 @@ Page({
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 })
-    // 服务项目可能被门店后台改动，回来时刷新一次  onShow() {
     // 服务项目可能被门店后台改动，回来时刷新一次
     this.load()
   },

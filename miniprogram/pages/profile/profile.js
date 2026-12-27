@@ -28,8 +28,6 @@ Page({
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 })
     this.load()
-  },  onShow() {
-    this.load()
   },
 
   async load() {
@@ -220,7 +218,9 @@ Page({
   onCall() {
     const phone = (this.data.shop && this.data.shop.phone) || ''
     if (!phone) {
-      util.toast('门店电话待配置，请在 app.js 的 shopInfo.phone 中填写')
+      util.toast(staff.isCloud()
+        ? '门店电话待配置，请在云开发控制台 settings.shop 中填写'
+        : '门店电话待配置，请在 utils/store.js 的 shop 中填写')
       return
     }
     wx.makePhoneCall({ phoneNumber: phone })
@@ -229,7 +229,9 @@ Page({
   onNavigate() {
     const shop = this.data.shop || {}
     if (!shop.latitude || !shop.longitude) {
-      util.toast('门店坐标待配置，请在 utils/store.js 的 shop 中填写经纬度')
+      util.toast(staff.isCloud()
+        ? '门店坐标待配置，请在云开发控制台 settings.shop 中填写经纬度'
+        : '门店坐标待配置，请在 utils/store.js 的 shop 中填写经纬度')
       return
     }
     wx.openLocation({
