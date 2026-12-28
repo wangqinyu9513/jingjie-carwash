@@ -17,6 +17,8 @@ MQTT Broker 43.142.248.231:1883  (用户 gate / 密码)
 
 ## 一、缺省协议约定（设备实际协议不同时改 `.env` 或 `bridge/server.py` 的 `publish_open`）
 
+> 实际接入的控制器是 **科星 CX-6102E（MQTT 对接版）**，走 `/croxnet/<MAC>/set` + `{"A01":"911000","res":"..."}` 点动报文；配了 `DEVICE_MAP` 的门自动切换，没配的门仍走下面这套旧协议。详见第五节。
+
 | 方向 | Topic | Payload |
 |---|---|---|
 | 下发开门 | `jingjie/gate/<gate>/cmd` | `{"cmd":"open","gate":"1","bay":"bay_1","reqId":"req-xxx","ts":1766...,"source":"scan","user":"u_xxx"}` |
@@ -67,3 +69,40 @@ curl http://127.0.0.1:50000/health
 - 50000 为 HTTP 桥接（token 鉴权）；云函数出口 IP 不固定，勿关。
 - 服务器 SSH（22/15122）仅放行固定 IP；建议改 SSH 密钥登录并关闭密码登录（当前 `PasswordAuthentication yes`）。
 - 设备协议建议见 `docs/10-扫码开门与门禁MQTT.md` 第六节：每门独立 topic、`ack/status`、QoS1 不 retain、设备按 `reqId` 幂等、每设备独立账号 + ACL。
+
+## 五、科星 CX-6102E（MQTT 对接版）接入
+
+设备侧用厂商 **MQTT对接网络参数配置软件（V3.0.7）** 配置（设备与电脑同一路由器）：
+
+| 字段 | 值 |
+|---|---|
+| 工作模式 | 自建 MQTT 服务器对接 |
+| IP 获取 | DHCP（建议路由器里按 MAC 绑定固定 IP） |
+| 服务器 IP / 端口 | `43.142.248.231` / `1883` |
+| 是否启用 DNS | 不勾（用 IP 直连） |
+| 用户名 / 密码 | `gate` / 服务器 `.env` 的 `MQTT_PASS` |
+| 发布主题（设备→云） | `/croxnet/<MAC 大写 12 位>/update` |
+| 订阅主题（云→设备） | `/croxnet/<MAC 大写 12 位>/set` |
+| 设备 ID | `<MAC 大写 12 位>` |
+| QoS / Retain | QoS 1（可选 0/1 时选 1）；Retain 不勾 |
+
+服务器 `/opt/jingjie-gate/.env` 增加（门 → 继电器映射）：
+
+```ini
+# gate=MAC:relay，逗号分隔；A01=第1路继电器，A02=第2路继电器（2 路控制器最多带 2 个门）
+DEVICE_MAP=1=0090B2B90508:A01,2=0090B2B90508:A02
+PULSE_MS=1000
+# 可选：>0 时开门请求同步等设备回执（秒）
+ACK_TIMEOUT_SEC=0
+```
+
+下发报文：`/croxnet/<MAC>/set` `{"A01":"911000","res":"100123"}`
+- `9CDDDD` = 点动（毫秒），C 固定 1，DDDD 4 位毫秒 → `911000` = 点动 1000ms（`PULSE_MS`）
+- `res` = 6 位数字码，桥接用来把设备回执对回 `reqId`；设备在 `/croxnet/<MAC>/update` 原样带回，同时带 `A01/A02` 继电器状态与 `B01/B02` 开关量
+
+改完重建：`cd /opt/jingjie-gate && docker compose up -d --build`，然后 `curl http://127.0.0.1:50000/health` 看 `devices[]`。
+
+本地工具（纯标准库，不需 pip）：
+- `python deploy/gate/tools/mqtt_probe.py --password <MQTT_PASS> --listen 15`：只听设备上报
+- 加 `--send`：下发一次点动（门会动作）；`--relay A02` 第二路；`--pulse-ms 500` 改脉宽
+- `python deploy/gate/tools/test_bridge_protocol.py`：桥接协议适配自测（不需要设备）
