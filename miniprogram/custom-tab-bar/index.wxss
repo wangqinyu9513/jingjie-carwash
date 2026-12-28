@@ -1,6 +1,6 @@
 /* =========================================================
    自定义 tabBar · 仅 4 个 tab（首页 / 服务 / 记录 / 我的）
-   扫码开门只在首页内容流中出现，不放进全局底部栏
+   白底 152rpx（76px）· 选中项深绿实心圆 + 白色图标
    ========================================================= */
 .tab-bar {
   position: fixed;
@@ -8,11 +8,11 @@
   right: 0;
   bottom: 0;
   z-index: 999;
-  height: 100rpx;
-  background: #FEEFD2;
-  border-top: 1rpx solid rgba(76, 46, 27, 0.08);
+  height: 152rpx;
+  background: #FFFFFF;
   box-sizing: border-box;
-  padding: 0 24rpx calc(8rpx + env(safe-area-inset-bottom));
+  padding: 0 20rpx calc(8rpx + env(safe-area-inset-bottom));
+  box-shadow: 0 -2rpx 16rpx rgba(30, 60, 50, 0.04);
 }
 
 .tab-bar__tabs {
@@ -27,24 +27,63 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  /* 文字 + 选中圆点整体往下压一点，避免激活时文字顶到格子上沿 */
-  padding-top: 14rpx;
   box-sizing: border-box;
 }
+.tab-item__dot {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+.tab-item__ico {
+  width: 40rpx;
+  height: 40rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
 .tab-item__text {
-  font-size: 26rpx;
+  margin-top: 4rpx;
+  font-size: 24rpx;
   font-weight: 600;
-  color: rgba(17, 17, 17, 0.48);
-  line-height: 1.2;
+  color: #98A49C;
+  line-height: 1.3;
+}
+.tab-item.is-active .tab-item__dot {
+  background: #79933D;
+  box-shadow: 0 8rpx 20rpx rgba(121, 147, 61, 0.32);
 }
 .tab-item.is-active .tab-item__text {
-  color: #4C2E1B;
+  color: #79933D;
   font-weight: 700;
 }
-.tab-item__dot {
-  width: 8rpx;
-  height: 8rpx;
-  margin-top: 4rpx;
-  border-radius: 50%;
-  background: #4C2E1B;
+
+/* 未选中：灰描边图标 */
+.tab-item__ico--home {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398A49C' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z'/%3E%3C/svg%3E");
+}
+.tab-item__ico--service {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398A49C' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='15' rx='4'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E");
+}
+.tab-item__ico--record {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398A49C' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M6 3h12v18l-2.6-1.8L12.8 21 10.2 19.2 7.4 21 6 19.8z'/%3E%3C/svg%3E");
+}
+.tab-item__ico--mine {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398A49C' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E");
+}
+/* 选中：白色图标 */
+.tab-item.is-active .tab-item__ico--home {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z'/%3E%3C/svg%3E");
+}
+.tab-item.is-active .tab-item__ico--service {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='15' rx='4'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E");
+}
+.tab-item.is-active .tab-item__ico--record {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M6 3h12v18l-2.6-1.8L12.8 21 10.2 19.2 7.4 21 6 19.8z'/%3E%3C/svg%3E");
+}
+.tab-item.is-active .tab-item__ico--mine {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E");
 }

@@ -24,6 +24,12 @@
     <view class="f-label">门店地址</view>
     <input class="f-input" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="80" placeholder="门店真实地址（导航用）" disabled="{{!canEdit}}" />
 
+    <view class="f-label">首页滚动公告</view>
+    <textarea class="f-textarea" value="{{form.ticker}}" data-field="ticker" bindinput="onInput" maxlength="200" placeholder="首页顶部滚动条文案，如：本店 24 小时营业 · 充值满 200 送 20 · 洗车工具免费使用" disabled="{{!canEdit}}" />
+
+    <view class="f-label">首页收费标准</view>
+    <input class="f-input" value="{{form.feeText}}" data-field="feeText" bindinput="onInput" maxlength="80" placeholder="如：前10分钟5元，超过10分钟0.5元每分钟计费" disabled="{{!canEdit}}" />
+
     <view class="f-label">门店公告</view>
     <textarea class="f-textarea" value="{{form.notice}}" data-field="notice" bindinput="onInput" maxlength="120" placeholder="首页门店公告提示" disabled="{{!canEdit}}" />
 

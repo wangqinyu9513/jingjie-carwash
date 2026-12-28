@@ -239,6 +239,7 @@ function profileView(user, platesOverride) {
     userId: user._id,
     nickName: user.nickName || '',
     phone: user.phone || '',
+    avatarUrl: user.avatarUrl || '',
     plates,
     carNo,
   }
@@ -262,6 +263,20 @@ async function userPlatesSet(payload, user) {
   if (plates.indexOf(carNo) < 0) carNo = plates[0]
   await db.collection(C.USERS).doc(user._id).update({ data: { plates, carNo, updatedAt: now() } })
   return ok(profileView(user, plates))
+}
+
+/**
+ * 保存用户头像：前端 wx.chooseAvatar 拿到临时文件 → wx.cloud.uploadFile 传到
+ * user-avatar/<userId>/<ts>.<ext> → 把 fileID 存到 users.avatarUrl。
+ * 只接受云存储 fileID（cloud://...）或 https 链接，禁止任意字符串。
+ */
+async function userAvatarSet(payload, user) {
+  const avatarUrl = String(payload.avatarUrl || '').trim()
+  if (!avatarUrl) return fail(400, '头像地址不能为空')
+  if (avatarUrl.length > 500) return fail(400, '头像地址过长')
+  if (!/^(cloud:\/\/|https:\/\/)/.test(avatarUrl)) return fail(400, '头像地址不合法')
+  await db.collection(C.USERS).doc(user._id).update({ data: { avatarUrl, updatedAt: now() } })
+  return ok(profileView(Object.assign({}, user, { avatarUrl })))
 }
 
 /* ------------------------------ 目录 ------------------------------ */
@@ -309,7 +324,15 @@ async function homeSummary(payload, user) {
     const out = { ...b, myBayId: mine }
     return out
   })
+  // 已洗次数（会员卡「已洗 N 次」）：已完成的订单数，取 count 避免拉全量订单
+  const washCount = await db
+    .collection(C.ORDERS)
+    .where({ _openid: user._openid, status: 'done' })
+    .count()
+    .then((r) => (r && r.total) || 0)
+    .catch(() => 0)
   return ok({
+    washCount,
     balance: user.balance || 0,
     giftBalance: user.giftBalance || 0,
     totalBalance: Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100,
@@ -2047,6 +2070,10 @@ async function adminShopSave(payload, user) {
   const address = String(payload.address || '').trim().slice(0, 80)
   const phone = String(payload.phone || '').trim().slice(0, 20)
   const notice = String(payload.notice || '').trim().slice(0, 120)
+  // 首页滚动公告条（店主可改）；留空 = 首页不显示公告条
+  const ticker = String(payload.ticker || '').trim().slice(0, 200)
+  // 首页收费标准一行小字（店主可改）
+  const feeText = String(payload.feeText || '').trim().slice(0, 80)
 
   // 经纬度留空 = null；填了必须是数字
   const numOrNull = (v) => {
@@ -2060,6 +2087,7 @@ async function adminShopSave(payload, user) {
   const t = now()
   const data = Object.assign({}, old.data || {}, {
     name, branch, hours, address, phone, notice,
+    ticker, feeText,
     latitude, longitude,
     updatedAt: t,
   })
@@ -3216,6 +3244,7 @@ const ROUTES = {
   'auth.bindPhone': auth(authBindPhone),
   'user.profile': auth(userProfile),
   'user.plates.set': auth(userPlatesSet),
+  'user.avatar.set': auth(userAvatarSet),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),

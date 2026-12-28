@@ -14,25 +14,25 @@
 .metric {
   width: 23.5%;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
   border-radius: 20rpx;
   padding: 22rpx 6rpx;
   text-align: center;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 12rpx 28rpx rgba(76, 46, 27, 0.07);
+  box-shadow: 0 12rpx 28rpx rgba(121, 147, 61, 0.07);
 }
 .metric__num {
   font-size: 38rpx;
   font-weight: 700;
-  color: #111111;
+  color: #1F2A22;
   line-height: 1.2;
 }
-.metric__num--accent { color: #4C2E1B; }
-.metric__num--ok { color: #4C2E1B; }
-.metric__num--muted { color: rgba(17, 17, 17, 0.42); }
+.metric__num--accent { color: #79933D; }
+.metric__num--ok { color: #79933D; }
+.metric__num--muted { color: #98A49C; }
 .metric__label {
   font-size: 22rpx;
-  color: rgba(17, 17, 17, 0.42);
+  color: #98A49C;
   margin-top: 8rpx;
 }
 
@@ -42,11 +42,11 @@
 .role-num {
   font-size: 34rpx;
   font-weight: 700;
-  color: #111111;
+  color: #1F2A22;
 }
-.role-num--owner { color: #8A5A22; }
-.role-num--staff { color: #4C2E1B; }
-.role-num--phone { color: #4C2E1B; }
+.role-num--owner { color: #B46A1E; }
+.role-num--staff { color: #79933D; }
+.role-num--phone { color: #79933D; }
 
 /* 日活趋势 */
 .trend {
@@ -66,13 +66,13 @@
 }
 .trend__value {
   font-size: 20rpx;
-  color: rgba(17, 17, 17, 0.55);
+  color: #5F6C63;
   margin-bottom: 6rpx;
 }
 .trend__track {
   width: 26rpx;
   height: 132rpx;
-  background: rgba(76, 46, 27, 0.08);
+  background: rgba(121, 147, 61, 0.08);
   border-radius: 8rpx;
   display: flex;
   align-items: flex-end;
@@ -80,13 +80,13 @@
 }
 .trend__bar {
   width: 100%;
-  background: linear-gradient(180deg, #79513D 0%, #4C2E1B 100%);
+  background: linear-gradient(180deg, #79933D 0%, #79933D 100%);
   border-radius: 8rpx 8rpx 0 0;
   min-height: 4rpx;
 }
 .trend__label {
   font-size: 20rpx;
-  color: rgba(17, 17, 17, 0.42);
+  color: #98A49C;
   margin-top: 10rpx;
 }
 
@@ -95,25 +95,25 @@
   display: flex;
   align-items: center;
   padding: 14rpx 0;
-  border-bottom: 1rpx solid rgba(76, 46, 27, 0.10);
+  border-bottom: 1rpx solid rgba(121, 147, 61, 0.10);
 }
 .top-row:last-child { border-bottom: none; }
-.top-row__name { font-size: 26rpx; color: #111111; font-weight: 600; }
+.top-row__name { font-size: 26rpx; color: #1F2A22; font-weight: 600; }
 .top-row__bar {
   height: 10rpx;
-  background: rgba(76, 46, 27, 0.08);
+  background: rgba(121, 147, 61, 0.08);
   border-radius: 5rpx;
   margin-top: 10rpx;
   overflow: hidden;
 }
 .top-row__fill {
   height: 100%;
-  background: #4C2E1B;
+  background: #79933D;
   border-radius: 5rpx;
 }
 .top-row__count {
   font-size: 24rpx;
-  color: rgba(17, 17, 17, 0.55);
+  color: #5F6C63;
   margin-left: 16rpx;
   flex-shrink: 0;
 }
@@ -132,26 +132,26 @@
   padding: 10rpx 26rpx;
   margin-right: 12rpx;
   border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  color: rgba(17, 17, 17, 0.55);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
+  color: #5F6C63;
   font-size: 24rpx;
 }
 .tab.is-active {
-  background: #4C2E1B;
+  background: #79933D;
   color: #FFFFFF;
-  border-color: #4C2E1B;
+  border-color: #79933D;
   font-weight: 600;
 }
 
 /* 审计卡 */
 .audit-card {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
   border-radius: 20rpx;
   padding: 22rpx 24rpx;
   margin-bottom: 16rpx;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 12rpx 28rpx rgba(76, 46, 27, 0.07);
+  box-shadow: 0 12rpx 28rpx rgba(121, 147, 61, 0.07);
 }
 .audit-card__top {
   display: flex;
@@ -164,32 +164,32 @@
   border-radius: 8rpx;
   margin-right: 12rpx;
 }
-.audit-card__role--owner { background: rgba(154, 98, 42, 0.16); color: #8A5A22; }
-.audit-card__role--staff { background: rgba(76, 46, 27, 0.08); color: #4C2E1B; }
-.audit-card__role--user { background: rgba(255, 255, 255, 0.55); color: rgba(17, 17, 17, 0.55); }
-.audit-card__role--system { background: rgba(76, 46, 27, 0.08); color: #4C2E1B; }
-.audit-card__role--visitor { background: rgba(255, 255, 255, 0.6); color: rgba(17, 17, 17, 0.42); }
+.audit-card__role--owner { background: rgba(180, 106, 30, 0.16); color: #B46A1E; }
+.audit-card__role--staff { background: rgba(121, 147, 61, 0.08); color: #79933D; }
+.audit-card__role--user { background: #FFFFFF; color: #5F6C63; }
+.audit-card__role--system { background: rgba(121, 147, 61, 0.08); color: #79933D; }
+.audit-card__role--visitor { background: #FFFFFF; color: #98A49C; }
 .audit-card__ok {
   font-size: 20rpx;
   padding: 2rpx 14rpx;
   border-radius: 8rpx;
   margin-right: 12rpx;
 }
-.audit-card__ok.is-ok { background: rgba(76, 46, 27, 0.10); color: #4C2E1B; }
+.audit-card__ok.is-ok { background: rgba(121, 147, 61, 0.10); color: #79933D; }
 .audit-card__ok.is-fail { background: rgba(194, 64, 42, 0.10); color: #A5321F; }
 .audit-card__time {
   margin-left: auto;
   font-size: 20rpx;
-  color: rgba(17, 17, 17, 0.42);
+  color: #98A49C;
 }
 .audit-card__action {
   font-size: 28rpx;
   font-weight: 600;
-  color: #111111;
+  color: #1F2A22;
 }
 .audit-card__summary {
   font-size: 24rpx;
-  color: rgba(17, 17, 17, 0.55);
+  color: #5F6C63;
   margin-top: 8rpx;
   word-break: break-all;
 }
@@ -201,15 +201,15 @@
 }
 .audit-card__actor {
   font-size: 22rpx;
-  color: rgba(17, 17, 17, 0.42);
+  color: #98A49C;
   margin-top: 6rpx;
 }
 
 .load-more {
   text-align: center;
   padding: 20rpx 0;
-  color: #4C2E1B;
+  color: #79933D;
   font-size: 26rpx;
 }
 .center { text-align: center; }
-.loading { text-align: center; color: rgba(17, 17, 17, 0.42); padding: 120rpx 0; }
+.loading { text-align: center; color: #98A49C; padding: 120rpx 0; }

@@ -7,7 +7,7 @@
   width: 36rpx;
   height: 36rpx;
   border-radius: 50%;
-  border: 2rpx solid rgba(76, 46, 27, 0.25);
+  border: 2rpx solid rgba(121, 147, 61, 0.25);
   margin-right: 20rpx;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -29,8 +29,8 @@
   padding: 18rpx 0;
   margin-right: 16rpx;
   border-radius: 16rpx;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
   text-align: center;
 }
 .date.is-active {
@@ -65,8 +65,8 @@
   text-align: center;
   font-size: 26rpx;
   border-radius: 18rpx;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
   color: var(--sub);
 }
 .slot:nth-child(4n) {
@@ -105,9 +105,9 @@
 
 /* 已约满时段置灰不可选（2026-12-28：同一小时窗口最多 3 单 = 3 个工位） */
 .slot.is-full {
-  background: rgba(17, 17, 17, 0.05);
-  border-color: rgba(17, 17, 17, 0.04);
-  color: rgba(17, 17, 17, 0.26);
+  background: rgba(31, 42, 34, 0.05);
+  border-color: #B9C2BB;
+  color: #B9C2BB;
   text-decoration: line-through;
 }
 .slot-tip {

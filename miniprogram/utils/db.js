@@ -132,6 +132,7 @@ async function getHomeSummary(userId) {
     bays,
     notices: store.getNotices(),
     orderCount: orders.length,
+    washCount: orders.filter((o) => o.status === 'done').length,
   }
 }
 
@@ -289,6 +290,42 @@ async function savePlates(plates, carNo) {
     return call('api', { action: 'user.plates.set', payload: { plates, carNo } })
   }
   return store.savePlates('u_demo_001', plates, carNo)
+}
+
+/**
+ * 保存用户头像：先把临时图片传到云存储，再把 fileID 存到用户档案。
+ * 本地模式：直接把临时路径存起来（重启失效属正常）。
+ */
+async function saveAvatar(tempPath) {
+  const path = String(tempPath || '').trim()
+  if (!path) throw new Error('头像地址不能为空')
+  let url = path
+  if (isCloud()) {
+    ensureCloud()
+    const ext = (path.match(/\.(\w+)$/) || [, 'png'])[1]
+    const r = await wx.cloud.uploadFile({
+      cloudPath: `avatar/${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}.${ext}`,
+      filePath: path,
+    })
+    url = r.fileID
+  }
+  if (isCloud()) {
+    return call('api', { action: 'user.avatar.set', payload: { avatarUrl: url } })
+  }
+  return store.saveAvatar('u_demo_001', url)
+}
+
+/** 临时/云文件地址 → 可直接放进 <image src> 的地址 */
+async function fileUrl(fileID) {
+  const id = String(fileID || '')
+  if (!id) return ''
+  if (id.indexOf('cloud://') !== 0) return id
+  try {
+    const r = await wx.cloud.getTempFileURL({ fileList: [id] })
+    return (r && r.fileList && r.fileList[0] && r.fileList[0].tempFileURL) || id
+  } catch (e) {
+    return id
+  }
 }
 
 /**
@@ -712,6 +749,8 @@ module.exports = {
   takeQueueNumber,
   recharge,
   uploadPhotos,
+  saveAvatar,
+  fileUrl,
   markMessagesRead,
 
   // 门店管理端

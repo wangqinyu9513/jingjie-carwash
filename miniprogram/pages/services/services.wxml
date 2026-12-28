@@ -1,6 +1,6 @@
 <view class="page-wrap page-wrap--tabbar">
 
-  <!-- 顶部深色页头卡（与首页 banner 同款 #79513D） -->
+  <!-- 顶部深色页头卡（与首页 banner 同款 #79933D） -->
   <view class="page-hero">
     <view class="page-hero__ring"></view>
     <view class="page-hero__title">服务项目</view>

@@ -1020,6 +1020,19 @@ async function main() {
   const sm = await api.main({ action: 'admin.summary', payload: {} })
   assert(sm.code === 0 && sm.data.bookings && sm.data.bookings.total === 2 && sm.data.bookings.today === 2 && sm.data.bookings.pending === 1, 'admin.summary.bookings：待服务总数/今日到店/待确认数（pending=1）', JSON.stringify(sm.data && sm.data.bookings))
 
+  section('【15b】用户头像：user.profile 带回 avatarUrl、user.avatar.set 白名单校验')
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { avatarUrl: '' }))
+  const avBad = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: 'javascript:alert(1)' } })
+  assert(avBad.code === 400, '头像地址非 cloud:// 或 https:// 被拒')
+  const avEmpty = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: '' } })
+  assert(avEmpty.code === 400, '空头像地址被拒')
+  const avOk = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: 'cloud://env-1/avatar/1.png' } })
+  assert(avOk.code === 0 && avOk.data.avatarUrl === 'cloud://env-1/avatar/1.png', '头像保存成功并返回资料')
+  const profAfter = await api.main({ action: 'user.profile', payload: {} })
+  assert(profAfter.code === 0 && profAfter.data.avatarUrl === 'cloud://env-1/avatar/1.png', 'user.profile 返回 avatarUrl')
+  assert(coll('users').get('u_user').avatarUrl === 'cloud://env-1/avatar/1.png', '头像地址写入 users.avatarUrl')
+
   section('【16】备份导出接口 backup.export：令牌校验、分页、增量、集合白名单、不产生审计/访问记录')
   seed()
   process.env.BACKUP_TOKEN = 'test-backup-token'
@@ -1150,6 +1163,7 @@ async function main() {
   const shopSaveOwner = await api.main({ action: 'admin.shop.save', payload: {
     name: '净界自助洗车（新店）', branch: '城西店', hours: '09:00 - 22:00',
     address: '上海市浦东新区某某路 1 号', phone: '13811112222', notice: '今日全场 8 折',
+    ticker: '本店 24 小时营业 · 充值满 200 送 20', feeText: '前10分钟5元，超过10分钟0.5元每分钟计费',
     latitude: 31.23, longitude: 121.47,
   } })
   assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop.name === '净界自助洗车（新店）', '店主可修改门店信息')
@@ -1157,6 +1171,8 @@ async function main() {
   assert(shopDoc.name === '净界自助洗车（新店）' && shopDoc.branch === '城西店' && shopDoc.hours === '09:00 - 22:00', '门店名称/分店/营业时间正确落库')
   assert(shopDoc.address === '上海市浦东新区某某路 1 号' && shopDoc.phone === '13811112222' && shopDoc.notice === '今日全场 8 折', '地址/电话/公告正确落库')
   assert(shopDoc.latitude === 31.23 && shopDoc.longitude === 121.47, '经纬度正确落库')
+  assert(shopDoc.ticker === '本店 24 小时营业 · 充值满 200 送 20', '首页滚动公告正确落库')
+  assert(shopDoc.feeText === '前10分钟5元，超过10分钟0.5元每分钟计费', '首页收费标准正确落库')
   assert(shopDoc.bays === 3, '未在表单内的旧字段（工位数）保留不被覆盖')
 
   // 首页目录同步返回新门店信息

@@ -1,18 +1,18 @@
 /* =========================================================
    记录页 · 暖色 Liquid Glass
-   页头 #79513D · 文字 tab + 胶囊筛选 · 玻璃订单卡
+   页头 #79933D · 文字 tab + 胶囊筛选 · 玻璃订单卡
    ========================================================= */
 
 /* ---------- 深色页头卡 ---------- */
 .page-hero {
   position: relative;
   overflow: hidden;
-  border-radius: 28rpx;
-  background: #79513D;
-  color: #E5F9FF;
+  border-radius: 48rpx;
+  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
+  color: #FFFFFF;
   padding: 30rpx 34rpx 28rpx;
   margin: 4rpx 0 20rpx;
-  box-shadow: 0 18rpx 36rpx rgba(76, 46, 27, 0.18);
+  box-shadow: 0 18rpx 36rpx rgba(72, 92, 32, 0.22);
 }
 .page-hero__ring {
   position: absolute;
@@ -21,7 +21,7 @@
   width: 224rpx;
   height: 224rpx;
   border-radius: 50%;
-  border: 34rpx solid rgba(229, 249, 255, 0.12);
+  border: 34rpx solid rgba(255, 255, 255, 0.12);
 }
 .page-hero__title {
   position: relative;
@@ -34,7 +34,7 @@
   position: relative;
   margin-top: 10rpx;
   font-size: 23rpx;
-  color: rgba(229, 249, 255, 0.78);
+  color: rgba(255, 255, 255, 0.78);
 }
 
 /* ---------- 文字 tab + 下划线 ---------- */
@@ -49,10 +49,10 @@
   padding-bottom: 16rpx;
   font-size: 30rpx;
   font-weight: 600;
-  color: rgba(17, 17, 17, 0.42);
+  color: #98A49C;
 }
 .tabs__item.is-active {
-  color: #111111;
+  color: #1F2A22;
   font-weight: 700;
 }
 .tabs__line {
@@ -63,7 +63,7 @@
   height: 6rpx;
   margin-left: -20rpx;
   border-radius: 999rpx;
-  background: #4C2E1B;
+  background: #79933D;
 }
 
 /* ---------- 筛选胶囊 ---------- */
@@ -77,15 +77,15 @@
   border-radius: 999rpx;
   font-size: 24rpx;
   font-weight: 600;
-  color: rgba(17, 17, 17, 0.6);
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 8rpx 18rpx rgba(76, 46, 27, 0.05);
+  color: #5F6C63;
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
+  box-shadow: 0 8rpx 18rpx rgba(121, 147, 61, 0.05);
 }
 .chip.is-active {
-  background: #4C2E1B;
-  border-color: #4C2E1B;
-  color: #E5F9FF;
+  background: #79933D;
+  border-color: #79933D;
+  color: #FFFFFF;
 }
 
 /* ---------- 订单卡 ---------- */
@@ -97,7 +97,7 @@
   font-variant-numeric: tabular-nums;
 }
 .order__price.is-off {
-  color: rgba(17, 17, 17, 0.32);
+  color: #B9C2BB;
 }
 .order__meta {
   margin-top: 10rpx;
@@ -125,14 +125,14 @@
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #4C2E1B;
+  background: #79933D;
   margin-right: 10rpx;
   animation: live-pulse 1.4s ease-in-out infinite;
 }
 .order__live-text {
   font-size: 24rpx;
   font-weight: 600;
-  color: #4C2E1B;
+  color: #79933D;
   font-variant-numeric: tabular-nums;
 }
 @keyframes live-pulse {

@@ -81,6 +81,8 @@ function seed() {
       longitude: null,
       bays: 3,
       notice: '首次到店请在「我的 - 登录」绑定车牌，开门更顺畅',
+      ticker: '本店 24 小时营业 · 充值满 200 送 20 · 洗车工具免费使用，用完请放回原处',
+      feeText: '前10分钟5元，超过10分钟0.5元每分钟计费',
       notices: [
         { id: 'n1', type: 'notice', title: '冬季洗车提醒', content: '室外温度低于 0℃ 时，请勿使用高压水枪冲洗车门密封条，避免结冰脱落。', time: t - 3600 * 1000 * 5, read: false },
         { id: 'n2', type: 'activity', title: '储值 500 送 80', content: '活动截止至本月末，赠送金额即时到账，不可提现、不可开票。', time: t - 3600 * 1000 * 26, read: false },
@@ -285,6 +287,8 @@ function saveShop(payload) {
     address: String(p.address || '').trim().slice(0, 80),
     phone: String(p.phone || '').trim().slice(0, 20),
     notice: String(p.notice || '').trim().slice(0, 120),
+    ticker: String(p.ticker || '').trim().slice(0, 200),
+    feeText: String(p.feeText || '').trim().slice(0, 80),
     latitude: numOrNull(p.latitude),
     longitude: numOrNull(p.longitude),
   })
@@ -510,9 +514,21 @@ function getProfile(userId) {
     userId,
     nickName: u.nickName || '',
     phone: u.phone || '',
+    avatarUrl: u.avatarUrl || '',
     plates: list,
     carNo: u.carNo || list[0] || '',
   }
+}
+
+/** 保存用户头像（本地模式：直接把地址存进 users.avatarUrl） */
+function saveAvatar(userId, avatarUrl) {
+  const v = String(avatarUrl || '').trim()
+  if (!v) fail('VALIDATION', '头像地址不能为空')
+  const db = read()
+  const old = db.users[userId] || { id: userId, balance: 0, giftBalance: 0, createdAt: now() }
+  db.users[userId] = Object.assign({}, old, { avatarUrl: v })
+  write(db)
+  return getProfile(userId)
 }
 
 /** 保存车牌列表与默认车牌（本地模式） */
@@ -2398,6 +2414,7 @@ module.exports = {
   getUser,
   getProfile,
   savePlates,
+  saveAvatar,
   getBalance,
   getGiftBalance,
   getTotalBalance,

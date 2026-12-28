@@ -1,15 +1,15 @@
 .tip {
   font-size: 23rpx;
   line-height: 1.6;
-  color: rgba(17, 17, 17, 0.5);
-  background: rgba(255, 255, 255, 0.5);
+  color: #5F6C63;
+  background: #FFFFFF;
   border-radius: 18rpx;
   padding: 20rpx 24rpx;
   margin-bottom: 20rpx;
 }
 .tip--warn {
-  color: #9a622a;
-  background: rgba(154, 98, 42, 0.12);
+  color: #B46A1E;
+  background: rgba(180, 106, 30, 0.12);
 }
 
 .shop-form {
@@ -18,27 +18,27 @@
 .f-label {
   font-size: 26rpx;
   font-weight: 600;
-  color: rgba(17, 17, 17, 0.68);
+  color: #5F6C63;
   margin: 20rpx 0 12rpx;
 }
 .f-input {
   height: 84rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: #FFFFFF;
   border-radius: 16rpx;
   padding: 0 22rpx;
   font-size: 28rpx;
-  color: #111111;
+  color: #1F2A22;
   box-sizing: border-box;
   width: 100%;
 }
 .f-textarea {
   width: 100%;
   min-height: 130rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: #FFFFFF;
   border-radius: 16rpx;
   padding: 18rpx 22rpx;
   font-size: 27rpx;
-  color: #111111;
+  color: #1F2A22;
   line-height: 1.6;
   box-sizing: border-box;
 }

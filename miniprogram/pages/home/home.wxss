@@ -1,282 +1,544 @@
 /* =========================================================
-   首页 · 暖色 Liquid Glass
-   banner #79513D（纯色 + 圆环）· 页面底 #FEEFD2 · 深色 #4C2E1B
+   首页 · 净界绿橙定稿（2026-12-29）
+   设计稿：ui-mockups/home-v2/index.html
+   色板：橙 #F58E3C / 淡橙 #FDEBD3 / 深绿 #79933D / 淡绿 #91CBB8
+   单位换算：设计稿 1px = 2rpx（375 基准屏）
    ========================================================= */
 
-/* ---------- 门店 + 公告 广告轮播 ---------- */
-.banner {
-  height: 272rpx;
-  border-radius: 28rpx;
-  overflow: hidden;
-  margin-bottom: 22rpx;
-  transform: translateZ(0);
-}
-.banner__slide {
+.home { padding: 0 0 40rpx; }
+
+/* ================= 1. hero（绿色渐变头图 652rpx） ================= */
+.hero {
   position: relative;
-  height: 100%;
-  box-sizing: border-box;
-  padding: 28rpx 30rpx 26rpx;
-  border-radius: 28rpx;
+  height: 652rpx;
   overflow: hidden;
-  color: #E5F9FF;
-  background: #79513D;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  background: linear-gradient(155deg, #BEE5D9 0%, #91CBB8 48%, #7BBCA6 100%);
 }
-.banner__slide--shop { background: #79513D; }
-.banner__slide--activity { background: #9C5F33; }
-.banner__slide--system { background: #5E4034; }
-.banner__slide--notice { background: #4C2E1B; }
-.banner__ring {
+.hero__hill1 {
   position: absolute;
-  right: -96rpx;
-  top: -104rpx;
-  width: 340rpx;
-  height: 340rpx;
-  border-radius: 50%;
-  border: 50rpx solid rgba(229, 249, 255, 0.07);
+  left: -80rpx;
+  bottom: -120rpx;
+  width: 840rpx;
+  height: 400rpx;
+  border-radius: 50% 50% 0 0;
+  background: #FFFFFF;
+}
+.hero__hill2 {
+  position: absolute;
+  right: -160rpx;
+  bottom: -180rpx;
+  width: 840rpx;
+  height: 420rpx;
+  border-radius: 50% 50% 0 0;
+  background: rgba(121, 147, 61, 0.16);
+}
+/* 底部渐隐：让插画/公告自然过渡到页面底色 */
+.hero::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 240rpx;
+  z-index: 1;
   pointer-events: none;
+  background: linear-gradient(180deg, rgba(245, 246, 243, 0) 0%, rgba(244, 247, 243, 0.32) 46%, rgba(245, 246, 243, 0.78) 78%, #F5F6F3 100%);
 }
-.banner__title {
+
+/* 顶部：定位 + 胶囊 */
+.hero__top {
   position: relative;
-  max-width: 80%;
-  font-size: 36rpx;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.3rpx;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.banner__sub {
-  position: relative;
-  max-width: 84%;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  line-height: 1.4;
-  color: rgba(229, 249, 255, 0.76);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.banner__cta {
-  position: relative;
-  align-self: flex-start;
-  margin-top: 18rpx;
-  font-size: 23rpx;
-  font-weight: 600;
-  line-height: 1.4;
-}
-/* 店主专属：门店卡右上角「编辑门店信息」小入口 */
-.banner__edit {
-  position: absolute;
-  top: 24rpx;
-  right: 24rpx;
-  z-index: 2;
-  padding: 8rpx 20rpx;
-  border-radius: 999rpx;
-  font-size: 21rpx;
-  font-weight: 600;
-  color: #4C2E1B;
-  background: rgba(229, 249, 255, 0.92);
-}
-.banner__edit:active {
-  opacity: 0.85;
-}
-
-/* ---------- 钱包余额条（首页玻璃卡：储值余额 / 赠送余额 两列） ---------- */
-.wallet-strip {
-  display: flex;
-  margin-bottom: 22rpx;
-  padding: 12rpx;
-  border-radius: 28rpx;
-  background: rgba(255, 255, 255, 0.5);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-  border: 1rpx solid rgba(255, 255, 255, 0.82);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.92), inset 0 -1rpx 0 rgba(255, 255, 255, 0.28),
-    0 18rpx 40rpx rgba(76, 46, 27, 0.10);
-}
-.wallet-strip__col {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 22rpx 24rpx 24rpx;
-  border-radius: 24rpx;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1rpx solid rgba(255, 255, 255, 0.72);
-  box-sizing: border-box;
-}
-.wallet-strip__col + .wallet-strip__col {
-  margin-left: 12rpx;
-}
-.wallet-strip__col:active {
-  opacity: 0.82;
-}
-.wallet-strip__col-label {
-  font-size: 22rpx;
-  color: rgba(17, 17, 17, 0.55);
-  letter-spacing: 1rpx;
-}
-.wallet-strip__col-num {
-  margin-top: 8rpx;
-  font-size: 40rpx;
-  font-weight: 700;
-  line-height: 1.15;
-  color: #111111;
-  letter-spacing: -0.8rpx;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 小幅「充值」按钮：与扫码开门同款深棕配色，贴在余额条右侧 */
-.wallet-strip__recharge {
-  flex-shrink: 0;
-  align-self: center;
-  margin-left: 10rpx;
-  padding: 0 22rpx;
-  height: 52rpx;
-  line-height: 52rpx;
-  border-radius: 999rpx;
-  background: #4C2E1B;
-  color: #E5F9FF;
-  font-size: 24rpx;
-  font-weight: 700;
-  letter-spacing: 1rpx;
-  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 6rpx 14rpx rgba(76, 46, 27, 0.22);
-}
-.wallet-strip__recharge:active {
-  opacity: 0.86;
-}
-
-/* ---------- 快捷入口：两张玻璃卡 ---------- */
-.quick-row {
-  display: flex;
-  margin-bottom: 6rpx;
-}
-.quick {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  padding: 24rpx;
-  border-radius: 24rpx;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 12rpx 28rpx rgba(76, 46, 27, 0.07);
-  transition: transform 0.12s ease;
-}
-.quick + .quick {
-  margin-left: 20rpx;
-}
-.quick:active {
-  transform: scale(0.98);
-}
-.quick__icon {
-  width: 54rpx;
-  height: 54rpx;
-  border-radius: 18rpx;
-  margin-right: 18rpx;
-  flex-shrink: 0;
-  background-color: #4C2E1B;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 30rpx 30rpx;
-}
-/* 线性图标（SVG data URI，白字 #E5F9FF） */
-.qico--booking {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E");
-}
-.qico--orders {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E");
-}
-.quick__text {
-  font-size: 27rpx;
-  font-weight: 600;
-  color: #111111;
-}
-
-/* ---------- 工位状态：三列等宽，状态在名称下方（紧凑版：老板要求 4 格子不要太大） ---------- */
-.bay-grid {
+  z-index: 4;
   display: flex;
   justify-content: space-between;
-  margin-bottom: 6rpx;
+  align-items: center;
+  padding: 24rpx 26rpx 0;
+  color: #FFFFFF;
 }
-.bay-cell {
-  width: 32%;
-  box-sizing: border-box;
-  padding: 14rpx 4rpx 12rpx;
-  border-radius: 20rpx;
-  text-align: center;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 8rpx 18rpx rgba(76, 46, 27, 0.06);
+.hero__loc {
+  display: flex;
+  align-items: center;
+  font-size: 38rpx;
+  font-weight: 800;
+  text-shadow: 0 2rpx 6rpx rgba(20, 80, 60, 0.25);
 }
-.bay-cell:active {
-  transform: scale(0.98);
+.hero__locico {
+  width: 44rpx;
+  height: 44rpx;
+  margin-right: 8rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.8 7-12.2A7 7 0 1 0 5 9.8C5 15.2 12 22 12 22z' fill='%23FFFFFF'/%3E%3Ccircle cx='12' cy='9.8' r='2.8' fill='%2391CBB8'/%3E%3C/svg%3E");
 }
-.bay-cell__dot {
-  width: 12rpx;
-  height: 12rpx;
+.hero__caps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 224rpx;
+  height: 76rpx;
+  border-radius: 999rpx;
+  background: rgba(30, 60, 45, 0.14);
+  color: #FFFFFF;
+}
+.hero__capsdot { flex: 1; text-align: center; font-size: 30rpx; font-weight: 800; letter-spacing: -2rpx; }
+.hero__capssep { width: 2rpx; height: 36rpx; background: #FFFFFF; }
+
+/* 文案 */
+.hero__copy {
+  position: relative;
+  z-index: 4;
+  margin: 20rpx 0 0 26rpx;
+  color: #FFFFFF;
+}
+.hero__copy-kicker { font-size: 30rpx; font-weight: 500; letter-spacing: 2rpx; opacity: 0.95; }
+.hero__copy-title {
+  margin-top: 6rpx;
+  font-size: 50rpx;
+  line-height: 1.2;
+  letter-spacing: 4rpx;
+  font-weight: 800;
+  text-shadow: 0 3rpx 10rpx rgba(20, 80, 60, 0.25);
+}
+.hero__copy-sub { margin-top: 8rpx; font-size: 23rpx; opacity: 0.92; }
+
+/* 洗车液瓶插画（纯 CSS，替代设计稿里的 inline SVG） */
+.hero__art {
+  position: absolute;
+  right: 8rpx;
+  top: 104rpx;
+  width: 400rpx;
+  height: 420rpx;
+  z-index: 2;
+  pointer-events: none;
+}
+.hero__art-bottle { position: absolute; left: 40rpx; top: 16rpx; width: 260rpx; height: 372rpx; }
+.hero__art-bottle .bottle__cap { left: 128rpx; width: 38rpx; height: 112rpx; }
+.hero__art-bottle .bottle__neck { left: 116rpx; top: 94rpx; width: 62rpx; height: 26rpx; }
+.hero__art-bottle .bottle__lid { left: 46rpx; top: 108rpx; width: 230rpx; height: 46rpx; }
+.hero__art-bottle .bottle__body { left: 58rpx; top: 140rpx; width: 200rpx; height: 232rpx; }
+.hero__art-bottle .bottle__band { top: 78rpx; }
+.hero__art-bottle .bottle__bubble--1 { left: 24rpx; top: 100rpx; width: 16rpx; height: 16rpx; }
+.hero__art-bottle .bottle__bubble--2 { left: 70rpx; top: 120rpx; width: 16rpx; height: 16rpx; }
+.hero__art-bottle .bottle__bubble--3 { left: 118rpx; top: 104rpx; width: 16rpx; height: 16rpx; }
+.hero__art-bottle .bottle__bubble--4 { left: 154rpx; top: 136rpx; width: 16rpx; height: 16rpx; }
+.hero__art-bottle .bottle__label { left: 58rpx; bottom: 26rpx; width: 86rpx; height: 36rpx; line-height: 36rpx; font-size: 22rpx; }
+.hero__art-bottle .bottle__handle { right: -8rpx; top: 200rpx; width: 58rpx; height: 68rpx; border-width: 22rpx; }
+.bottle__cap {
+  position: absolute;
+  left: 170rpx;
+  top: 0;
+  width: 46rpx;
+  height: 140rpx;
+  border-radius: 23rpx;
+  background: #F58E3C;
+}
+.bottle__neck {
+  position: absolute;
+  left: 156rpx;
+  top: 118rpx;
+  width: 76rpx;
+  height: 30rpx;
+  border-radius: 15rpx;
+  background: #63792F;
+}
+.bottle__lid {
+  position: absolute;
+  left: 60rpx;
+  top: 136rpx;
+  width: 290rpx;
+  height: 56rpx;
+  border-radius: 28rpx;
+  background: #79933D;
+}
+.bottle__body {
+  position: absolute;
+  left: 76rpx;
+  top: 176rpx;
+  width: 250rpx;
+  height: 292rpx;
+  border-radius: 40rpx;
+  background: #FBFDFC;
+  overflow: hidden;
+  box-shadow: 0 14rpx 28rpx rgba(20, 70, 55, 0.18);
+}
+.bottle__band {
+  position: absolute;
+  left: 0;
+  top: 96rpx;
+  right: 0;
+  bottom: 0;
+  background: #D7EEE6;
+}
+.bottle__bubble {
+  position: absolute;
   border-radius: 50%;
-  margin: 0 auto 8rpx;
-  background: #4C2E1B;
+  background: #91CBB8;
 }
-.bay-cell.is-idle .bay-cell__dot {
-  background: #4C2E1B;
+.bottle__bubble--1 { left: 30rpx; top: 124rpx; width: 20rpx; height: 20rpx; }
+.bottle__bubble--2 { left: 86rpx; top: 150rpx; width: 20rpx; height: 20rpx; }
+.bottle__bubble--3 { left: 148rpx; top: 130rpx; width: 20rpx; height: 20rpx; }
+.bottle__bubble--4 { left: 194rpx; top: 170rpx; width: 20rpx; height: 20rpx; }
+.bottle__label {
+  position: absolute;
+  left: 72rpx;
+  bottom: 34rpx;
+  width: 106rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  text-align: center;
+  border-radius: 22rpx;
+  background: #FFFFFF;
+  color: #79933D;
+  font-size: 26rpx;
+  font-weight: 700;
 }
-.bay-cell.is-busy .bay-cell__dot {
-  background: rgba(76, 46, 27, 0.28);
+.bottle__handle {
+  position: absolute;
+  right: -6rpx;
+  top: 250rpx;
+  width: 74rpx;
+  height: 84rpx;
+  border: 28rpx solid #79933D;
+  border-left-color: transparent;
+  border-radius: 0 60rpx 60rpx 0;
+  box-sizing: border-box;
 }
-.bay-cell.is-mine .bay-cell__dot {
-  background: #4C2E1B;
-  box-shadow: 0 0 0 6rpx rgba(76, 46, 27, 0.16);
+.hero__art-shadow {
+  position: absolute;
+  left: 30rpx;
+  right: 30rpx;
+  bottom: 6rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background: rgba(20, 70, 55, 0.16);
 }
-.bay-cell__name {
-  font-size: 23rpx;
-  font-weight: 600;
-  color: #111111;
-  line-height: 1.35;
+.hero__art-dot { position: absolute; border-radius: 50%; background: #FFFFFF; }
+.hero__art-dot--1 { left: 10rpx; top: 380rpx; width: 32rpx; height: 32rpx; }
+.hero__art-dot--2 { left: 60rpx; top: 400rpx; width: 22rpx; height: 22rpx; }
+.hero__art-dot--3 { left: -10rpx; top: 428rpx; width: 18rpx; height: 18rpx; }
+
+/* 滚动公告条 */
+.hero__notice {
+  position: absolute;
+  z-index: 5;
+  left: 40rpx;
+  right: 40rpx;
+  bottom: 20rpx;
+  height: 64rpx;
+  border-radius: 32rpx;
+  background: rgba(38, 72, 58, 0.26);
+  display: flex;
+  align-items: center;
+  padding: 0 20rpx 0 8rpx;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.28);
 }
-.bay-cell__state {
+.hero__horn {
+  flex-shrink: 0;
+  width: 44rpx;
+  height: 44rpx;
+  margin-right: 14rpx;
+  border-radius: 50%;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero__hornico {
+  width: 28rpx;
+  height: 28rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 10.2v3.6a1 1 0 0 0 1 1h2.1l3.2 3.8c.5.6 1.5.2 1.5-.6V5.9c0-.8-1-1.2-1.5-.6L7.1 9.2H5a1 1 0 0 0-1 1z' fill='%23F58E3C'/%3E%3Cpath d='M16.4 8.6a4.4 4.4 0 0 1 0 6.8M19.4 6a8 8 0 0 1 0 12' fill='none' stroke='%2379933D' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.hero__track { flex: 1; min-width: 0; overflow: hidden; }
+.hero__marq {
+  white-space: nowrap;
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #FFFFFF;
+  letter-spacing: 0.4rpx;
+  text-shadow: 0 1rpx 2rpx rgba(20, 50, 40, 0.25);
+  will-change: transform;
+}
+
+/* ================= 2. 会员卡 ================= */
+.member {
+  position: relative;
+  z-index: 6;
+  margin: -48rpx 36rpx 0;
+  display: flex;
+  align-items: center;
+  padding: 32rpx 36rpx;
+  background: #FFFFFF;
+  border-radius: 48rpx;
+  box-shadow: 0 16rpx 44rpx rgba(30, 60, 50, 0.08);
+}
+.member__ava {
+  position: relative;
+  width: 124rpx;
+  height: 124rpx;
+  flex-shrink: 0;
+  margin-right: 28rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #FFE3BE, #F7B467);
+  box-shadow: 0 0 0 6rpx #FDEBD3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+.member__ava-img { width: 124rpx; height: 124rpx; border-radius: 50%; }
+.member__ava-empty { position: relative; width: 88rpx; height: 88rpx; }
+.member__ava-eye { position: absolute; top: 14rpx; width: 24rpx; height: 24rpx; border-radius: 50%; background: #FFFFFF; }
+.member__ava-eye--l { left: 6rpx; }
+.member__ava-eye--r { right: 6rpx; }
+.member__ava-eye::after {
+  content: '';
+  position: absolute;
+  left: 7rpx;
+  top: 7rpx;
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #2E2A26;
+}
+.member__ava-nose {
+  position: absolute;
+  left: 50%;
+  bottom: 12rpx;
+  margin-left: -18rpx;
+  width: 36rpx;
+  height: 22rpx;
+  border-radius: 50%;
+  background: #2E2A26;
+}
+.member__edit {
+  position: absolute;
+  right: -12rpx;
+  bottom: -10rpx;
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: #F58E3C;
+  border: 5rpx solid #FFFFFF;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4rpx 12rpx rgba(180, 105, 40, 0.32);
+}
+.member__editico {
+  width: 24rpx;
+  height: 24rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.6 20.4l1.2-4.4 10.8-10.8a2.4 2.4 0 0 1 3.4 0l.6.6a2.4 2.4 0 0 1 0 3.4L8.8 20l-4.4 1.2z' fill='%23FFFFFF'/%3E%3Cpath d='M14.4 6l3.6 3.6' stroke='%23F58E3C' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.member__mid { flex: 1; min-width: 0; }
+.member__r1 { display: flex; align-items: center; flex-wrap: wrap; }
+.member__yrs {
   display: inline-block;
-  margin-top: 4rpx;
-  font-size: 19rpx;
-  line-height: 1.45;
-  color: rgba(17, 17, 17, 0.5);
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: #91CBB8;
+  color: #274036;
+  font-size: 25rpx;
+  font-weight: 600;
 }
-.bay-cell.is-busy .bay-cell__state {
-  color: rgba(17, 17, 17, 0.35);
-}
-.bay-cell.is-mine .bay-cell__state {
-  color: #4C2E1B;
-  font-weight: 700;
-}
+.member__name { margin-left: 14rpx; font-size: 26rpx; color: #5F6C63; }
+.member__fee { margin-top: 16rpx; font-size: 26rpx; color: #5F6C63; }
+.member__feearr { margin-left: 6rpx; color: #98A49C; }
+.member__rt { flex-shrink: 0; text-align: right; }
+.member__balance { display: flex; align-items: baseline; justify-content: flex-end; }
+.member__num { font-size: 58rpx; font-weight: 700; letter-spacing: -1rpx; color: #1F2A22; font-variant-numeric: tabular-nums; }
+.member__unit { margin-left: 10rpx; font-size: 26rpx; font-weight: 700; color: #3B463D; }
+.member__gift { margin-top: 10rpx; font-size: 25rpx; color: #98A49C; }
+.member__giftnum { color: #F58E3C; font-weight: 700; }
 
-/* ---------- 进行中订单 ---------- */
-/* 老板要求 2：这张卡整体再往下移一点（与上方 banner 拉开一点距离） */
-.card.running {
-  margin-top: 4rpx;
+/* ================= 3. 进行中订单（有则显示） ================= */
+.running {
+  display: flex;
+  align-items: center;
+  margin: 20rpx 36rpx 0;
+  padding: 24rpx 28rpx;
+  background: #FFFFFF;
+  border-radius: 40rpx;
+  box-shadow: 0 12rpx 30rpx rgba(30, 60, 50, 0.06);
 }
-.running__arrow {
-  font-size: 34rpx;
-  color: var(--muted);
-  margin-left: 16rpx;
+.running__main { flex: 1; min-width: 0; }
+.running__row { display: flex; align-items: center; }
+.running__tag {
+  flex-shrink: 0;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #79933D;
+  color: #FFFFFF;
+  font-size: 22rpx;
+  font-weight: 600;
 }
-.running__timer {
-  font-size: 40rpx;
-  font-weight: 700;
-  color: var(--brand);
-  font-variant-numeric: tabular-nums;
+.running__name { margin-left: 12rpx; font-size: 30rpx; font-weight: 700; color: #1F2A22; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.running__sub { margin-top: 10rpx; font-size: 24rpx; color: #5F6C63; }
+.running__right { display: flex; align-items: center; flex-shrink: 0; margin-left: 16rpx; }
+.running__timer { font-size: 44rpx; font-weight: 700; color: #79933D; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; }
+.running__timer--off { color: #B9C2BB; }
+.running__arrow { margin-left: 12rpx; font-size: 36rpx; color: #98A49C; }
+
+/* ================= 4. 五宫格 ================= */
+.grid {
+  display: grid;
+  grid-template-columns: 1.16fr 1fr 1fr;
+  grid-template-rows: 264rpx 264rpx;
+  gap: 20rpx;
+  padding: 30rpx 36rpx 0;
+}
+.grid__big {
+  position: relative;
+  grid-row: span 2;
+  overflow: hidden;
+  border-radius: 48rpx;
+  background: linear-gradient(165deg, #97AF59 0%, #79933D 100%);
+  box-shadow: 0 20rpx 44rpx rgba(72, 92, 32, 0.28);
+}
+.grid__big-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 88rpx;
+  text-align: center;
+  font-size: 50rpx;
+  font-weight: 800;
+  letter-spacing: 2rpx;
+  line-height: 1.28;
+  color: #FFFFFF;
+  text-shadow: 0 4rpx 12rpx rgba(62, 78, 22, 0.28);
+}
+.grid__big-sub {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 152rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.88);
   letter-spacing: 1rpx;
+  white-space: nowrap;
 }
-.running__timer--off {
-  color: var(--faint);
+.grid__otter {
+  position: absolute;
+  left: 50%;
+  bottom: 40rpx;
+  width: 236rpx;
+  margin-left: -118rpx;
+}
+.grid__sm {
+  position: relative;
+  overflow: hidden;
+  padding: 32rpx 0 0 28rpx;
+  background: #FFFFFF;
+  border-radius: 48rpx;
+  box-shadow: 0 12rpx 32rpx rgba(40, 50, 40, 0.05);
+}
+.grid__sm-title { font-size: 40rpx; font-weight: 700; letter-spacing: 2rpx; line-height: 1.3; color: #1F2A22; }
+
+/* 四张小卡的线描插画（180rpx×180rpx） */
+.ill {
+  position: absolute;
+  right: 18rpx;
+  bottom: 14rpx;
+  width: 180rpx;
+  height: 180rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.ill--booking {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='31' ry='4.5' fill='%23EDF1E7'/%3E%3Crect x='12' y='22' width='66' height='58' rx='14' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M12 40h66' stroke='%233D4A26' stroke-width='3.2'/%3E%3Crect x='26' y='12' width='9' height='20' rx='4.5' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3Crect x='55' y='12' width='9' height='20' rx='4.5' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3Ccircle cx='45' cy='60' r='15' fill='%23FFFFFF' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M45 51v9l6 4' fill='none' stroke='%23F58E3C' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M84 13l2.6 5.4 5.4 2.6-5.4 2.6L84 29l-2.6-5.4L76 21l5.4-2.6z' fill='%23F58E3C'/%3E%3C/svg%3E");
+}
+.ill--orders {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='30' ry='4.5' fill='%23F9EEE0'/%3E%3Cpath d='M24 20a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v56l-8.7-6.5-8.6 6.5-8.7-6.5-8.7 6.5-8.6-6.5L24 76z' fill='%23FDF1E2' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M36 24h26M36 36h20M36 48h12' stroke='%23E3AE7A' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='73' cy='63' r='15' fill='%23F58E3C' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M66.5 63l4.6 4.6 8.4-9.2' fill='none' stroke='%23FFFFFF' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.ill--recharge {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='32' ry='4.5' fill='%23EDF1E7'/%3E%3Crect x='8' y='26' width='72' height='50' rx='13' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M8 42h72' stroke='%233D4A26' stroke-width='3.2'/%3E%3Ctext x='24' y='70' font-size='21' font-weight='700' fill='%2379933D'%3E%C2%A5%3C/text%3E%3Crect x='44' y='56' width='22' height='5.5' rx='2.75' fill='%23A9C4BA'/%3E%3Crect x='44' y='66' width='13' height='5.5' rx='2.75' fill='%23C6D8D1'/%3E%3Ccircle cx='80' cy='70' r='16' fill='%23F58E3C' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M72 70h16M80 62v16' stroke='%23FFFFFF' stroke-width='3.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.ill--nav {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='89' rx='32' ry='4.5' fill='%23EDF1E7'/%3E%3Cpath d='M10 46l22-8 26 8 22-8v38l-22 8-26-8-22 8z' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M32 38v38M58 46v38' stroke='%23C4D6CF' stroke-width='2.4'/%3E%3Cpath d='M50 12c-11 0-19.6 8.8-19.6 19.6C30.4 45.6 50 60 50 60s19.6-14.4 19.6-28.4C69.6 20.8 61 12 50 12z' fill='%23FDF1E2' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='32' r='7.4' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3C/svg%3E");
 }
 
-/* ---------- 服务卡片 ---------- */
+/* ================= 5. 实时工位状态 ================= */
+.bays-card {
+  margin: 28rpx 36rpx;
+  padding: 28rpx 24rpx 22rpx;
+  background: #FFFFFF;
+  border-radius: 48rpx;
+  box-shadow: 0 12rpx 32rpx rgba(40, 50, 40, 0.05);
+}
+.bays-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 14rpx 20rpx;
+}
+.bays-card__title { font-size: 32rpx; font-weight: 700; letter-spacing: 1rpx; color: #1F2A22; }
+.bays-card__sub { font-size: 23rpx; color: #98A49C; }
+.bays {
+  display: flex;
+  gap: 20rpx;
+  padding: 20rpx;
+  border-radius: 36rpx;
+  background: linear-gradient(135deg, #A9D8C9 0%, #91CBB8 100%);
+}
+.bay {
+  flex: 1;
+  height: 120rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28rpx;
+  border: 2rpx solid #FFFFFF;
+  box-sizing: border-box;
+}
+.bay__name { font-size: 26rpx; font-weight: 700; }
+.bay__state { margin-top: 4rpx; font-size: 22rpx; font-weight: 600; opacity: 0.9; }
+.bay.is-idle { background: #FFFFFF; color: #2D4A3F; }
+.bay.is-busy { background: #FDEBD3; color: #9A5416; }
+.bay.is-mine { background: #79933D; color: #FFFFFF; border-color: rgba(255, 255, 255, 0.9); }
+
+/* 收费标准行 */
+.fee-row {
+  display: flex;
+  align-items: center;
+  margin-top: 24rpx;
+  padding: 24rpx 12rpx 4rpx;
+  border-top: 2rpx solid #ECF0EC;
+}
+.fee-row__ic {
+  flex: 0 0 52rpx;
+  width: 52rpx;
+  height: 52rpx;
+  margin-right: 18rpx;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #A9D8C9, #91CBB8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fee-row__ico {
+  width: 30rpx;
+  height: 30rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='7.4'/%3E%3Cpath d='M12 9.4V13l2.6 1.8M9.4 3.2h5.2M12 3.2v2.4'/%3E%3C/svg%3E");
+}
+.fee-row__text { flex: 1; min-width: 0; font-size: 25rpx; line-height: 1.5; color: #5F6C63; letter-spacing: 0.4rpx; }
+
+/* ================= 6. 服务项目（保留原列表） ================= */
+.section-head { padding: 0 36rpx; }
 .service__price {
   color: var(--brand);
   font-weight: 700;
@@ -285,86 +547,8 @@
   font-size: 24rpx;
   font-variant-numeric: tabular-nums;
 }
+.home .card { margin-left: 36rpx; margin-right: 36rpx; }
 
 .ml12 { margin-left: 12rpx; }
 .mt8 { margin-top: 8rpx; }
 .mt16 { margin-top: 16rpx; }
-
-/* ---------- 公告跑马灯条（玻璃胶囊） ---------- */
-.ticker {
-  display: flex;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 999rpx;
-  padding: 14rpx 22rpx 14rpx 16rpx;
-  margin: 22rpx 0;
-  overflow: hidden;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 10rpx 22rpx rgba(76, 46, 27, 0.07);
-}
-.ticker:active {
-  background: rgba(255, 255, 255, 0.72);
-}
-.ticker__tag {
-  flex-shrink: 0;
-  padding: 4rpx 16rpx;
-  border-radius: 999rpx;
-  background: #4C2E1B;
-  color: #E5F9FF;
-  font-size: 20rpx;
-  font-weight: 700;
-  line-height: 1.6;
-  margin-right: 16rpx;
-}
-.ticker__body {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-.ticker__text {
-  display: inline-block;
-  white-space: nowrap;
-  font-size: 25rpx;
-  color: #111111;
-  will-change: transform;
-}
-.ticker__more {
-  flex-shrink: 0;
-  margin-left: 16rpx;
-  font-size: 21rpx;
-  color: rgba(17, 17, 17, 0.45);
-}
-
-/* ---------- 首页底部浮窗「扫码开门」（固定在自定义 tabBar 上方，仅首页） ---------- */
-/* 老板要求 6：放到 tabBar 正上方那条带（红框位置）→ bottom 直接贴 tabBar 上沿（100rpx） */
-/* 浮窗 88rpx + tabBar 100rpx + 内容呼吸空间 */
-.page-wrap--scan { padding-bottom: calc(220rpx + env(safe-area-inset-bottom)); }
-.scan-float {
-  position: fixed;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(100rpx + env(safe-area-inset-bottom));
-  z-index: 998;
-  height: 84rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999rpx;
-  background: #4C2E1B;
-  color: #E5F9FF;
-  font-size: 29rpx;
-  font-weight: 700;
-  letter-spacing: 1rpx;
-  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 10rpx 24rpx rgba(76, 46, 27, 0.22);
-}
-.scan-float:active { opacity: 0.9; }
-.scan-float__ico {
-  width: 32rpx;
-  height: 32rpx;
-  margin-right: 12rpx;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 32rpx 32rpx;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E5F9FF' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M20 8V5.5A1.5 1.5 0 0 0 18.5 4H16M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
-}
-

@@ -22,16 +22,16 @@
     "pages/notice-detail/notice-detail"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#FEEFD2",
+    "navigationBarBackgroundColor": "#F5F6F3",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "净界自助洗车",
-    "backgroundColor": "#FEEFD2",
+    "backgroundColor": "#F5F6F3",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
-    "color": "#9C8B78",
-    "selectedColor": "#4C2E1B",
-    "backgroundColor": "#FEEFD2",
+    "color": "#98A49C",
+    "selectedColor": "#79933D",
+    "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [
       {

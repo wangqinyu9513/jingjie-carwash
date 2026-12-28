@@ -1,112 +1,172 @@
-<view class="page-wrap page-wrap--tabbar page-wrap--scan">
+<view class="home page-wrap page-wrap--tabbar">
 
-  <!-- 未登录提示条 -->
-  <view class="login-strip" wx:if="{{!isLoggedIn}}">
-    <text>当前为访客浏览，下单需先登录</text>
-    <text class="login-strip__btn" bindtap="goLogin">去登录 ›</text>
-  </view>
+  <!-- ============ hero：绿色渐变头图 + 定位 + 插画 + 滚动公告 ============ -->
+  <view class="hero">
+    <view class="hero__hill1"></view>
+    <view class="hero__hill2"></view>
 
-  <!-- 门店 + 公告 合并的广告轮播（左右滑动） -->
-  <swiper
-    class="banner"
-    wx:if="{{banners.length}}"
-    indicator-dots
-    indicator-color="rgba(229,249,255,0.35)"
-    indicator-active-color="#E5F9FF"
-    autoplay
-    circular
-    interval="4500"
-    duration="420"
-  >
-    <swiper-item wx:for="{{banners}}" wx:key="id">
-      <view class="banner__slide banner__slide--{{item.kind}}" data-kind="{{item.kind}}" data-id="{{item.id}}" bindtap="onBannerTap">
-        <view class="banner__ring"></view>
-        <view class="banner__edit" wx:if="{{item.kind === 'shop' && isOwner}}" catchtap="goShopEdit">编辑门店信息</view>
-        <view class="banner__title">{{item.title}}</view>
-        <view class="banner__sub">{{item.sub}}</view>
-        <view class="banner__cta">{{item.cta}} ›</view>
+    <!-- 顶部定位（门店名/城市）+ 小程序胶囊位 -->
+    <view class="hero__top">
+      <view class="hero__loc" bindtap="goShopInfo">
+        <view class="hero__locico"></view>
+        <text>{{shop.city || '深圳'}}</text>
       </view>
-    </swiper-item>
-  </swiper>
-
-  <!-- 公告跑马灯：常驻首页，紧急公告不被广告轮播淹没 -->
-  <view class="ticker" wx:if="{{noticeTicker}}" bindtap="goNoticeDetail">
-    <text class="ticker__tag">{{noticeTicker.type === 'activity' ? '活动' : noticeTicker.type === 'system' ? '系统' : '公告'}}</text>
-    <view class="ticker__body">
-      <view class="ticker__text" style="transform: translateX({{tickerX}}px);">{{noticeTicker.title}}</view>
+      <view class="hero__caps">
+        <text class="hero__capsdot">···</text>
+        <text class="hero__capssep"></text>
+        <text class="hero__capsdot">◎</text>
+      </view>
     </view>
-    <text class="ticker__more">详情 ›</text>
-  </view>
 
-  <!-- 进行中的订单：放在公告下面（老板要求 3：洗车中放在公告下方） -->
-  <view class="card running" wx:if="{{runningOrder}}" bindtap="goRunning">
-    <view class="row row--between">
-      <view class="flex1">
-        <view class="row">
-          <text class="tag tag--accent">{{runningStatusLabel}}</text>
-          <text class="t-title ml12">{{runningOrder.serviceName}}</text>
+    <!-- 文案（门店名与营业时间，可在「门店信息」里改） -->
+    <view class="hero__copy" bindtap="goShopInfo">
+      <view class="hero__copy-kicker">{{heroKicker}}</view>
+      <view class="hero__copy-title">{{heroTitle}}</view>
+      <view class="hero__copy-sub">{{heroSub}}</view>
+    </view>
+
+    <!-- 洗车液瓶插画 -->
+    <view class="hero__art">
+      <view class="hero__art-bottle">
+        <view class="bottle__cap"></view>
+        <view class="bottle__neck"></view>
+        <view class="bottle__lid"></view>
+        <view class="bottle__body">
+          <view class="bottle__band"></view>
+          <view class="bottle__bubble bottle__bubble--1"></view>
+          <view class="bottle__bubble bottle__bubble--2"></view>
+          <view class="bottle__bubble bottle__bubble--3"></view>
+          <view class="bottle__bubble bottle__bubble--4"></view>
+          <view class="bottle__label">净界</view>
         </view>
-        <view class="t-sub mt16">{{runningOrder.bayName}} · {{runningOrder.carNo}}</view>
+        <view class="bottle__handle"></view>
       </view>
-      <view class="running__arrow">›</view>
+      <view class="hero__art-dot hero__art-dot--1"></view>
+      <view class="hero__art-dot hero__art-dot--2"></view>
+      <view class="hero__art-dot hero__art-dot--3"></view>
+      <view class="hero__art-shadow"></view>
     </view>
-    <view class="divider"></view>
-    <view class="row row--between">
-      <text class="t-muted">{{runningOrder.status === 'in_progress' ? '已用时间' : '待开门开始'}}</text>
+
+    <!-- 滚动公告条（文案由店主在「门店信息 → 首页滚动公告」维护） -->
+    <view class="hero__notice" wx:if="{{tickerText}}" bindtap="goNoticeList">
+      <view class="hero__horn">
+        <view class="hero__hornico"></view>
+      </view>
+      <view class="hero__track">
+        <view class="hero__marq" style="transform: translateX({{tickerX}}px);">{{tickerText}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 会员卡：头像（可换）+ 已洗次数 + 收费标准 + 储值/赠送 ============ -->
+  <view class="member">
+    <view class="member__ava" catchtap="onAvatarTap">
+      <image class="member__ava-img" wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill"></image>
+      <view class="member__ava-empty" wx:else>
+        <view class="member__ava-eye member__ava-eye--l"></view>
+        <view class="member__ava-eye member__ava-eye--r"></view>
+        <view class="member__ava-nose"></view>
+      </view>
+      <view class="member__edit">
+        <view class="member__editico"></view>
+      </view>
+    </view>
+
+    <view class="member__mid">
+      <view class="member__r1">
+        <text class="member__yrs">{{washCountText}}</text>
+        <text class="member__name" wx:if="{{isLoggedIn && nickName}}">{{nickName}}</text>
+      </view>
+      <view class="member__fee" bindtap="onFeeTap">
+        <text>收费标准</text>
+        <text class="member__feearr">›</text>
+      </view>
+    </view>
+
+    <view class="member__rt" catchtap="onBalanceTap">
+      <view class="member__balance">
+        <text class="member__num">{{balanceText}}</text>
+        <text class="member__unit">储值金额</text>
+      </view>
+      <view class="member__gift">赠送金额 <text class="member__giftnum">¥{{giftBalanceText}}</text></view>
+    </view>
+  </view>
+
+  <!-- 进行中订单（有才显示）：与工位卡同宽，紧贴会员卡下方 -->
+  <view class="running" wx:if="{{runningOrder}}" bindtap="goRunning">
+    <view class="running__main">
+      <view class="running__row">
+        <text class="running__tag">{{runningStatusLabel}}</text>
+        <text class="running__name">{{runningOrder.serviceName}}</text>
+      </view>
+      <view class="running__sub">{{runningOrder.bayName}} · {{runningOrder.carNo}}</view>
+    </view>
+    <view class="running__right">
       <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
       <text class="running__timer running__timer--off" wx:else>--:--</text>
+      <text class="running__arrow">›</text>
     </view>
   </view>
 
-  <!-- 钱包余额：储值余额 / 赠送金额 + 小幅「充值」按钮（扫码开门同款深棕配色） -->
-  <view class="wallet-strip">
-    <view class="wallet-strip__col" bindtap="goWallet">
-      <text class="wallet-strip__col-label">储值余额</text>
-      <text class="wallet-strip__col-num">¥{{balanceText}}</text>
+  <!-- ============ 五宫格：扫码洗车（大，带水獭）+ 四张小卡 ============ -->
+  <view class="grid">
+    <view class="grid__big" bindtap="onScanDoor">
+      <view class="grid__big-title">扫码洗车</view>
+      <view class="grid__big-sub">扫工位码 · 即开即洗</view>
+      <image class="grid__otter" src="/images/otter.png" mode="widthFix"></image>
     </view>
-    <view class="wallet-strip__col" bindtap="goWallet">
-      <text class="wallet-strip__col-label">赠送金额</text>
-      <text class="wallet-strip__col-num">¥{{giftBalanceText}}</text>
-    </view>
-    <view class="wallet-strip__recharge" catchtap="goRecharge">充值</view>
-  </view>
 
-  <!-- 快捷入口：两张玻璃卡 -->
-  <view class="section-head">
-    <text class="section-title">快捷操作</text>
-  </view>
-  <view class="quick-row">
-    <view class="quick" bindtap="goBooking">
-      <view class="quick__icon qico qico--booking"></view>
-      <text class="quick__text">预约到店</text>
+    <view class="grid__sm" bindtap="goBooking">
+      <view class="grid__sm-title">预约到店</view>
+      <view class="ill ill--booking"></view>
     </view>
-    <view class="quick" bindtap="goRecords">
-      <view class="quick__icon qico qico--orders"></view>
-      <text class="quick__text">我的订单</text>
-    </view>
-  </view>
 
-  <!-- 工位实时状态 -->
-  <view class="section-head">
-    <text class="section-title">工位状态</text>
-    <text class="section-more {{refreshing ? 'is-loading' : ''}}" bindtap="onRefreshTap">{{refreshing ? '刷新中…' : '刷新'}}</text>
-  </view>
-  <!-- 三列等宽：1号工位 / 2号工位 / 3号工位，状态在名称下方（紧凑版：老板要求 4 格子不要那么大） -->
-  <view class="bay-grid">
-    <view class="bay-cell {{item.status === 'idle' ? 'is-idle' : (item.myBayId ? 'is-mine' : 'is-busy')}}" wx:for="{{bays}}" wx:key="id" data-id="{{item.id}}" bindtap="onBayTap">
-      <view class="bay-cell__dot"></view>
-      <view class="bay-cell__name">{{item.displayName}}</view>
-      <text class="bay-cell__state">{{item.status === 'idle' ? '空闲' : (item.myBayId ? '使用中' : '占用')}}</text>
+    <view class="grid__sm" bindtap="goRecords">
+      <view class="grid__sm-title">我的订单</view>
+      <view class="ill ill--orders"></view>
+    </view>
+
+    <view class="grid__sm" bindtap="goRecharge">
+      <view class="grid__sm-title">储值充值</view>
+      <view class="ill ill--recharge"></view>
+    </view>
+
+    <view class="grid__sm" bindtap="onNavigate">
+      <view class="grid__sm-title">导航到店</view>
+      <view class="ill ill--nav"></view>
     </view>
   </view>
 
-  <!-- 扫码开门：放在「我」的 tab 栏上方留白区（老板要求 6 红框位置） -->
-  <view class="scan-float" bindtap="onScanDoor">
-    <view class="scan-float__ico"></view>
-    <text>扫码开门</text>
+  <!-- ============ 实时工位状态 ============ -->
+  <view class="bays-card">
+    <view class="bays-card__head">
+      <text class="bays-card__title">实时工位状态</text>
+      <text class="bays-card__sub">{{idleCount}}/{{bays.length}} 空闲 · 点工位可直接开门</text>
+    </view>
+
+    <view class="bays">
+      <view
+        class="bay {{item.status === 'idle' ? 'is-idle' : (item.myBayId ? 'is-mine' : 'is-busy')}}"
+        wx:for="{{bays}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onBayTap"
+      >
+        <text class="bay__name">{{item.displayName}}</text>
+        <text class="bay__state">{{item.status === 'idle' ? '空闲' : (item.myBayId ? '使用中' : '占用')}}</text>
+      </view>
+    </view>
+
+    <!-- 收费标准：整句由店主后台维护 -->
+    <view class="fee-row" bindtap="onFeeTap">
+      <view class="fee-row__ic">
+        <view class="fee-row__ico"></view>
+      </view>
+      <view class="fee-row__text">{{feeText}}</view>
+    </view>
   </view>
 
-  <!-- 热门服务 -->
+  <!-- 服务项目（保留原业务：热门服务列表） -->
   <view class="section-head">
     <text class="section-title">服务项目</text>
     <text class="section-more" bindtap="goServices">全部 ›</text>

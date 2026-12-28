@@ -3,24 +3,34 @@ const auth = require('../../utils/auth')
 const staff = require('../../utils/staff')
 const util = require('../../utils/util')
 
+const DEFAULT_TICKER = '本店 24 小时营业 · 充值满 200 送 20 · 洗车工具免费使用，用完请放回原处'
+const DEFAULT_FEE = '前10分钟5元，超过10分钟0.5元每分钟计费'
+
 Page({
   data: {
     shop: {},
     bays: [],
     idleCount: 0,
-    banners: [],
-    noticeTicker: null,
     runningOrder: null,
     runningStatusLabel: '',
     countdownText: '00:00',
     hotServices: [],
-    notices: [],
     isLoggedIn: false,
     isOwner: false,
     refreshing: false,
+
+    // 首页头部（hero / 会员卡）
+    heroKicker: '洗了一整年车',
+    heroTitle: '一次洗车 · 亮晶晶出发',
+    heroSub: '（净界自助洗车 · 24 小时营业）',
+    tickerText: DEFAULT_TICKER,
+    feeText: DEFAULT_FEE,
     tickerX: 0,
     balanceText: '0.00',
     giftBalanceText: '0.00',
+    washCountText: '已洗 0 次',
+    nickName: '',
+    avatarUrl: '',
   },
 
   onLoad() {
@@ -53,15 +63,19 @@ Page({
   async loadStatic() {
     try {
       const catalog = await db.getCatalog()
+      const shop = catalog.shop || {}
       const bays = this.withDisplayName(catalog.bays)
       this.setData(
         {
-          shop: catalog.shop,
+          shop,
           bays,
           idleCount: bays.filter((b) => b.status === 'idle').length,
           hotServices: (catalog.services || []).slice(0, 3),
+          heroSub: `（${shop.name || '净界自助洗车'} · ${shop.hours || '24 小时营业'}）`,
+          tickerText: shop.ticker || DEFAULT_TICKER,
+          feeText: shop.feeText || DEFAULT_FEE,
         },
-        () => this.buildBanners()
+        () => this.initTicker()
       )
     } catch (e) {
       util.toast(e.message || '门店信息加载失败')
@@ -71,50 +85,6 @@ Page({
   /** 工位按顺序显示为「1号工位 / 2号工位 / 3号工位」，不区分自助/人工 */
   withDisplayName(list) {
     return (list || []).map((b, i) => ({ ...b, displayName: `${i + 1}号工位` }))
-  },
-
-  /** 拼装首页轮播：门店主视觉 + 最新公告（广告式 banner，可左右滑动） */
-  buildBanners() {
-    const shop = this.data.shop || {}
-    const bays = this.data.bays || []
-    const notices = this.data.notices || []
-    const idle = bays.filter((b) => b.status === 'idle').length
-    const icons = { activity: '🎉', system: '🛠️', notice: '📢' }
-
-    const banners = []
-    if (shop.branch) {
-      banners.push({
-        id: 'shop',
-        kind: 'shop',
-        icon: '🚿',
-        tag: shop.branch,
-        title: shop.name || '净界自助洗车',
-        sub: `${shop.hours || '营业中'} · ${bays.length} 个工位 · 空闲 ${idle} 个`,
-        cta: '查看门店公告',
-      })
-    }
-    notices.forEach((n) => {
-      banners.push({
-        id: n.id || n._id,
-        kind: n.type || 'notice',
-        icon: icons[n.type] || '📢',
-        tag: n.typeText || '公告',
-        title: n.title || '',
-        sub: String(n.content || n.timeText || '').slice(0, 28),
-        cta: '查看详情',
-      })
-    })
-    // 首页常驻公告条排序：置顶优先 → 排序值小在前 → 时间倒序（与管理端公告管理一致）
-    const ordered = notices.slice().sort((a, b) => {
-      const pa = a.pinned ? 0 : 1
-      const pb = b.pinned ? 0 : 1
-      if (pa !== pb) return pa - pb
-      const sa = Number(a.sort || 0)
-      const sb = Number(b.sort || 0)
-      if (sa !== sb) return sa - sb
-      return (b.time || 0) - (a.time || 0)
-    })
-    this.setData({ banners, noticeTicker: ordered[0] || null }, () => this.initTicker())
   },
 
   /** 手动点「刷新」：真正重新拉取工位状态，并给出反馈 */
@@ -140,24 +110,21 @@ Page({
       const summary = await db.getHomeSummary(userId)
       const running = summary.runningOrder
       const bays = this.withDisplayName(summary.bays)
-      const notices = (summary.notices || []).slice(0, 3).map((n) => ({
-        ...n,
-        id: n.id || n._id,
-        typeText: n.type === 'activity' ? '活动' : n.type === 'system' ? '系统' : '公告',
-        timeText: util.fromNow(n.time),
-      }))
-
+      const gifts = summary.giftBalance || 0
+      const profile = await db.getProfile(userId).catch(() => null)
+      const avatar = (profile && profile.avatarUrl) || ''
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
         balanceText: util.money(summary.balance),
-        giftBalanceText: util.money(summary.giftBalance),
+        giftBalanceText: util.money(gifts),
+        washCountText: `已洗 ${summary.washCount || 0} 次`,
+        nickName: (profile && profile.nickName) || '',
+        avatarUrl: avatar ? await db.fileUrl(avatar) : '',
         bays,
         idleCount: bays.filter((b) => b.status === 'idle').length,
         runningOrder: running,
         runningStatusLabel: running ? util.orderStatus(running.status).label : '',
-        notices,
       })
-      this.buildBanners()
       this.startCountdown()
       return true
     } catch (e) {
@@ -193,23 +160,23 @@ Page({
   },
 
   /**
-   * 公告跑马灯：
+   * 公告跑马灯（hero 底部胶囊条）：
    *   - 文本宽度 ≤ 容器宽度 → 不滚动（直接显示）
    *   - 超出 → 匀速向左滚到结尾，停 3 秒，再从开头重新滚
    * 用真实测量宽度决定，不写死。
    */
   initTicker() {
     this.stopTicker()
-    if (!this.data.noticeTicker) return
+    if (!this.data.tickerText) return
     setTimeout(() => {
       const q = wx.createSelectorQuery().in(this)
-      q.select('.ticker__body').boundingClientRect()
-      q.select('.ticker__text').boundingClientRect()
+      q.select('.hero__track').boundingClientRect()
+      q.select('.hero__marq').boundingClientRect()
       q.exec((res) => {
-        const body = res && res[0]
+        const track = res && res[0]
         const text = res && res[1]
-        if (!body || !text) return
-        this.tickerMax = Math.max(0, Math.ceil(text.width - body.width))
+        if (!track || !text) return
+        this.tickerMax = Math.max(0, Math.ceil(text.width - track.width))
         this.tickerX = 0
         this.tickerHoldSince = 0
         this.setData({ tickerX: 0 })
@@ -249,18 +216,105 @@ Page({
 
   /* ---------------- 交互 ---------------- */
 
+  /** 会员卡余额区：未登录先去登录，已登录进钱包 */
+  onBalanceTap() {
+    if (!this.data.isLoggedIn) {
+      this.goLogin()
+      return
+    }
+    this.goWallet()
+  },
+
   goLogin() {
     wx.navigateTo({ url: '/pages/login/login' })
   },
 
-  /** 首页储值余额 / 赠送余额 → 钱包页（总余额 + 储值/赠送 + 最近流水） */
+  /** 首页余额区 → 钱包页（总余额 + 储值/赠送 + 最近流水） */
   goWallet() {
     wx.navigateTo({ url: '/pages/wallet/wallet' })
   },
 
-  /** 首页余额条「充值」按钮 → 充值页 */
+  /** 会员卡「收费标准」/ 工位卡收费小字：押出收费标准说明面板（内容来自门店配置） */
+  onFeeTap() {
+    const fee = this.data.feeText || DEFAULT_FEE
+    const shop = this.data.shop || {}
+    wx.showModal({
+      title: '收费标准',
+      content: `${fee}\n\n${shop.name || '净界自助洗车'}${shop.hours ? ' · 营业时间 ' + shop.hours : ''}`,
+      showCancel: false,
+      confirmText: '我知道了',
+      confirmColor: '#79933D',
+    })
+  },
+
+  /** 会员卡头像：可自己换（wx.chooseAvatar 选图 → 上传 → 存到用户资料） */
+  onAvatarTap() {
+    if (this.avatarPicking) return
+    this.avatarPicking = true
+    if (!wx.chooseAvatar) {
+      this.avatarPicking = false
+      util.toast('当前版本暂不支持更换头像')
+      return
+    }
+    wx.chooseAvatar({
+      success: async (res) => {
+        const path = (res && res.avatarUrl) || ''
+        if (!path) {
+          this.avatarPicking = false
+          return
+        }
+        wx.showLoading({ title: '正在保存头像', mask: true })
+        try {
+          await db.saveAvatar(path)
+          const url = await db.fileUrl(path)
+          this.setData({ avatarUrl: url })
+          util.toast('头像已更新')
+        } catch (e) {
+          util.toast((e && e.message) || '头像保存失败')
+        } finally {
+          this.avatarPicking = false
+          wx.hideLoading()
+        }
+      },
+      fail: () => {
+        this.avatarPicking = false
+      },
+    })
+  },
+
+  /** 首页定位 / hero 文案 → 门店信息（店主可编辑，普通用户看门店简介） */
+  goShopInfo() {
+    if (this.data.isOwner) {
+      wx.navigateTo({ url: '/pages/admin/shop/shop' })
+      return
+    }
+    this.onFeeTap()
+  },
+
+  /** 首页公告条 → 公告列表 */
+  goNoticeList() {
+    this.goMessages()
+  },
+
+  /** 首页储值充值 → 充值页 */
   goRecharge() {
     wx.navigateTo({ url: '/pages/recharge/recharge' })
+  },
+
+  /** 导航到店：调用地图打开门店坐标 */
+  onNavigate() {
+    const shop = this.data.shop || {}
+    if (!shop.latitude || !shop.longitude) {
+      util.toast('门店坐标待配置，请店主在「门店信息」里填写经纬度')
+      return
+    }
+    wx.openLocation({
+      latitude: Number(shop.latitude),
+      longitude: Number(shop.longitude),
+      name: `${shop.name || '净界自助洗车'}${shop.branch ? ' ' + shop.branch : ''}`,
+      address: shop.address || '',
+      scale: 18,
+    })
   },
 
   goRecords() {
@@ -406,31 +460,14 @@ Page({
     wx.navigateTo({ url: '/pages/queue/queue' })
   },
 
-  /** 点击广告轮播：公告卡 → 本条公告详情；门店卡 → 消息（全部公告） */
-  onBannerTap(e) {
-    const kind = e.currentTarget.dataset.kind
-    const id = e.currentTarget.dataset.id
-    if (kind && kind !== 'shop' && id) {
-      wx.navigateTo({ url: `/pages/notice-detail/notice-detail?id=${encodeURIComponent(id)}` })
-      return
-    }
-    this.goMessages()
-  },
-
-  /** 店主从首页门店卡直接进「门店信息」编辑 */
+  /** 店主从首页直接进「门店信息」编辑 */
   goShopEdit() {
     wx.navigateTo({ url: '/pages/admin/shop/shop' })
   },
 
-  /** 首页常驻公告条：点开看本条公告的详情（不是全部公告列表） */
+  /** 首页公告条：点开看全部公告列表（可逐条看详情） */
   goNoticeDetail() {
-    const t = this.data.noticeTicker
-    const id = t && (t.id || t._id)
-    if (!id) {
-      this.goMessages()
-      return
-    }
-    wx.navigateTo({ url: `/pages/notice-detail/notice-detail?id=${encodeURIComponent(id)}` })
+    this.goMessages()
   },
 
   goMessages() {
