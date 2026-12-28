@@ -178,6 +178,15 @@ def _wake_waiter(req_id, ok, value):
         ev['set'].set()
 
 
+def _unwrap_update(data):
+    """兼容部分固件把业务字段包了一层（如 {'id':..,'data':{...}}）；没有嵌套就原样返回"""
+    for k in ('data', 'msg', 'payload'):
+        v = data.get(k)
+        if isinstance(v, dict) and ('res' in v or any(str(x).startswith('A') for x in v)):
+            return v
+    return data
+
+
 def on_message(c, userdata, msg):
     raw = msg.payload.decode('utf-8', 'replace')
     try:
@@ -186,6 +195,7 @@ def on_message(c, userdata, msg):
         data = {'raw': raw}
     if not isinstance(data, dict):
         data = {'raw': raw}
+    data = _unwrap_update(data)
 
     # 1) 科星设备回执 / 状态：/croxnet/<MAC>/update
     mac = ''

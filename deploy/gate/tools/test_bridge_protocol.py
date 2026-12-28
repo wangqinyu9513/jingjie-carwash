@@ -152,7 +152,11 @@ with open(LOG_PATH, encoding='utf-8') as f:
 ack_logs = [x for x in logs if x.get('type') == 'ack']
 check(len(ack_logs) == 1 and ack_logs[0]['reqId'] == 'GO-REQ-2' and ack_logs[0]['device'] == '0090B2B90508', 'door_logs 记 ack（reqId/device/value）')
 
-print('[7] 未配置映射的门（gate 3）走旧协议，行为不变')
+print('[7] 兼容固件把字段包在 data 里（带ID上传）')
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update', json.dumps({'id': '0090B2B90508', 'data': {'A01': 1, 'A02': 0, 'res': '999999'}})))
+check(srv.device_state['0090B2B90508']['relays'] == {'A01': 1, 'A02': 0}, '嵌套 data 里的 A01/A02 能解出来')
+
+print('[8] 未配置映射的门（gate 3）走旧协议，行为不变')
 ok3, topic3, payload3 = srv.publish_open('3', 'bay_3', 'GO-REQ-4', 'click', 'u_3')
 check(ok3 and topic3 == 'jingjie/gate/3/cmd', 'gate 3 → jingjie/gate/3/cmd')
 check(payload3['cmd'] == 'open' and payload3['reqId'] == 'GO-REQ-4', '旧协议 payload 保持 cmd/reqId')
