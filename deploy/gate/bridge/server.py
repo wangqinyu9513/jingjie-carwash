@@ -14,6 +14,18 @@
          payload {"cmd":"open","gate":"1","bay":"bay_1","reqId":"...","ts":176...,"source":"scan","user":"u_xxx"}
   ack    topic  jingjie/gate/<gate>/ack        payload {"reqId":"...","ok":true}
   status topic  jingjie/gate/<gate>/status     payload {"online":true}
+
+科星 CX-6102E（MQTT 对接版，网口 IO 控制器）协议适配（配了 DEVICE_MAP 后生效）：
+  设备侧（厂商「MQTT对接网络参数配置软件 V3.0.7」）：
+    工作模式 = 自建 MQTT 服务器对接；服务器 = 43.142.248.231:1883；用户名/密码 = gate/<.env MQTT_PASS>
+    发布主题（设备→云）= /croxnet/<MAC>/update；订阅主题（云→设备）= /croxnet/<MAC>/set；设备 ID = <MAC 大写 12 位>
+  云 → 设备：publish /croxnet/<MAC>/set
+     payload {"A01":"911000","res":"100123"}
+       A01/A02 = 第 1/2 路继电器；9CDDDD = 点动(毫秒)，C 固定 1，DDDD 为 4 位毫秒（911000 = 点动 1000ms）
+       res = 6 位数字码，设备执行成功会原样带回，用于把回执对回 reqId
+  设备 → 云：subscribe /croxnet/<MAC>/update
+     payload {"A01":0,"A02":0,"B01":0,"B02":0,"res":"100123"}
+       AXX 继电器状态（0 断开 / 1 导通），BXX 开关量输入（0 未触发 / 1 触发），res 回显下发时的 res
 """
 
 import json
@@ -39,10 +51,64 @@ LOG_PATH = os.environ.get('LOG_PATH', '/data/door_logs.jsonl')
 LOG_MAX_BYTES = int(os.environ.get('LOG_MAX_BYTES', str(5 * 1024 * 1024)))
 ACK_TIMEOUT_SEC = float(os.environ.get('ACK_TIMEOUT_SEC', '0'))  # >0 时同步等设备回执
 
+# ---- 科星 CX-6102E 等网口 IO 控制器协议适配（DEVICE_MAP 为空时全部走旧协议，行为不变）----
+# DEVICE_MAP="1=MAC:A01,2=MAC:A02"（gate=MAC[:relay]，逗号分隔；relay 缺省 A01）
+DEVICE_MAP_RAW = os.environ.get('DEVICE_MAP', '')
+PULSE_MS = max(100, min(9999, int(os.environ.get('PULSE_MS', '1000'))))  # 点动开门脉冲毫秒
+DEVICE_ONLINE_SEC = int(os.environ.get('DEVICE_ONLINE_SEC', '180'))       # 最近一次上报在此时长内算在线
+DEVICE_TOPIC_SET = os.environ.get('DEVICE_TOPIC_SET', '/croxnet/{mac}/set')
+DEVICE_TOPIC_UPDATE = os.environ.get('DEVICE_TOPIC_UPDATE', '/croxnet/{mac}/update')
+
+
+def parse_device_map(raw):
+    """'1=0090B2B90508:A01,2=0090B2B90508:A02' -> {gate: {'mac': '0090B2B90508', 'relay': 'A01'}}"""
+    out = {}
+    for part in (raw or '').split(','):
+        part = part.strip()
+        if not part or '=' not in part:
+            continue
+        gate, spec = part.split('=', 1)
+        gate = gate.strip()
+        mac_part, _, relay = spec.strip().partition(':')
+        mac = mac_part.replace('-', '').replace(':', '').strip().upper()
+        relay = (relay or 'A01').strip().upper()
+        if gate and len(mac) == 12:
+            out[gate] = {'mac': mac, 'relay': relay}
+    return out
+
+
+DEVICES = parse_device_map(DEVICE_MAP_RAW)
+MAC_TO_GATES = {}
+for _g, _d in DEVICES.items():
+    MAC_TO_GATES.setdefault(_d['mac'], []).append(_g)
+
 TZ = timezone(timedelta(hours=8))
 _log_lock = threading.Lock()
 _ack_waiters = {}
 _ack_lock = threading.Lock()
+
+# 设备回执：res 码 -> {'reqId', 'ts'}；device_state：mac -> {'lastSeen','relays','di'}
+_res_lock = threading.Lock()
+_pending_res = {}
+_res_counter = [100000 + int(time.time()) % 800000]
+device_state = {}
+
+
+def new_res_code(req_id):
+    """生成 6 位数字 res 码并登记到 reqId（设备原样带回，用来对上是谁开的门）"""
+    now = now_ms()
+    with _res_lock:
+        for k in [k for k, v in _pending_res.items() if now - v['ts'] > 600000]:
+            _pending_res.pop(k, None)
+        for _ in range(100):
+            _res_counter[0] = (_res_counter[0] % 999999) + 1
+            code = str(_res_counter[0]).zfill(6)
+            if code not in _pending_res:
+                _pending_res[code] = {'reqId': req_id, 'ts': now}
+                return code
+    code = str(now % 1000000).zfill(6)
+    _pending_res[code] = {'reqId': req_id, 'ts': now}
+    return code
 
 
 def now_ms():
@@ -89,6 +155,8 @@ def on_connect(c, userdata, flags, rc):
     if rc == 0:
         c.subscribe(f'{TOPIC_PREFIX}/+/ack', qos=1)
         c.subscribe(f'{TOPIC_PREFIX}/+/status', qos=1)
+        for mac in sorted(MAC_TO_GATES.keys()):
+            c.subscribe(DEVICE_TOPIC_UPDATE.format(mac=mac), qos=1)
         print('[mqtt] connected', flush=True)
     else:
         print('[mqtt] connect failed rc=', rc, flush=True)
@@ -99,23 +167,65 @@ def on_disconnect(c, userdata, rc):
     print('[mqtt] disconnected rc=', rc, flush=True)
 
 
+def _wake_waiter(req_id, ok, value):
+    if not req_id:
+        return
+    with _ack_lock:
+        ev = _ack_waiters.get(str(req_id))
+    if ev:
+        ev['ok'] = ok
+        ev['value'] = value
+        ev['set'].set()
+
+
 def on_message(c, userdata, msg):
     raw = msg.payload.decode('utf-8', 'replace')
     try:
         data = json.loads(raw)
     except Exception:
         data = {'raw': raw}
+    if not isinstance(data, dict):
+        data = {'raw': raw}
+
+    # 1) 科星设备回执 / 状态：/croxnet/<MAC>/update
+    mac = ''
+    for d in DEVICES.values():
+        if msg.topic == DEVICE_TOPIC_UPDATE.format(mac=d['mac']):
+            mac = d['mac']
+            break
+    if mac:
+        gates = MAC_TO_GATES.get(mac, [])
+        res = data.get('res')
+        req_id = ''
+        if res is not None:
+            with _res_lock:
+                pend = _pending_res.pop(str(res), None)
+            if pend:
+                req_id = pend['reqId']
+                _wake_waiter(req_id, True, data)
+        relays = {k: v for k, v in data.items() if k.startswith('A') and k[1:].isdigit()}
+        di = {k: v for k, v in data.items() if k.startswith('B') and k[1:].isdigit()}
+        device_state[mac] = {'lastSeen': now_ms(), 'relays': relays, 'di': di, 'gates': gates}
+        write_log({
+            'type': 'ack' if req_id else 'status',
+            'gate': gates[0] if gates else '',
+            'gates': gates,
+            'device': mac,
+            'reqId': req_id,
+            'value': relays,
+            'di': di,
+            'topic': msg.topic,
+            'data': data,
+        })
+        return
+
+    # 2) 旧协议 ack/status：<TOPIC_PREFIX>/<gate>/ack|status
     parts = msg.topic.split('/')
     gate = parts[-2] if len(parts) >= 2 else ''
     kind = parts[-1] if parts else ''
     write_log({'type': 'ack' if kind == 'ack' else 'status', 'gate': gate, 'topic': msg.topic, 'data': data})
-    # 唤醒正在同步等回执的请求
-    if kind == 'ack' and isinstance(data, dict) and data.get('reqId'):
-        with _ack_lock:
-            ev = _ack_waiters.get(data.get('reqId'))
-        if ev:
-            ev['ok'] = bool(data.get('ok', True))
-            ev['set'].set()
+    if kind == 'ack' and data.get('reqId'):
+        _wake_waiter(data.get('reqId'), bool(data.get('ok', True)), data)
 
 
 client.on_connect = on_connect
@@ -137,18 +247,25 @@ def mqtt_connect_loop():
 
 
 def publish_open(gate, bay, req_id, source, user_id):
-    payload = {
-        'cmd': 'open',
-        'gate': gate,
-        'bay': bay,
-        'reqId': req_id,
-        'ts': now_ms(),
-        'source': source,
-    }
-    if user_id:
-        payload['user'] = user_id
-    topic = f'{TOPIC_PREFIX}/{gate}/cmd'
-    info = client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1)
+    dev = DEVICES.get(gate)
+    if dev:
+        # 科星 CX-6102E：点动继电器（毫秒）9CDDDD，C 固定 1，如 1000ms → 911000；res 由设备原样带回
+        res = new_res_code(req_id)
+        payload = {dev['relay']: '91' + str(PULSE_MS).zfill(4), 'res': res}
+        topic = DEVICE_TOPIC_SET.format(mac=dev['mac'])
+    else:
+        payload = {
+            'cmd': 'open',
+            'gate': gate,
+            'bay': bay,
+            'reqId': req_id,
+            'ts': now_ms(),
+            'source': source,
+        }
+        if user_id:
+            payload['user'] = user_id
+        topic = f'{TOPIC_PREFIX}/{gate}/cmd'
+    info = client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=False)
     ok = (info.rc == mqtt.MQTT_ERR_SUCCESS)
     if ok:
         try:
@@ -188,9 +305,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split('?')[0]
         if path == '/health':
+            now = now_ms()
+            devs = []
+            for g in sorted(DEVICES.keys()):
+                d = DEVICES[g]
+                st = device_state.get(d['mac']) or {}
+                last = st.get('lastSeen') or 0
+                devs.append({
+                    'gate': g, 'mac': d['mac'], 'relay': d['relay'],
+                    'online': bool(last and now - last <= DEVICE_ONLINE_SEC * 1000),
+                    'lastSeen': last, 'relays': st.get('relays') or {}, 'di': st.get('di') or {},
+                })
             return self._send(200, {
-                'ok': True, 'ts': now_ms(), 'service': 'jingjie-gate-bridge',
+                'ok': True, 'ts': now, 'service': 'jingjie-gate-bridge',
                 'mqttConnected': mqtt_state['connected'], 'gates': sorted(GATES),
+                'pulseMs': PULSE_MS, 'devices': devs,
             })
         if path == '/api/logs':
             if not self._auth():
@@ -249,24 +378,32 @@ class Handler(BaseHTTPRequestHandler):
             write_log({'type': 'open', 'gate': gate, 'bay': bay, 'reqId': req_id, 'ok': False, 'error': 'unsupported action'})
             return self._send(400, {'code': 400, 'msg': 'unsupported action', 'reqId': req_id})
 
-        ok, topic, payload = publish_open(gate, bay, req_id, source, user_id)
-        ack = None
-        if ok and ACK_TIMEOUT_SEC > 0:
-            ev = {'set': threading.Event(), 'ok': None}
+        # 先登记回执等待者再发布，避免设备回执比登记更快（竞态）
+        ev = None
+        if ACK_TIMEOUT_SEC > 0:
+            ev = {'set': threading.Event(), 'ok': None, 'value': None}
             with _ack_lock:
                 _ack_waiters[req_id] = ev
+
+        ok, topic, payload = publish_open(gate, bay, req_id, source, user_id)
+        ack = None
+        ack_value = None
+        if ok and ev is not None:
             ev['set'].wait(ACK_TIMEOUT_SEC)
+            ack = ev['ok']
+            ack_value = ev.get('value')
+        if ev is not None:
             with _ack_lock:
                 _ack_waiters.pop(req_id, None)
-            ack = ev['ok']
 
         write_log({
             'type': 'open', 'gate': gate, 'bay': bay, 'reqId': req_id, 'source': source,
             'userId': user_id, 'ok': ok, 'topic': topic, 'payload': payload,
-            'ack': ack,
+            'ack': ack, 'value': ack_value,
         })
         return self._send(200 if ok else 502, {
-            'code': 0 if ok else 502, 'reqId': req_id, 'published': ok, 'topic': topic, 'ack': ack,
+            'code': 0 if ok else 502, 'reqId': req_id, 'published': ok, 'topic': topic,
+            'ack': ack, 'value': ack_value,
         })
 
 
@@ -274,7 +411,10 @@ def main():
     threading.Thread(target=mqtt_connect_loop, daemon=True).start()
     srv = ThreadingHTTPServer(('0.0.0.0', HTTP_PORT), Handler)
     print(f'[http] listening 0.0.0.0:{HTTP_PORT}', flush=True)
-    write_log({'type': 'start', 'httpPort': HTTP_PORT, 'topicPrefix': TOPIC_PREFIX, 'gates': sorted(GATES)})
+    write_log({
+        'type': 'start', 'httpPort': HTTP_PORT, 'topicPrefix': TOPIC_PREFIX, 'gates': sorted(GATES),
+        'devices': {g: d['mac'] + ':' + d['relay'] for g, d in DEVICES.items()}, 'pulseMs': PULSE_MS,
+    })
     srv.serve_forever()
 
 
