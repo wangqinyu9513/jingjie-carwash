@@ -1,59 +1,43 @@
 <view class="home page-wrap page-wrap--tabbar">
 
   <!-- ============ hero：绿色渐变头图 + 定位 + 插画 + 滚动公告 ============ -->
-  <view class="hero">
-    <view class="hero__hill1"></view>
-    <view class="hero__hill2"></view>
+  <view class="hv">
+    <view class="hv__hill1"></view>
+    <view class="hv__hill2"></view>
 
     <!-- 顶部定位（门店名/城市）+ 小程序胶囊位 -->
-    <view class="hero__top">
-      <view class="hero__loc" bindtap="goShopInfo">
-        <view class="hero__locico"></view>
+    <view class="hv__top">
+      <view class="hv__loc" bindtap="goShopInfo">
+        <view class="hv__locico"></view>
         <text>{{shop.city || '深圳'}}</text>
       </view>
-      <view class="hero__caps">
-        <text class="hero__capsdot">···</text>
-        <text class="hero__capssep"></text>
-        <text class="hero__capsdot">◎</text>
+      <view class="hv__caps">
+        <text class="hv__capsdot">···</text>
+        <text class="hv__capssep"></text>
+        <text class="hv__capsdot">◎</text>
       </view>
     </view>
 
     <!-- 文案（门店名与营业时间，可在「门店信息」里改） -->
-    <view class="hero__copy" bindtap="goShopInfo">
-      <view class="hero__copy-kicker">{{heroKicker}}</view>
-      <view class="hero__copy-title">{{heroTitle}}</view>
-      <view class="hero__copy-sub">{{heroSub}}</view>
+    <view class="hv__copy" bindtap="goShopInfo">
+      <view class="hv__copy-kicker">{{heroKicker}}</view>
+      <view class="hv__copy-title">
+        <view>{{heroTitleTop}}</view>
+        <view>{{heroTitleBottom}}</view>
+      </view>
+      <view class="hv__copy-sub">{{heroSub}}</view>
     </view>
 
-    <!-- 洗车液瓶插画 -->
-    <view class="hero__art">
-      <view class="hero__art-bottle">
-        <view class="bottle__cap"></view>
-        <view class="bottle__neck"></view>
-        <view class="bottle__lid"></view>
-        <view class="bottle__body">
-          <view class="bottle__band"></view>
-          <view class="bottle__bubble bottle__bubble--1"></view>
-          <view class="bottle__bubble bottle__bubble--2"></view>
-          <view class="bottle__bubble bottle__bubble--3"></view>
-          <view class="bottle__bubble bottle__bubble--4"></view>
-          <view class="bottle__label">净界</view>
-        </view>
-        <view class="bottle__handle"></view>
-      </view>
-      <view class="hero__art-dot hero__art-dot--1"></view>
-      <view class="hero__art-dot hero__art-dot--2"></view>
-      <view class="hero__art-dot hero__art-dot--3"></view>
-      <view class="hero__art-shadow"></view>
-    </view>
+    <!-- 洗车液瓶插画（定稿 SVG，样式里以背景图内联） -->
+    <view class="hv__art"></view>
 
     <!-- 滚动公告条（文案由店主在「门店信息 → 首页滚动公告」维护） -->
-    <view class="hero__notice" wx:if="{{tickerText}}" bindtap="goNoticeList">
-      <view class="hero__horn">
-        <view class="hero__hornico"></view>
+    <view class="hv__notice" wx:if="{{tickerText}}" bindtap="goNoticeList">
+      <view class="hv__horn">
+        <view class="hv__hornico"></view>
       </view>
-      <view class="hero__track">
-        <view class="hero__marq" style="transform: translateX({{tickerX}}px);">{{tickerText}}</view>
+      <view class="hv__track">
+        <view class="hv__marq" style="transform: translateX({{tickerX}}px);">{{tickerText}}</view>
       </view>
     </view>
   </view>
@@ -153,7 +137,10 @@
         bindtap="onBayTap"
       >
         <text class="bay__name">{{item.displayName}}</text>
-        <text class="bay__state">{{item.status === 'idle' ? '空闲' : (item.myBayId ? '使用中' : '占用')}}</text>
+        <view class="bay__state">
+          <view class="bay__dot"></view>
+          <text>{{item.status === 'idle' ? '空闲' : (item.myBayId ? '使用中' : '占用')}}</text>
+        </view>
       </view>
     </view>
 
@@ -163,27 +150,6 @@
         <view class="fee-row__ico"></view>
       </view>
       <view class="fee-row__text">{{feeText}}</view>
-    </view>
-  </view>
-
-  <!-- 服务项目（保留原业务：热门服务列表） -->
-  <view class="section-head">
-    <text class="section-title">服务项目</text>
-    <text class="section-more" bindtap="goServices">全部 ›</text>
-  </view>
-  <view class="card service" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="goServiceDetail">
-    <view class="row row--between">
-      <view class="flex1">
-        <view class="row">
-          <text class="t-title">{{item.name}}</text>
-          <text class="tag tag--accent ml12" wx:if="{{item.tags[0]}}">{{item.tags[0]}}</text>
-        </view>
-        <view class="t-sub mt8">{{item.desc}}</view>
-      </view>
-      <view class="service__price">
-        <text class="price__symbol">¥</text>
-        <text class="price__num">{{item.price}}</text>
-      </view>
     </view>
   </view>
 
