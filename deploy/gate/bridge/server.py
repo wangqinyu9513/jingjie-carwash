@@ -58,10 +58,14 @@ PULSE_MS = max(100, min(9999, int(os.environ.get('PULSE_MS', '1000'))))  # 点�
 DEVICE_ONLINE_SEC = int(os.environ.get('DEVICE_ONLINE_SEC', '180'))       # 最近一次上报在此时长内算在线
 DEVICE_TOPIC_SET = os.environ.get('DEVICE_TOPIC_SET', '/croxnet/{mac}/set')
 DEVICE_TOPIC_UPDATE = os.environ.get('DEVICE_TOPIC_UPDATE', '/croxnet/{mac}/update')
+DI_ACTIVE = str(os.environ.get('DI_ACTIVE', '1')).strip()          # 门磁触发时的开关量电平（1=闭合导通）
+STRICT_UNMAPPED = os.environ.get('STRICT_UNMAPPED', '1') != '0'     # 门未绑设备时直接拒绝（避免假成功）
 
 
 def parse_device_map(raw):
-    """'1=0090B2B90508:A01,2=0090B2B90508:A02' -> {gate: {'mac': '0090B2B90508', 'relay': 'A01'}}"""
+    """'1=0090B2B90508:A01:B01,2=0090B2B90508:A02:B02'
+    -> {gate: {'mac': '0090B2B90508', 'relay': 'A01', 'di': 'B01'}}
+    三段 gate=MAC:继电器[:门磁DI]；DI 可省略（省略则该门只做执行回执、不做门磁确认）。"""
     out = {}
     for part in (raw or '').split(','):
         part = part.strip()
@@ -69,11 +73,12 @@ def parse_device_map(raw):
             continue
         gate, spec = part.split('=', 1)
         gate = gate.strip()
-        mac_part, _, relay = spec.strip().partition(':')
-        mac = mac_part.replace('-', '').replace(':', '').strip().upper()
-        relay = (relay or 'A01').strip().upper()
+        segs = spec.strip().split(':')
+        mac = segs[0].replace('-', '').replace(':', '').strip().upper()
+        relay = (segs[1] if len(segs) > 1 and segs[1].strip() else 'A01').strip().upper()
+        di = (segs[2] if len(segs) > 2 else '').strip().upper()
         if gate and len(mac) == 12:
-            out[gate] = {'mac': mac, 'relay': relay}
+            out[gate] = {'mac': mac, 'relay': relay, 'di': di}
     return out
 
 
@@ -174,8 +179,17 @@ def _wake_waiter(req_id, ok, value):
         ev = _ack_waiters.get(str(req_id))
     if ev:
         ev['ok'] = ok
+        ev['ack'] = ok
         ev['value'] = value
         ev['set'].set()
+
+
+def _di_triggered(di, channel):
+    """门磁通道是否处于「门已打开」电平；channel 为空视为未接门磁"""
+    if not channel or not isinstance(di, dict):
+        return False
+    v = di.get(channel)
+    return v is not None and str(v).strip() == DI_ACTIVE
 
 
 def _unwrap_update(data):
@@ -212,10 +226,45 @@ def on_message(c, userdata, msg):
                 pend = _pending_res.pop(str(res), None)
             if pend:
                 req_id = pend['reqId']
-                _wake_waiter(req_id, True, data)
         relays = {k: v for k, v in data.items() if k.startswith('A') and k[1:].isdigit()}
         di = {k: v for k, v in data.items() if k.startswith('B') and k[1:].isdigit()}
         device_state[mac] = {'lastSeen': now_ms(), 'relays': relays, 'di': di, 'gates': gates}
+
+        # 1) 执行回执：res 对上等待者。配了门磁（:B01）的门要等门磁触发或超时才唤醒
+        req_door_opened = None
+        if req_id:
+            with _ack_lock:
+                w = _ack_waiters.get(req_id)
+                if w:
+                    w['ack'] = True
+                    w['value'] = relays
+                    w['di'] = di
+                    if w.get('di_channel'):
+                        if _di_triggered(di, w['di_channel']):
+                            w['doorOpened'] = True
+                            req_door_opened = True
+                            w['set'].set()
+                    else:
+                        w['set'].set()
+
+        # 2) 门磁触发：唤醒所有在等这台设备门磁的等待者（等价于「门确实开了」）
+        door_hits = []
+        if di:
+            with _ack_lock:
+                for rid, w in list(_ack_waiters.items()):
+                    if (w.get('mac') == mac and w.get('di_channel') and not w.get('doorOpened')
+                            and _di_triggered(di, w['di_channel'])):
+                        w['doorOpened'] = True
+                        w['di'] = di
+                        if w.get('ack'):
+                            w['set'].set()
+                        door_hits.append((rid, w.get('gate', '')))
+        for rid, hgate in door_hits:
+            write_log({
+                'type': 'door', 'gate': hgate, 'device': mac, 'reqId': rid,
+                'doorOpened': True, 'di': di, 'topic': msg.topic,
+            })
+
         write_log({
             'type': 'ack' if req_id else 'status',
             'gate': gates[0] if gates else '',
@@ -224,6 +273,7 @@ def on_message(c, userdata, msg):
             'reqId': req_id,
             'value': relays,
             'di': di,
+            'doorOpened': req_door_opened,
             'topic': msg.topic,
             'data': data,
         })
@@ -322,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
                 st = device_state.get(d['mac']) or {}
                 last = st.get('lastSeen') or 0
                 devs.append({
-                    'gate': g, 'mac': d['mac'], 'relay': d['relay'],
+                    'gate': g, 'mac': d['mac'], 'relay': d['relay'], 'diChannel': d.get('di') or '',
                     'online': bool(last and now - last <= DEVICE_ONLINE_SEC * 1000),
                     'lastSeen': last, 'relays': st.get('relays') or {}, 'di': st.get('di') or {},
                 })
@@ -330,6 +380,9 @@ class Handler(BaseHTTPRequestHandler):
                 'ok': True, 'ts': now, 'service': 'jingjie-gate-bridge',
                 'mqttConnected': mqtt_state['connected'], 'gates': sorted(GATES),
                 'pulseMs': PULSE_MS, 'devices': devs,
+                'ackTimeoutSec': ACK_TIMEOUT_SEC, 'diActive': DI_ACTIVE,
+                'strictUnmapped': STRICT_UNMAPPED,
+                'mappedGates': sorted(DEVICES.keys()),
             })
         if path == '/api/logs':
             if not self._auth():
@@ -387,21 +440,34 @@ class Handler(BaseHTTPRequestHandler):
         if action != 'open':
             write_log({'type': 'open', 'gate': gate, 'bay': bay, 'reqId': req_id, 'ok': False, 'error': 'unsupported action'})
             return self._send(400, {'code': 400, 'msg': 'unsupported action', 'reqId': req_id})
+        if gate not in DEVICES and STRICT_UNMAPPED:
+            # 该门还没有绑定控制器：直接拒绝，不能假装成功（避免「扣了钱门没开」/「白开门」）
+            write_log({'type': 'open', 'gate': gate, 'bay': bay, 'reqId': req_id, 'ok': False, 'error': 'gate not provisioned'})
+            return self._send(503, {'code': 503, 'msg': f'门 {gate} 尚未接入门禁控制器，请联系门店', 'reqId': req_id})
 
+        dev = DEVICES.get(gate)
         # 先登记回执等待者再发布，避免设备回执比登记更快（竞态）
         ev = None
         if ACK_TIMEOUT_SEC > 0:
-            ev = {'set': threading.Event(), 'ok': None, 'value': None}
+            ev = {
+                'set': threading.Event(), 'ok': None, 'ack': None, 'value': None,
+                'di': None, 'doorOpened': None, 'gate': gate,
+                'mac': dev['mac'] if dev else '', 'di_channel': (dev.get('di') if dev else '') or '',
+            }
             with _ack_lock:
                 _ack_waiters[req_id] = ev
 
         ok, topic, payload = publish_open(gate, bay, req_id, source, user_id)
         ack = None
         ack_value = None
+        door_opened = None
+        di_state = None
         if ok and ev is not None:
             ev['set'].wait(ACK_TIMEOUT_SEC)
-            ack = ev['ok']
+            ack = ev['ack']
             ack_value = ev.get('value')
+            door_opened = ev.get('doorOpened')
+            di_state = ev.get('di')
         if ev is not None:
             with _ack_lock:
                 _ack_waiters.pop(req_id, None)
@@ -409,11 +475,13 @@ class Handler(BaseHTTPRequestHandler):
         write_log({
             'type': 'open', 'gate': gate, 'bay': bay, 'reqId': req_id, 'source': source,
             'userId': user_id, 'ok': ok, 'topic': topic, 'payload': payload,
-            'ack': ack, 'value': ack_value,
+            'ack': ack, 'value': ack_value, 'doorOpened': door_opened, 'di': di_state,
+            'diChannel': (dev.get('di') if dev else '') or '',
         })
         return self._send(200 if ok else 502, {
             'code': 0 if ok else 502, 'reqId': req_id, 'published': ok, 'topic': topic,
-            'ack': ack, 'value': ack_value,
+            'ack': ack, 'ackEnabled': ACK_TIMEOUT_SEC > 0,
+            'doorOpened': door_opened, 'di': di_state, 'value': ack_value,
         })
 
 

@@ -597,7 +597,7 @@ async function doorOpen() {
 const GATE_BRIDGE = {
   url: (process.env.GATE_BRIDGE_URL || 'http://43.142.248.231:50000').replace(/\/+$/, ''),
   token: process.env.GATE_TOKEN || '',
-  timeoutMs: 8000,
+  timeoutMs: 15000, // 桥接同步等设备回执/门磁确认（ACK_TIMEOUT_SEC，默认 3s）
 }
 
 /** 扫码开门计费规则（2026-12-26 起：起步价 5 元含 5 分钟，超出 0.5 元/分钟） */
@@ -704,6 +704,40 @@ async function postGateBridge(path, body) {
     return { code: 502, msg: (e && e.message) || '门禁桥接请求失败' }
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/**
+ * 桥接返回是否代表「设备确实执行了开门」：
+ *   - 新桥接（ackEnabled=true）：要求 published 且 ack===true（设备回 res 回执）；设备离线/未执行 → ack=null → 不算成功
+ *   - 旧桥接（无 ackEnabled 字段）：兼容旧逻辑，published 即成功
+ * doorOpened 仅作门磁确认的审计字段：true=门磁确认门已开，false=超时门磁未触发，null=该门未接门磁
+ */
+function gateBridgeConfirmed(bridge) {
+  if (!(bridge && bridge.code === 0 && bridge.published)) return false
+  if (bridge.ackEnabled === true) return bridge.ack === true
+  return true
+}
+
+/** 开门失败时给用户的提示（区分门未接控制器 / 设备未响应 / 其它） */
+function gateBridgeFailMsg(bridge) {
+  if (bridge && bridge.code === 503 && bridge.msg) return bridge.msg
+  if (bridge && bridge.code === 0 && bridge.published && bridge.ackEnabled === true && bridge.ack !== true) {
+    return '门禁设备未响应（未扣款），请稍后重试'
+  }
+  return '开门指令发送失败，请稍后重试'
+}
+
+/** 写入 door_logs 的设备回执审计字段（云端审核记录） */
+function gateAuditFields(bridge) {
+  const b = bridge || {}
+  return {
+    ackEnabled: b.ackEnabled === true,
+    deviceAck: b.ack === undefined ? null : b.ack,
+    doorOpened: b.doorOpened === undefined ? null : b.doorOpened,
+    doorConfirmed: b.doorOpened === true,
+    deviceValue: b.value || null,
+    deviceDi: b.di || null,
   }
 }
 
@@ -977,7 +1011,7 @@ async function gateOpen(payload, user) {
     source,
     userId: user._id,
   })
-  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+  const opened = gateBridgeConfirmed(bridge)
 
   if (!opened) {
     // 下发失败：回滚（避免「状态/扣款变了但门没开」）
@@ -1013,10 +1047,10 @@ async function gateOpen(payload, user) {
     await db.collection(C.DOOR_LOGS).add({
       data: {
         _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
-        ok: false, error: errMsg, time: t,
+        ok: false, error: errMsg, time: t, ...gateAuditFields(bridge),
       },
     })
-    return fail(502, '开门指令发送失败，请稍后重试')
+    return fail(502, gateBridgeFailMsg(bridge))
   }
 
   const resp = {
@@ -1026,6 +1060,8 @@ async function gateOpen(payload, user) {
     mode,
     reqId,
     opened: true,
+    doorConfirmed: !!(bridge && bridge.doorOpened === true),
+    deviceAck: bridge && bridge.ack !== undefined ? bridge.ack : null,
     orderId: orderId || null,
     startFee: GATE_BILLING.startFee,
     freeSeconds: GATE_BILLING.freeSeconds,
@@ -1059,6 +1095,7 @@ async function gateOpen(payload, user) {
     data: {
       _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode, source, reqId,
       ok: true, topic: (bridge && bridge.topic) || '', timeFee: resp.timeFee, time: t,
+      ...gateAuditFields(bridge),
     },
   })
 
@@ -1170,7 +1207,7 @@ async function gateFinish(payload, user) {
   const bridge = await postGateBridge('/api/door/open', {
     gate: gateId, bayId, action: 'open', reqId, source: 'finish', userId: user._id,
   })
-  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+  const opened = gateBridgeConfirmed(bridge)
   if (!opened) {
     const errMsg = (bridge && bridge.msg) || '下发失败'
     await db
@@ -1178,11 +1215,11 @@ async function gateFinish(payload, user) {
       .add({
         data: {
           _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
-          source: 'finish', reqId, ok: false, error: errMsg, time: t,
+          source: 'finish', reqId, ok: false, error: errMsg, time: t, ...gateAuditFields(bridge),
         },
       })
       .catch(() => {})
-    return fail(502, '开门指令发送失败，请稍后重试')
+    return fail(502, gateBridgeFailMsg(bridge))
   }
 
   // 结算：只扣本次新增（超时费 + 附加服务）；起步价开门时已扣
@@ -1239,6 +1276,7 @@ async function gateFinish(payload, user) {
       _openid: user._openid, type: 'gate', userId: user._id, bayId, gateId, mode: 'finish',
       source: 'finish', reqId, ok: true, topic: (bridge && bridge.topic) || '',
       timeFee: overtimeFee, extrasAmount, totalPrice, payMethod: wxpayOrderId ? 'wxpay' : 'balance',
+      ...gateAuditFields(bridge),
       time: t,
     },
   })
@@ -1258,6 +1296,8 @@ async function gateFinish(payload, user) {
     payMethod: wxpayOrderId ? 'wxpay' : 'balance',
     reqId,
     opened: true,
+    doorConfirmed: !!(bridge && bridge.doorOpened === true),
+    deviceAck: bridge && bridge.ack !== undefined ? bridge.ack : null,
     orderId: orderId || null,
     startFee,
     freeSeconds: GATE_BILLING.freeSeconds,
@@ -2075,6 +2115,9 @@ function auditSummary(action, payload, result) {
   }
   push('orderId', p.orderId || d.orderId || d.id)
   push('bayId', p.bayId || d.bayId || p.bay)
+  push('gate', p.gate || d.gateId)
+  push('doorConfirmed', d.doorConfirmed === undefined ? undefined : d.doorConfirmed ? '是' : '否')
+  push('deviceAck', d.deviceAck === undefined || d.deviceAck === null ? undefined : d.deviceAck ? '是' : '否')
   push('carNo', p.carNo)
   push('serviceId', p.serviceId)
   push('amount', p.amount)
