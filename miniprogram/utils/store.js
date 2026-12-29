@@ -83,6 +83,14 @@ function seed() {
       notice: '首次到店请在「我的 - 登录」绑定车牌，开门更顺畅',
       ticker: '本店 24 小时营业 · 充值满 200 送 20 · 洗车工具免费使用，用完请放回原处',
       feeText: '前10分钟5元，超过10分钟0.5元每分钟计费',
+      rechargePlans: [
+        { amount: 100, gift: 0 },
+        { amount: 200, gift: 0 },
+        { amount: 300, gift: 0 },
+        { amount: 500, gift: 80 },
+        { amount: 1000, gift: 200 },
+        { amount: 2000, gift: 500 },
+      ],
       notices: [
         { id: 'n1', type: 'notice', title: '冬季洗车提醒', content: '室外温度低于 0℃ 时，请勿使用高压水枪冲洗车门密封条，避免结冰脱落。', time: t - 3600 * 1000 * 5, read: false },
         { id: 'n2', type: 'activity', title: '储值 500 送 80', content: '活动截止至本月末，赠送金额即时到账，不可提现、不可开票。', time: t - 3600 * 1000 * 26, read: false },
@@ -1523,6 +1531,19 @@ function adminBookingConfirm(bookingId) {
   return clone(b)
 }
 
+/** 取消预约（管理后台，本地版）：门店取消后用户端「我的预约」同步显示已取消 */
+function adminBookingCancel(bookingId) {
+  const db = read()
+  const b = (db.bookings || []).find((x) => (x.id || x._id) === bookingId)
+  if (!b) fail('BOOKING_NOT_FOUND', '预约不存在')
+  if (b.status === 'cancelled') fail('BOOKING_STATUS_INVALID', '该预约已取消，请勿重复操作')
+  b.status = 'cancelled'
+  b.cancelledAt = now()
+  logAdmin(db, 'booking.cancel', `门店取消预约 ${b.id || b._id}（${b.date || ''} ${b.time || ''}）`)
+  write(db)
+  return clone(b)
+}
+
 /** 删除预约（管理后台，本地版）：按 id 移除 */
 function adminBookingDelete(bookingId) {
   const db = read()
@@ -1619,12 +1640,74 @@ function recharge(p) {
   }
 }
 
-/** 充值赠送规则：500 送 80，1000 送 200，2000 送 500 */
+/* ---------------- 充值档位（2026-12-29：店主可在「门店管理 → 充值管理」设置固定金额与赠送金额） ---------------- */
+
+/** 默认充值档位（店主没设置过时使用） */
+const DEFAULT_RECHARGE_PLANS = [
+  { amount: 100, gift: 0 },
+  { amount: 200, gift: 0 },
+  { amount: 300, gift: 0 },
+  { amount: 500, gift: 80 },
+  { amount: 1000, gift: 200 },
+  { amount: 2000, gift: 500 },
+]
+
+/** 规整充值档位：金额 10~5000、赠送 0~本金、金额不可重复、最多 9 档；返回 null = 有非法项 */
+function sanitizeRechargePlans(list) {
+  if (!Array.isArray(list) || !list.length) return null
+  const out = []
+  const seen = {}
+  for (const raw of list) {
+    const amount = Math.round(Number(raw && raw.amount) * 100) / 100
+    const gift = Math.round(Number(raw && raw.gift) * 100) / 100
+    if (!Number.isFinite(amount) || amount < 10 || amount > 5000) return null
+    if (!Number.isFinite(gift) || gift < 0 || gift > amount) return null
+    if (seen[amount]) return null
+    seen[amount] = 1
+    out.push({ amount, gift })
+  }
+  if (out.length > 9) return null
+  return out.sort((a, b) => a.amount - b.amount)
+}
+
+/** 当前生效的充值档位（没设置过 → 默认档位） */
+function getRechargePlans() {
+  const db = read()
+  const plans = sanitizeRechargePlans((db.shop && db.shop.rechargePlans) || null)
+  return plans && plans.length ? plans : clone(DEFAULT_RECHARGE_PLANS)
+}
+
+/** 按充值金额匹配赠送：取「不超过该金额的最大档位」的赠送金额 */
+function giftOfAmount(plans, amount) {
+  let gift = 0
+  ;(plans || []).forEach((p) => {
+    if (amount >= Number(p.amount || 0)) gift = Number(p.gift || 0)
+  })
+  return gift
+}
+
+/** 充值赠送规则：按门店设置的充值档位计算 */
 function getGift(amount) {
-  if (amount >= 2000) return 500
-  if (amount >= 1000) return 200
-  if (amount >= 500) return 80
-  return 0
+  return giftOfAmount(getRechargePlans(), Number(amount) || 0)
+}
+
+/** 门店管理端：读取充值档位 */
+function adminRechargePlans() {
+  return clone(getRechargePlans())
+}
+
+/** 门店管理端：保存充值档位（本地演示版，仅校验后写入本机数据） */
+function saveRechargePlans(plans) {
+  if (!Array.isArray(plans) || !plans.length) fail('PLANS_INVALID', '至少设置 1 个充值档位')
+  if (plans.length > 9) fail('PLANS_INVALID', '最多设置 9 个充值档位')
+  const clean = sanitizeRechargePlans(plans)
+  if (!clean) fail('PLANS_INVALID', '金额需在 10~5000 元之间、赠送不超过本金、金额不能重复')
+  const db = read()
+  if (!db.shop) db.shop = {}
+  db.shop.rechargePlans = clean
+  logAdmin(db, 'recharge.plans.save', `设置充值档位：${clean.map((p) => `充${p.amount}送${p.gift}`).join(' / ')}`)
+  write(db)
+  return clone(clean)
 }
 
 /* ---------------------------- 消息 ---------------------------- */
@@ -2461,6 +2544,7 @@ module.exports = {
   bookingSlots,
   adminBookings,
   adminBookingConfirm,
+  adminBookingCancel,
   adminBookingDelete,
   getBookings,
   cancelBooking,
@@ -2468,6 +2552,9 @@ module.exports = {
   takeQueueNumber,
   recharge,
   getGift,
+  getRechargePlans,
+  adminRechargePlans,
+  saveRechargePlans,
   getMessages,
   markMessagesRead,
   getPhotos,

@@ -93,6 +93,8 @@
   z-index: 101;
   max-height: 88vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   box-sizing: border-box;
 }
 .sheet__bar {

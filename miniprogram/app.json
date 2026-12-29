@@ -70,6 +70,7 @@
         "notices/notices",
         "bookings/bookings",
         "services/services",
+        "recharge/recharge",
         "shop/shop"
       ]
     }

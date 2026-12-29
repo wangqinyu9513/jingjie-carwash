@@ -25,6 +25,8 @@ Page({
     tickerX: 0,
     balanceText: '0.00',
     giftBalanceText: '0.00',
+    // 底部公告框：取「公告管理」里排序最靠前的一条（无公告时回退到门店信息里的「门店公告」）
+    noticeList: [],
     washCountText: '已洗 0 次',
     nickName: '',
     avatarUrl: '',
@@ -104,8 +106,16 @@ Page({
       const gifts = summary.giftBalance || 0
       const profile = await db.getProfile(userId).catch(() => null)
       const avatar = (profile && profile.avatarUrl) || ''
+      const notices = Array.isArray(summary.notices) ? summary.notices : []
+      const shopNotice = (this.data.shop && this.data.shop.notice) || ''
+      const noticeList = notices.length
+        ? notices.map((n) => ({ title: n.title || '', content: n.content || '' }))
+        : shopNotice
+        ? [{ title: '门店公告', content: shopNotice }]
+        : []
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
+        noticeList,
         balanceText: util.money(summary.balance),
         giftBalanceText: util.money(gifts),
         washCountText: `已洗 ${summary.washCount || 0} 次`,

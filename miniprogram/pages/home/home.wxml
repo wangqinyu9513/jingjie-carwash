@@ -135,4 +135,18 @@
     <text class="fee-tip__arr">›</text>
   </view>
 
+  <!-- 公告框（2026-12-29：底部留白处补一块公告，内容取「公告管理」最新一条，点开看全部） -->
+  <view class="notice-box" wx:if="{{noticeList.length > 0}}" bindtap="goMessages">
+    <view class="notice-box__ico">
+      <view class="notice-box__horn"></view>
+    </view>
+    <view class="notice-box__body">
+      <view class="notice-box__head">
+        <text class="notice-box__label">门店公告</text>
+        <text class="notice-box__more">全部公告 ›</text>
+      </view>
+      <view class="notice-box__text">{{noticeList[0].title}}{{noticeList[0].content ? '：' + noticeList[0].content : ''}}</view>
+    </view>
+  </view>
+
 </view>

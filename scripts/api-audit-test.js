@@ -500,6 +500,20 @@ async function main() {
   const oDoc = coll('orders').get(ord.data._id)
   assert(oDoc && oDoc.balanceUsed === 39 && oDoc.giftUsed === 0 && oDoc.price === 39, '订单记录 balanceUsed=39 / giftUsed=0', oDoc && JSON.stringify([oDoc.balanceUsed, oDoc.giftUsed]))
 
+  // 订单详情权限（2026-12-29）：本人可看；门店核销（店员/店主）也能看；别的普通用户不可看
+  const ogSelf = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogSelf.code === 0 && ogSelf.data._id === ord.data._id, '本人可查看订单详情', ogSelf.code)
+  currentOpenid = 'oid_stranger'
+  const ogStranger = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogStranger.code === 403, '其他普通用户不能查看该订单详情（403）', ogStranger.code)
+  currentOpenid = 'oid_staff'
+  const ogStaff = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogStaff.code === 0 && ogStaff.data._id === ord.data._id, '店员（订单核销）可查看用户订单详情', ogStaff.code + ' ' + ogStaff.message)
+  currentOpenid = 'oid_owner'
+  const ogOwner = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogOwner.code === 0 && ogOwner.data._id === ord.data._id, '店主可查看用户订单详情', ogOwner.code + ' ' + ogOwner.message)
+  currentOpenid = 'oid_user'
+
   // 取消订单：39 退回储值余额
   const cancel = await api.main({ action: 'order.cancel', payload: { orderId: ord.data._id } })
   assert(cancel.code === 0, '取消订单成功')
@@ -889,6 +903,25 @@ async function main() {
   assert(bkDup.code === 409, '同一时段重复预约被拒（409）', bkDup.code)
 
 
+  // 门店取消预约（2026-12-29）：pending → cancelled，用户端「我的预约」同步变「已取消」
+  currentOpenid = 'oid_user'
+  const bkForCancel = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '14:00' } })
+  assert(bkForCancel.code === 0 && bkForCancel.data.status === 'pending', '再约一单用于测试门店取消', bkForCancel.code + ' ' + bkForCancel.message)
+  const bkCancelId = bkForCancel.data._id
+  currentOpenid = 'oid_staff'
+  const acStaff = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acStaff.code === 0 && acStaff.data.status === 'cancelled' && coll('bookings').get(bkCancelId).status === 'cancelled', '店员可取消预约（pending → cancelled）', JSON.stringify(acStaff))
+  const acAgain = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acAgain.code === 400 && /已取消/.test(acAgain.message || ''), '重复取消预约被拒（400）', acAgain.code + ' ' + acAgain.message)
+  const acNo = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'bk_not_exist' } })
+  assert(acNo.code === 404, '取消不存在的预约返回 404', acNo.code)
+  currentOpenid = 'oid_user'
+  const acUser = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acUser.code === 403, '普通用户不能调用管理端取消预约（403）', acUser.code)
+  const myBk = await api.main({ action: 'booking.list', payload: {} })
+  assert(myBk.code === 0 && myBk.data.some((x) => x._id === bkCancelId && x.status === 'cancelled'), '用户端预约列表里该单状态变 cancelled（前端显示已取消）', JSON.stringify(myBk.data && myBk.data.map((x) => x.status)))
+  coll('bookings').delete(bkCancelId)
+
   // 普通用户不能查后台预约
   const bkUser = await api.main({ action: 'admin.bookings', payload: {} })
   assert(bkUser.code === 403, '普通用户不能查后台预约管理（403）', bkUser.code)
@@ -1186,6 +1219,39 @@ async function main() {
   // 经纬度留空可为 null
   const shopClear = await api.main({ action: 'admin.shop.save', payload: { name: '净界自助洗车（新店）', latitude: '', longitude: '' } })
   assert(shopClear.code === 0 && coll('settings').get('shop').latitude === null && coll('settings').get('shop').longitude === null, '经纬度留空写为 null')
+
+  /* ========== 【19】充值档位（2026-12-29：店主在「门店管理 → 充值管理」设置固定金额 + 赠送） ========== */
+  section('【19】充值档位：用户端读取、店主保存、店员/用户无权改、非法档位被拒')
+  currentOpenid = 'oid_user'
+  const rpDefault = await api.main({ action: 'recharge.plans', payload: {} })
+  assert(rpDefault.code === 0 && rpDefault.data.plans.length === 6 && rpDefault.data.plans[3].amount === 500 && rpDefault.data.plans[3].gift === 80, '未配置时返回默认 6 档（500 送 80）', JSON.stringify(rpDefault.data))
+
+  currentOpenid = 'oid_staff'
+  const rpStaffSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpStaffSave.code === 403, '店员不能修改充值档位（403 仅店主）', rpStaffSave.code)
+  currentOpenid = 'oid_user'
+  const rpUserSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpUserSave.code === 403, '普通用户不能修改充值档位（403）', rpUserSave.code)
+
+  currentOpenid = 'oid_owner'
+  const rpSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 20 }, { amount: 100, gift: 0 }, { amount: 500, gift: 88 }] } })
+  assert(rpSave.code === 0 && rpSave.data.plans.length === 3 && rpSave.data.plans[0].amount === 100 && rpSave.data.plans[1].gift === 20 && rpSave.data.plans[2].gift === 88, '店主保存充值档位成功并按金额升序返回', JSON.stringify(rpSave.data))
+  assert(coll('settings').get('recharge_plans').plans.length === 3, '档位写入 settings.recharge_plans')
+
+  const rpGet = await api.main({ action: 'recharge.plans', payload: {} })
+  assert(rpGet.code === 0 && rpGet.data.plans.length === 3 && rpGet.data.plans[2].amount === 500 && rpGet.data.plans[2].gift === 88, '用户端读到新档位（充值页按此展示固定金额）', JSON.stringify(rpGet.data))
+  const rpAdminGet = await api.main({ action: 'admin.recharge.plans', payload: {} })
+  assert(rpAdminGet.code === 0 && rpAdminGet.data.plans.length === 3, '管理端读到新档位')
+
+  const rpLow = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 5, gift: 0 }] } })
+  assert(rpLow.code === 400, '充值金额低于 10 元被拒（400）', rpLow.code + ' ' + rpLow.message)
+  const rpGiftTooMuch = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 300 }] } })
+  assert(rpGiftTooMuch.code === 400, '赠送金额超过充值本金被拒（400）', rpGiftTooMuch.code + ' ' + rpGiftTooMuch.message)
+  const rpDup = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 0 }, { amount: 100, gift: 10 }] } })
+  assert(rpDup.code === 400 && /重复/.test(rpDup.message || ''), '档位金额重复被拒（400）', rpDup.code + ' ' + rpDup.message)
+  const rpEmpty = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [] } })
+  assert(rpEmpty.code === 400, '一个档位都不留被拒（400）', rpEmpty.code)
+  assert(coll('settings').get('recharge_plans').plans.length === 3, '被拒的非法档位不覆盖已保存配置')
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

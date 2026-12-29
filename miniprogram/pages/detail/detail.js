@@ -12,6 +12,7 @@ const DESC = {
 Page({
   data: {
     orderId: '',
+    fromAdmin: false,
     order: null,
     loading: true,
     statusLabel: '',
@@ -30,8 +31,11 @@ Page({
   },
 
   onLoad(options) {
-    // 兼容两种参数名：?id= 与 ?orderId=
-    this.setData({ orderId: options.id || options.orderId || '' })
+    // 兼容两种参数名：?id= 与 ?orderId=；admin=1 表示从「门店管理 → 订单核销」进入（隐藏用户端操作按钮）
+    this.setData({
+      orderId: options.id || options.orderId || '',
+      fromAdmin: options.admin === '1',
+    })
   },
 
   onShow() {

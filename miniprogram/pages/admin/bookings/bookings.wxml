@@ -62,6 +62,7 @@
       <text>预约提交时间 {{item.createdText}}</text>
       <view class="bk-card__ops">
         <text class="bk-card__confirm" wx:if="{{item.status === 'pending'}}" data-id="{{item.id}}" bindtap="onConfirm">确认</text>
+        <text class="bk-card__cancel" wx:if="{{item.status === 'pending' || item.status === 'confirmed'}}" data-id="{{item.id}}" bindtap="onCancel">取消</text>
         <text class="bk-card__del" wx:if="{{canDelete}}" data-id="{{item.id}}" bindtap="onDelete">删除</text>
       </view>
     </view>

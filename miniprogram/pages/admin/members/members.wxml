@@ -96,8 +96,8 @@
 </view>
 
 <!-- 会员详情弹层 -->
-<view class="mask" wx:if="{{current}}" bindtap="closeSheet"></view>
-<view class="sheet" wx:if="{{current}}" catchtouchmove="noop">
+<view class="mask" wx:if="{{current}}" bindtap="closeSheet" catchtouchmove="noop"></view>
+<view class="sheet" wx:if="{{current}}">
   <view class="sheet__bar"></view>
 
   <view class="sheet__head">

@@ -191,6 +191,28 @@ assertEqual(store.getGiftBalance('u_demo_001'), giftBeforeRecharge + 80, '赠送
 assertEqual(store.getBalance('u_demo_001') + store.getGiftBalance('u_demo_001'), balBeforeRecharge + giftBeforeRecharge + 580, '到账合计 580')
 expectThrow(() => store.recharge({ userId: 'u_demo_001', amount: -10 }), 'AMOUNT_INVALID', '负数充值被拒绝')
 
+// 门店自定义充值档位（2026-12-29）：改档位后赠送按新档位算，非法档位被拒
+const savedPlans = store.saveRechargePlans([{ amount: 800, gift: 150 }, { amount: 300, gift: 50 }])
+assert(savedPlans.length === 2 && savedPlans[0].amount === 300 && savedPlans[0].gift === 50, '保存充值档位成功并按金额升序')
+assertEqual(store.getGift(300), 50, '自定义档位：充 300 送 50')
+assertEqual(store.getGift(800), 150, '自定义档位：充 800 送 150')
+assertEqual(store.getGift(100), 0, '低于最低档位不赠送')
+assert(store.adminRechargePlans().length === 2, 'adminRechargePlans 返回已保存档位')
+expectThrow(() => store.saveRechargePlans([{ amount: 5, gift: 0 }]), 'PLANS_INVALID', '低于 10 元的档位被拒')
+expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: 200 }]), 'PLANS_INVALID', '赠送超过本金的档位被拒')
+expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: 0 }, { amount: 100, gift: 10 }]), 'PLANS_INVALID', '金额重复的档位被拒')
+expectThrow(() => store.saveRechargePlans([]), 'PLANS_INVALID', '空档位被拒')
+// 恢复默认档位，避免影响后续「充 500 送 80」等用例
+store.saveRechargePlans([
+  { amount: 100, gift: 0 },
+  { amount: 200, gift: 0 },
+  { amount: 300, gift: 0 },
+  { amount: 500, gift: 80 },
+  { amount: 1000, gift: 200 },
+  { amount: 2000, gift: 500 },
+])
+assertEqual(store.getGift(500), 80, '恢复默认档位后充 500 送 80')
+
 console.log('\n【9】预约与排队')
 // 预约现在要求绑定手机号：先不给手机号 → 应被拒绝
 expectThrow(
@@ -238,6 +260,18 @@ assert(abList.total >= 1 && abList.list[0].phone === '13800001111', 'adminBookin
 const delRes = store.adminBookingDelete(booking.id)
 assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
 expectThrow(() => store.adminBookingDelete(booking.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
+
+// 门店取消预约（2026-12-29）：门店取消后用户端「我的预约」显示已取消
+const bkForAdminCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '15:00' })
+const acRes = store.adminBookingCancel(bkForAdminCancel.id)
+assertEqual(acRes.status, 'cancelled', 'adminBookingCancel 门店取消预约成功')
+assertEqual(
+  store.getBookings('u_demo_001').find((b) => b.id === bkForAdminCancel.id).status,
+  'cancelled',
+  '门店取消后用户端预约状态为 cancelled（前端显示已取消）'
+)
+expectThrow(() => store.adminBookingCancel(bkForAdminCancel.id), 'BOOKING_STATUS_INVALID', '重复取消预约被拒')
+expectThrow(() => store.adminBookingCancel('bk_not_exist'), 'BOOKING_NOT_FOUND', '取消不存在的预约返回 BOOKING_NOT_FOUND')
 
 // —— 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），取消释放 ——
 const capDate = '2027-01-06'

@@ -113,6 +113,24 @@ Page({
     }
   },
 
+  /** 取消预约（员工/店主）：pending/confirmed → cancelled，用户端「我的预约」同步显示「已取消」 */
+  async onCancel(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id || this.cancelling) return
+    const yes = await util.confirm('取消后该时段名额会释放，用户端会显示「已取消」。确定取消这条预约吗？', '取消预约')
+    if (!yes) return
+    this.cancelling = true
+    try {
+      await db.adminBookingCancel(id)
+      util.toast('已取消，用户端显示已取消')
+      this.load()
+    } catch (err) {
+      util.toast((err && err.message) || '取消失败')
+    } finally {
+      this.cancelling = false
+    }
+  },
+
   /** 删除预约（仅店主）：清理无手机号的旧预约/失效预约 */
   async onDelete(e) {
     const id = e.currentTarget.dataset.id

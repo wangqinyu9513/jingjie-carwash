@@ -622,6 +622,41 @@ async function adminBookingConfirm(bookingId) {
   return store.adminBookingConfirm(bookingId)
 }
 
+/** 取消预约（管理后台：pending/confirmed → cancelled，用户端「我的预约」显示已取消） */
+async function adminBookingCancel(bookingId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.cancel', payload: { bookingId } })
+  }
+  return store.adminBookingCancel(bookingId)
+}
+
+/** 充值档位（用户端充值页展示的固定金额 + 赠送金额） */
+async function getRechargePlans() {
+  if (isCloud()) {
+    const res = await call('api', { action: 'recharge.plans' })
+    return (res && res.plans) || []
+  }
+  return store.getRechargePlans()
+}
+
+/** 管理端：读取充值档位 */
+async function adminRechargePlans() {
+  if (isCloud()) {
+    const res = await call('api', { action: 'admin.recharge.plans' })
+    return (res && res.plans) || []
+  }
+  return store.adminRechargePlans()
+}
+
+/** 管理端：保存充值档位（店主设置固定充值金额与赠送金额） */
+async function saveRechargePlans(plans) {
+  if (isCloud()) {
+    const res = await call('api', { action: 'admin.recharge.plans.save', payload: { plans } })
+    return (res && res.plans) || []
+  }
+  return store.saveRechargePlans(plans)
+}
+
 /** 删除预约（管理后台，仅店主；用于清理无手机号的旧预约） */
 async function adminBookingDelete(bookingId) {
   if (isCloud()) {
@@ -767,7 +802,11 @@ module.exports = {
   adminOrders,
   adminBookings,
   adminBookingConfirm,
+  adminBookingCancel,
   adminBookingDelete,
+  getRechargePlans,
+  adminRechargePlans,
+  saveRechargePlans,
   refundOrder,
   searchMembers,
   adjustBalance,

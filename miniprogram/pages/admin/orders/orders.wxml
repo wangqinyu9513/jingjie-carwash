@@ -90,8 +90,8 @@
 </view>
 
 <!-- 退款弹层：填写退款金额 + 原因 -->
-<view class="mask" wx:if="{{refund}}" bindtap="closeRefund"></view>
-<view class="sheet" wx:if="{{refund}}" catchtouchmove="noop">
+<view class="mask" wx:if="{{refund}}" bindtap="closeRefund" catchtouchmove="noop"></view>
+<view class="sheet" wx:if="{{refund}}">
   <view class="sheet__bar"></view>
   <view class="sheet__head">
     <view class="sheet__title">订单退款</view>

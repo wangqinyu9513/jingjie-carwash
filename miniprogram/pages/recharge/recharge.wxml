@@ -7,7 +7,7 @@
     <view class="recharge-hero__num">
       <text class="recharge-hero__symbol">¥</text>{{balanceText}}
     </view>
-    <view class="recharge-hero__gift">储值余额 · 赠送余额 ¥{{giftText}}</view>
+    <view class="recharge-hero__gift">储值余额 · 赠送余额 ¥{{giftBalanceText}}</view>
   </view>
 
   <!-- 金额档位 -->
@@ -25,20 +25,6 @@
       <view class="amount__num">¥{{item.value}}</view>
       <view class="amount__gift" wx:if="{{item.gift > 0}}">送 ¥{{item.gift}}</view>
       <view class="amount__gift is-none" wx:else>无赠送</view>
-    </view>
-  </view>
-
-  <!-- 自定义金额 -->
-  <view class="card card--tight">
-    <view class="row row--between">
-      <text class="t-sub">自定义金额</text>
-      <input
-        class="custom-input"
-        type="digit"
-        placeholder="最低 10 元"
-        value="{{customAmount}}"
-        bindinput="onCustom"
-      />
     </view>
   </view>
 

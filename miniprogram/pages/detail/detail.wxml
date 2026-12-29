@@ -96,18 +96,18 @@
     </view>
   </view>
 
-  <!-- 操作 -->
-  <view class="actions" wx:if="{{order.status === 'paid' || order.status === 'in_progress'}}">
+  <!-- 操作（门店管理端进来只查看，不显示用户端的开门/取消按钮） -->
+  <view class="actions" wx:if="{{!fromAdmin && (order.status === 'paid' || order.status === 'in_progress')}}">
     <!-- 洗车中的自助计时单不能直接取消，只能结束洗车（开门+结算） -->
     <view class="btn-ghost flex1" bindtap="onCancel" wx:if="{{!(isGate && order.status === 'in_progress')}}">取消订单</view>
     <view class="btn-primary flex1" bindtap="onPrimary">{{order.status === 'paid' ? '去开门' : '查看洗车'}}</view>
   </view>
 
-  <view class="actions" wx:if="{{order.status === 'done'}}">
+  <view class="actions" wx:if="{{!fromAdmin && order.status === 'done'}}">
     <view class="btn-primary flex1" bindtap="goHome">返回首页</view>
   </view>
 
-  <view class="actions" wx:if="{{order.status === 'cancelled'}}">
+  <view class="actions" wx:if="{{!fromAdmin && order.status === 'cancelled'}}">
     <view class="btn-primary flex1" bindtap="goWashAgain">重新下单</view>
   </view>
 

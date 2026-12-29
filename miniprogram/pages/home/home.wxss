@@ -435,3 +435,65 @@
   color: #98A49C;
   flex-shrink: 0;
 }
+
+/* ================= 7. 公告框（底部留白处，2026-12-29 新增） ================= */
+.notice-box {
+  display: flex;
+  align-items: center;
+  margin: 14rpx 28rpx 0;
+  padding: 0 22rpx;
+  height: 128rpx;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border-radius: 32rpx;
+  box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
+}
+.notice-box__ico {
+  flex-shrink: 0;
+  width: 60rpx;
+  height: 60rpx;
+  margin-right: 16rpx;
+  border-radius: 50%;
+  background: #FDEBD3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.notice-box__horn {
+  width: 32rpx;
+  height: 32rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B4661F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10v4a1 1 0 0 0 1 1h2l4 3V6L7 9H5a1 1 0 0 0-1 1z'/%3E%3Cpath d='M15 9.5a3 3 0 0 1 0 5'/%3E%3Cpath d='M17.6 7a6 6 0 0 1 0 10'/%3E%3C/svg%3E");
+}
+.notice-box__body {
+  flex: 1;
+  min-width: 0;
+}
+.notice-box__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.notice-box__label {
+  font-size: 22rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  color: #1F2A22;
+}
+.notice-box__more {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  color: #98A49C;
+}
+.notice-box__text {
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  line-height: 1.45;
+  color: #5F6C63;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

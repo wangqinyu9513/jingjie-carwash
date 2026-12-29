@@ -149,6 +149,8 @@ const READ_ONLY_ACTIONS = new Set([
   'admin.member.logs',
   'admin.analytics.overview',
   'member.analytics.report',
+  'recharge.plans',
+  'admin.recharge.plans',
 ])
 
 /* ------------------------------ 登录 ------------------------------ */
@@ -369,8 +371,9 @@ async function orderGet(payload, user) {
   if (!orderId) return fail(400, '缺少订单号')
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
-  // 越权校验：只能查看自己的订单
-  if (res.data._openid !== user._openid) return fail(403, '无权查看该订单')
+  // 越权校验：用户只能看自己的订单；门店管理端（店主/店员）核销时要看订单详情，放行
+  const isStaff = user.role === 'owner' || user.role === 'staff'
+  if (res.data._openid !== user._openid && !isStaff) return fail(403, '无权查看该订单')
   return ok(res.data)
 }
 
@@ -1772,6 +1775,85 @@ async function balanceLogs(payload, user) {
   return ok(res.data)
 }
 
+/* ------------------------------ 充值档位（2026-12-29） ------------------------------ */
+
+/** 默认充值档位（店主没设置过时使用，与历史页面一致） */
+const DEFAULT_RECHARGE_PLANS = [
+  { amount: 100, gift: 0 },
+  { amount: 200, gift: 0 },
+  { amount: 300, gift: 0 },
+  { amount: 500, gift: 80 },
+  { amount: 1000, gift: 200 },
+  { amount: 2000, gift: 500 },
+]
+
+/**
+ * 规整充值档位：金额 10~5000、赠送 0~本金、金额不可重复、最多 9 档
+ * 返回 null = 有非法项（前端提示格式化，不做静默丢弃）
+ */
+function sanitizeRechargePlans(list) {
+  if (!Array.isArray(list) || !list.length) return null
+  const out = []
+  const seen = {}
+  for (const raw of list) {
+    const amount = Math.round(Number(raw && raw.amount) * 100) / 100
+    const gift = Math.round(Number(raw && raw.gift) * 100) / 100
+    if (!Number.isFinite(amount) || amount < 10 || amount > 5000) return null
+    if (!Number.isFinite(gift) || gift < 0 || gift > amount) return null
+    if (seen[amount]) return null
+    seen[amount] = 1
+    out.push({ amount, gift })
+  }
+  if (out.length > 9) return null
+  return out.sort((a, b) => a.amount - b.amount)
+}
+
+/** 当前生效的充值档位（没配置过 → 默认档位） */
+async function getRechargePlans() {
+  const res = await db.collection(C.SETTINGS).doc('recharge_plans').get().catch(() => ({ data: null }))
+  const plans = sanitizeRechargePlans(res && res.data && res.data.plans)
+  return plans && plans.length ? plans : DEFAULT_RECHARGE_PLANS
+}
+
+/** 按充值金额匹配赠送：取「不超过该金额的最大档位」的赠送金额 */
+function giftOfAmount(plans, amount) {
+  let gift = 0
+  ;(plans || []).forEach((p) => {
+    if (amount >= Number(p.amount || 0)) gift = Number(p.gift || 0)
+  })
+  return gift
+}
+
+/** 用户端读取充值档位（公开只读：充值页按这里的固定金额展示） */
+async function rechargePlans() {
+  const plans = await getRechargePlans()
+  return ok({ plans })
+}
+
+/** 门店管理端读取充值档位 */
+async function adminRechargePlans(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const plans = await getRechargePlans()
+  return ok({ plans })
+}
+
+/** 门店管理端保存充值档位（仅店主，改完用户端充值页即时生效） */
+async function adminRechargePlansSave(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const raw = payload && payload.plans
+  if (!Array.isArray(raw) || !raw.length) return fail(400, '至少设置 1 个充值档位')
+  if (raw.length > 9) return fail(400, '最多设置 9 个充值档位')
+  const plans = sanitizeRechargePlans(raw)
+  if (!plans) return fail(400, '金额需在 10~5000 元之间、赠送不超过本金、金额不能重复')
+  await db.collection(C.SETTINGS).doc('recharge_plans').set({
+    data: { plans, updatedAt: now() },
+  })
+  await audit(user, 'recharge.plans.save', `设置充值档位：${plans.map((p) => `充${p.amount}送${p.gift}`).join(' / ')}`)
+  return ok({ plans })
+}
+
 /**
  * 充值下单
  * ⚠️ 安全红线：前端绝不能直接改余额。
@@ -1783,7 +1865,9 @@ async function rechargeCreate(payload, user) {
   if (!amount || amount < 10) return fail(400, '单次充值最低 10 元')
   if (amount > 5000) return fail(400, '单次充值上限 5000 元')
 
-  const gift = amount >= 2000 ? 500 : amount >= 1000 ? 200 : amount >= 500 ? 80 : 0
+  // 赠送金额按「门店管理 → 充值管理」里配置的档位算（2026-12-29：不再写死在代码里）
+  const plans = await getRechargePlans()
+  const gift = giftOfAmount(plans, amount)
   const rechargeId = makeNo('RC')
 
   await db.collection(C.BALANCE_LOGS).add({
@@ -2407,6 +2491,26 @@ async function adminBookingConfirm(payload, user) {
   })
   await audit(user, 'booking.confirm', `确认预约 ${bookingId}（${b.date || ''} ${b.time || ''}）`)
   return ok({ bookingId, status: 'confirmed' })
+}
+
+/**
+ * 取消预约（管理后台：pending/confirmed → cancelled；店员/店主都可操作）
+ * 取消后用户端「我的预约」同步显示「已取消」，该时段名额释放
+ */
+async function adminBookingCancel(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { bookingId } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  const b = res.data
+  if (b.status === 'cancelled') return fail(400, '该预约已取消，请勿重复操作')
+  await db.collection(C.BOOKINGS).doc(bookingId).update({
+    data: { status: 'cancelled', cancelledAt: now(), cancelledBy: user._id || '' },
+  })
+  await audit(user, 'booking.cancel', `门店取消预约 ${bookingId}（${b.date || ''} ${b.time || ''}）`)
+  return ok({ bookingId, status: 'cancelled' })
 }
 
 /**
@@ -3270,6 +3374,7 @@ const ROUTES = {
   'queue.take': auth(queueTake),
   'balance.logs': auth(balanceLogs),
   'recharge.create': auth(rechargeCreate),
+  'recharge.plans': rechargePlans,
   'message.list': auth(messageList),
   'admin.notice.list': auth(adminNoticeList),
   'admin.notice.save': auth(adminNoticeSave),
@@ -3297,6 +3402,9 @@ const ROUTES = {
   'admin.orders': auth(adminOrders),
   'admin.bookings': auth(adminBookings),
   'admin.booking.confirm': auth(adminBookingConfirm),
+  'admin.booking.cancel': auth(adminBookingCancel),
+  'admin.recharge.plans': auth(adminRechargePlans),
+  'admin.recharge.plans.save': auth(adminRechargePlansSave),
   'admin.booking.delete': auth(adminBookingDelete),
   'admin.order.refund': auth(adminOrderRefund),
   'admin.members': auth(adminMembers),

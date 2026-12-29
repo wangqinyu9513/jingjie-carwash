@@ -97,3 +97,9 @@
   padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
 }
 .bk-card__confirm:active { opacity: .8; }
+
+.bk-card__cancel {
+  color: #5F6C63; background: #FFFFFF; border: 1rpx solid #E3E8E3; font-size: 24rpx; font-weight: 600;
+  padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
+}
+.bk-card__cancel:active { opacity: .8; }

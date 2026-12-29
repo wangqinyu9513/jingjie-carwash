@@ -79,8 +79,8 @@
 </view>
 
 <!-- 新建 / 编辑 弹层 -->
-<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet"></view>
-<view class="sheet" wx:if="{{sheet}}" catchtouchmove="noop">
+<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet" catchtouchmove="noop"></view>
+<view class="sheet" wx:if="{{sheet}}">
   <view class="sheet__bar"></view>
   <view class="sheet__head">
     <view class="sheet__title">{{form.id ? '编辑服务' : '新建服务'}}</view>
