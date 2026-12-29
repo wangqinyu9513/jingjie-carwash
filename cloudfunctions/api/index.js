@@ -1815,6 +1815,31 @@ function normalizeBookingSlot(time) {
 }
 
 /**
+ * 预约所属服务分类（2026-12-30）：
+ *   category 直接取；老数据没有时按项目 / serviceId / 服务名推断。
+ *   管理端「完成」弹层按该分类展示同类的全部服务项目。
+ */
+function bookingCategoryOf(b) {
+  if (!b) return 'car'
+  // 服务分类归一化：moto=摩托车服务 / other=其他服务 / 其余（car/self/manual/空）= 汽车服务
+  const norm = (raw) => {
+    const c = String(raw || '').toLowerCase()
+    if (c === 'moto' || c === 'motorcycle') return 'moto'
+    if (c === 'other' || c === 'addon') return 'other'
+    return 'car'
+  }
+  if (b.category) return norm(b.category)
+  const items = Array.isArray(b.items) ? b.items : []
+  const first = items[0] || {}
+  if (first.category) return norm(first.category)
+  const sid = String(b.serviceId || first.serviceId || '')
+  if (/moto|motor/i.test(sid)) return 'moto'
+  const text = [b.serviceName, first.name].filter(Boolean).join(' ')
+  if (/摩托|机车/.test(text)) return 'moto'
+  return 'car'
+}
+
+/**
  * 某时段是否已被占用：同一日期同一时段，只要有一单「门店已确认 / 进行中 / 已完成」就不可再约（置灰）。
  * 门店待确认（pending）不占名额 —— 等员工确认后才占用；取消类不占。
  */
@@ -1864,6 +1889,7 @@ async function bookingCreate(payload, user) {
     list.push({
       serviceId: id,
       name: svc.data.name,
+      category: svc.data.category || 'car',
       price: Number(svc.data.price) || 0,
       duration: Number(svc.data.duration) || 0,
       qty,
@@ -1872,6 +1898,8 @@ async function bookingCreate(payload, user) {
   const amount = Math.round(list.reduce((sum, x) => sum + x.price * x.qty, 0) * 100) / 100
   const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
   const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+  // 预约分类：取第一个项目的分类（管理端「完成」弹层按分类展示该分类全部服务）
+  const category = list[0].category || 'car'
 
   // 当天预约（2026-12-30：固定 3 个时段，同一日期同一时段门店已确认后不可再约）
   const dayRes = await db
@@ -1900,6 +1928,7 @@ async function bookingCreate(payload, user) {
     no: makeNo('YY'),
     serviceId: list[0].serviceId,
     serviceName,
+    category,
     items: list,
     amount,
     duration,
@@ -1925,7 +1954,7 @@ async function bookingList(payload, user) {
     .orderBy('createdAt', 'desc')
     .limit(50)
     .get()
-  return ok((res.data || []).map((b) => Object.assign({}, b, { no: bookingNoOf(b) })))
+  return ok((res.data || []).map((b) => Object.assign({}, b, { no: bookingNoOf(b), category: bookingCategoryOf(b) })))
 }
 
 /**
@@ -2737,6 +2766,8 @@ async function adminBookings(payload, user) {
       statusText: BOOKING_STATUS_TEXT[b.status] || '门店待确认',
       timeText: `${b.date || ''} ${b.time || ''}`.trim(),
       timeLabel: b.timeLabel || bookingSlotLabel(b.time),
+      // 预约分类（2026-12-30）：新单直接存 category；老数据按项目/服务名推断（弹层按分类展示服务）
+      category: b.category || bookingCategoryOf(b),
     })
   })
 
@@ -2908,6 +2939,7 @@ async function adminBookingFinish(payload, user) {
     list.push({
       serviceId: id,
       name: svc.data.name,
+      category: svc.data.category || 'car',
       price: Number(svc.data.price) || 0,
       duration: Number(svc.data.duration) || 0,
       qty,
@@ -4066,7 +4098,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.1', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261230.2', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

@@ -51,6 +51,7 @@ Page({
     orders: [],
     shownOrders: [],
     bookings: [],
+    bookingInOrders: 0,
     heroSubOrders: '',
     heroSubBookings: '',
   },
@@ -120,19 +121,22 @@ Page({
         serving: 'warn',
         done: 'ok',
       }
-      const mappedBookings = (bookings || []).map((b) => {
-        const st = b.status || 'pending'
-        const cancelled = st === 'cancelled' || st === 'shop_cancelled'
-        return {
-          ...b,
-          noText: util.bookingNo(b),
-          timeText: util.bookingTimeText(b),
-          statusLabel: BOOKING_LABEL[st] || '门店待确认',
-          statusTag: BOOKING_TAG[st] || 'warn',
-          canCancelBooking: st === 'pending' || st === 'confirmed',
-          priceText: util.money(b.amount || 0),
-        }
-      })
+      const mappedBookings = (bookings || [])
+        // 已转为订单的预约（serving 进行中 / done 已完成）不再留在「我的预约」，
+        // 它们已生成 wash 订单，用户到「洗车订单」里查看（2026-12-30）
+        .filter((b) => b.status !== 'serving' && b.status !== 'done')
+        .map((b) => {
+          const st = b.status || 'pending'
+          return {
+            ...b,
+            noText: util.bookingNo(b),
+            timeText: util.bookingTimeText(b),
+            statusLabel: BOOKING_LABEL[st] || '门店待确认',
+            statusTag: BOOKING_TAG[st] || 'warn',
+            canCancelBooking: st === 'pending' || st === 'confirmed',
+            priceText: util.money(b.amount || 0),
+          }
+        })
       const ongoing = mappedOrders.filter(
         (o) => o.status === 'paid' || o.status === 'in_progress' || o.status === 'unpaid'
       ).length
@@ -146,6 +150,8 @@ Page({
         {
           orders: mappedOrders,
           bookings: mappedBookings,
+          // 已转成订单的预约（进行中/已完成）数量：模板提示去「洗车订单」查看（2026-12-30）
+          bookingInOrders: (bookings || []).filter((b) => b.status === 'serving' || b.status === 'done').length,
           heroSubOrders: `${mappedOrders.length} 笔订单${ongoing ? ` · ${ongoing} 笔进行中` : ''} · 累计消费 ¥${util.money(spent)}`,
           heroSubBookings: `${mappedBookings.length} 个预约${pendingBooking ? ` · ${pendingBooking} 个待确认` : ''}${confirmed ? ` · ${confirmed} 个已确认` : ''}`,
         },

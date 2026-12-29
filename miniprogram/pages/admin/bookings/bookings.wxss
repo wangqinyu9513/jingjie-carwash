@@ -137,3 +137,16 @@
 .f-row__value { font-size: 24rpx; color: #5F6C63; }
 .f-sheet__foot { display: flex; gap: 16rpx; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom)); background: #FFFFFF; }
 .f-sheet__btn { flex: 1; }
+
+/* 完成弹层：分类服务清单 + 步进器（2026-12-30） */
+.f-item__head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-bottom: 12rpx; }
+.f-item__head .f-item__name { margin-bottom: 0; }
+.f-item__price { font-size: 24rpx; color: #7A877F; flex-shrink: 0; }
+.f-item__row--stepper { justify-content: flex-end; }
+.f-step { display: flex; align-items: center; gap: 18rpx; }
+.f-step__btn { width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center; border-radius: 50%; font-size: 32rpx; font-weight: 600; }
+.f-step__btn--minus { background: #F1F2EF; color: #5F6C63; }
+.f-step__btn--minus.is-off { opacity: .35; }
+.f-step__btn--plus { background: #8FA85A; color: #FFFFFF; }
+.f-step__num { min-width: 40rpx; text-align: center; font-size: 28rpx; color: #C8D2C8; }
+.f-step__num.is-on { color: #1F2A22; font-weight: 700; }

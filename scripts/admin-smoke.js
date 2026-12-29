@@ -192,6 +192,46 @@ async function run() {
     check(p.data.status === 'all' && p.data.list.length >= 1, '切到「全部」可看到提醒')
   }
 
+  console.log('\n【3.2】预约管理 pages/admin/bookings')
+  {
+    const p = loadPage('bookings/bookings.js')
+    await p.onLoad()
+    await p.load()
+    check(p.data.ready === true, '店主进入预约管理页可渲染')
+    check(Array.isArray(p.data.list) && p.data.tabs.length === 6, '预约页 6 个状态 Tab（含进行中/已完成）')
+    check(p.data.list.every((b) => typeof b.category === 'string'), '列表每项带预约分类 category')
+    // 完成弹层：catalog 按分类展示该分类全部服务，预约项目默认已选
+    const store = require(path.resolve(__dirname, '../miniprogram/utils/store.js'))
+    const db0 = store.read()
+    db0.users['u_demo_001'] = Object.assign({}, db0.users['u_demo_001'], { phone: '13800001111' })
+    store.write(db0)
+    let bk = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_moto_self', date: '2027-02-01', time: '08:00' })
+    store.adminBookingConfirm(bk.id)
+    store.adminBookingStart(bk.id)
+    await p.load()
+    const item = p.data.list.find((x) => x.category === 'moto')
+    check(!!item && item.status === 'serving', '摩托车预约显示为进行中（serving）')
+    await p.onFinish({ currentTarget: { dataset: { id: item.id } } })
+    await new Promise((r) => setTimeout(r, 30))
+    check(!!p.data.finish && Array.isArray(p.data.finish.catalog), '点完成弹出弹层并带同分类服务清单 catalog')
+    check(p.data.finish.catalog.length === 2 && p.data.finish.catalog.every((s) => s.name.indexOf('摩托') >= 0), '弹层展示该分类全部摩托车服务（2 个）')
+    check(p.data.finish.catalog.find((s) => s.serviceId === 'svc_moto_self').qtySelected === 1, '预约项目默认已添加（qty=1）')
+    check(p.data.finish.catalog.find((s) => s.serviceId === 'svc_moto_manual').qtySelected === 0, '同分类其它项目默认未选（可点 + 添加）')
+    // 点 + 添加人工精洗 → 合计 15 + 35 = 50
+    p.onFinishQty({ currentTarget: { dataset: { id: 'svc_moto_manual', delta: 1 } } })
+    check(p.data.finish.amount === 50 && p.data.finish.catalog.find((s) => s.serviceId === 'svc_moto_manual').qtySelected === 1, '点 + 添加同分类服务 → 合计更新为 50')
+    // 点 − 移掉原项目 → 只剩人工精洗 35
+    p.onFinishQty({ currentTarget: { dataset: { id: 'svc_moto_self', delta: -1 } } })
+    check(p.data.finish.amount === 35 && p.data.finish.catalog.find((s) => s.serviceId === 'svc_moto_self').qtySelected === 0, '点 − 移除预约原项目 → 合计 35')
+    p.closeFinish()
+    check(p.data.finish === null, '关闭弹层清空 finish')
+    // 清理本段造的预约与订单（避免影响后面订单页的金额统计）
+    const db1 = store.read()
+    db1.orders = (db1.orders || []).filter((o) => o.bookingId !== bk.id)
+    db1.bookings = (db1.bookings || []).filter((x) => x.id !== bk.id)
+    store.write(db1)
+  }
+
   console.log('\n【4】订单核销 pages/admin/orders')
   {
     const p = loadPage('orders/orders.js')

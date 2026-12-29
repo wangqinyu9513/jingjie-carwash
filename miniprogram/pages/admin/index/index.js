@@ -51,7 +51,7 @@ Page({
     try {
       const r = await db.apiVersion()
       const v = (r && r.version) || '未知'
-      if (v !== '20261230.1') {
+      if (v !== '20261230.2') {
         util.showDeployGuide(null, v)
       }
     } catch (e) {

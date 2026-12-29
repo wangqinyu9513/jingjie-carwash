@@ -1119,6 +1119,32 @@ async function main() {
   coll('bookings').delete(bFlow.data._id)
   coll('bookings').delete(bFlow2.data._id)
 
+  // 预约分类（2026-12-30）：预约记录服务分类，完成时可按分类改项目（默认预约项目，可增删）
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 300, giftBalance: 0 }))
+  coll('services').set('svc_moto_self', { _id: 'svc_moto_self', name: '摩托车自助精洗', category: 'moto', price: 15, duration: 15, status: 'on', sort: 6 })
+  coll('services').set('svc_moto_manual', { _id: 'svc_moto_manual', name: '摩托车人工精洗', category: 'moto', price: 35, duration: 25, status: 'on', sort: 7 })
+  currentOpenid = 'oid_user'
+  const bkMoto = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_moto_self', date: '2027-01-21', time: '08:00' } })
+  assert(bkMoto.code === 0 && bkMoto.data.category === 'moto', '摩托车预约记录 category=moto（弹层展示全部摩托车服务）', JSON.stringify(bkMoto.data && { category: bkMoto.data.category, items: bkMoto.data.items }))
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bkMoto.data._id } })
+  const stMoto = await api.main({ action: 'admin.booking.start', payload: { bookingId: bkMoto.data._id } })
+  assert(stMoto.code === 0 && !coll('orders').get(stMoto.data.orderId).gateBilling, '预约生成的订单不计洗车时长（无 gateBilling）')
+  // 电话沟通后改项目：删掉原项目，改做人工精洗 + 2 次自助精洗 = 65
+  const finMoto = await api.main({
+    action: 'admin.booking.finish',
+    payload: { bookingId: bkMoto.data._id, items: [{ serviceId: 'svc_moto_manual', qty: 1 }, { serviceId: 'svc_moto_self', qty: 2 }], cashAmount: 0 },
+  })
+  assert(finMoto.code === 0 && finMoto.data.amount === 65 && finMoto.data.serviceName === '摩托车人工精洗 + 摩托车自助精洗×2', '完成时按分类改项目：合计 65、服务名拼接正确', JSON.stringify(finMoto).slice(0, 250))
+  assert(finMoto.data.balancePaid === 65 && coll('users').get('u_user').balance === 235, '改项目后余额优先扣 65（300 → 235）', JSON.stringify([finMoto.data.balancePaid, coll('users').get('u_user').balance]))
+  const oMoto = coll('orders').get(stMoto.data.orderId)
+  assert(oMoto.items.length === 2 && oMoto.items[0].serviceId === 'svc_moto_manual', '订单 items 记录实际做的 2 个项目（原自助项目被替换）', JSON.stringify(oMoto.items))
+  coll('orders').delete(stMoto.data.orderId)
+  coll('bookings').delete(bkMoto.data._id)
+  coll('services').delete('svc_moto_self')
+  coll('services').delete('svc_moto_manual')
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 0, giftBalance: 0 }))
+
   // 老数据（预约记录里没存 phone）：回查 users 补手机号；admin.summary 带预约计数
   const d0 = new Date()
   d0.setHours(0, 0, 0, 0)
@@ -1429,7 +1455,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.1' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261230.2' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })

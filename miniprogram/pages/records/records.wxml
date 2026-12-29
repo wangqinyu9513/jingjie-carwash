@@ -100,6 +100,10 @@
 
   <!-- ============ 预约 ============ -->
   <block wx:if="{{tab === 'bookings'}}">
+    <!-- 已开始服务的预约会转成洗车订单（2026-12-30），这里提示一下去处 -->
+    <view class="bk-moved" wx:if="{{bookingInOrders > 0}}">
+      <text class="t-tiny">有 {{bookingInOrders}} 个预约已开始服务 / 完成，已生成洗车订单，请到「洗车订单」查看</text>
+    </view>
     <view class="card order" wx:for="{{bookings}}" wx:key="id">
       <view class="row row--between">
         <view class="row">

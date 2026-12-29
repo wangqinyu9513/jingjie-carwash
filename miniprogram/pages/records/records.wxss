@@ -163,3 +163,13 @@
 .ml12 {
   margin-left: 12rpx;
 }
+
+/* 已开始服务的预约已转订单：顶部提示去「洗车订单」查看（2026-12-30） */
+.bk-moved {
+  margin: 0 0 16rpx;
+  padding: 16rpx 24rpx;
+  background: #F6F2E4;
+  border-radius: 16rpx;
+  color: #8A7A4E;
+  line-height: 1.5;
+}

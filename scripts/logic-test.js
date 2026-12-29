@@ -278,6 +278,9 @@ assertEqual(booking.no.length, 13, '预约号长度 = 13（与订单号 JJ… �
 assert(/^JJ[0-9A-Z]{11}$/.test('JJ' + booking.no.slice(2)), '预约号换 JJ 前缀即为等长订单号格式')
 assertEqual(booking.status, 'pending', '新建预约状态为「门店待确认」')
 assertEqual(booking.timeLabel, '08:00-12:00', '时段显示为 08:00-12:00')
+// 2026-12-30：预约记录服务分类（管理端「完成」弹层按分类展示该分类全部服务）
+assertEqual(booking.category, 'car', '预约记录服务分类 category=car（汽车服务）')
+assertEqual(booking.items[0].category, 'car', '预约项目带 category 字段')
 assertEqual(store.getBookings('u_demo_001').length, 2, '预约列表 2 条（含演示数据）')
 
 // 管理端预约列表：六态文案 + 员工确认后 → confirmed
@@ -296,6 +299,7 @@ expectThrow(() => store.adminBookingConfirm('bk_not_exist'), 'BOOKING_NOT_FOUND'
 const startRes = store.adminBookingStart(booking.id)
 assertEqual(startRes.status, 'serving', '「开始」后预约状态变进行中（serving）')
 assert(!!startRes.orderId, '「开始」同时生成一笔订单', { orderId: startRes.orderId })
+assertEqual(!!store.getOrder(startRes.orderId).gateBilling, false, '预约生成的订单不计洗车时长（无 gateBilling）')
 assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'serving', '用户端我的预约显示进行中')
 expectThrow(() => store.adminBookingStart(booking.id), 'BOOKING_STATUS_INVALID', '重复「开始」被拒')
 
@@ -305,6 +309,29 @@ assertEqual(finishRes.status, 'done', '「完成」后预约状态变已完成�
 assertEqual(finishRes.bookingId, booking.id, '完成接口返回预约号')
 assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'done', '用户端我的预约显示已完成')
 expectThrow(() => store.adminBookingFinish({ bookingId: booking.id }), 'BOOKING_STATUS_INVALID', '已完成预约不能再次完成')
+
+// 完成时按分类改项目（2026-12-30）：默认按预约项目，可增删/更换同分类服务项目
+const finDate = '2027-01-20'
+store.upsertUser({ id: 'u_fin', phone: '13800009999', balance: 200, giftBalance: 0 })
+const finBk = store.createBooking({ userId: 'u_fin', serviceId: 'svc_moto_self', date: finDate, time: '08:00' })
+assertEqual(finBk.category, 'moto', '摩托车预约分类 moto')
+store.adminBookingConfirm(finBk.id)
+store.adminBookingStart(finBk.id)
+// 电话沟通后：删掉原项目，改做「摩托车人工精洗」(35) + 2 次「摩托车自助精洗」(15*2)
+const finEdit = store.adminBookingFinish({
+  bookingId: finBk.id,
+  items: [
+    { serviceId: 'svc_moto_manual', qty: 1 },
+    { serviceId: 'svc_moto_self', qty: 2 },
+  ],
+  cashAmount: 0,
+})
+assertEqual(finEdit.amount, 65, '完成时改项目后合计 65（35 + 15×2）')
+assertEqual(finEdit.serviceName, '摩托车人工精洗 + 摩托车自助精洗×2', '完成时改项目的服务名拼接正确')
+const finOrder = store.getOrder(store.getBookings('u_fin').find((b) => b.id === finBk.id).orderId)
+assertEqual(finOrder.items.length, 2, '订单 items 记录实际做的 2 个项目')
+assertEqual(finOrder.items[0].serviceId, 'svc_moto_manual', '订单第一项为更换后的摩托车人工精洗')
+assertEqual(store.getBalance('u_fin'), 135, '余额优先扣 65 → 135')
 
 // 预约取消：用户取消 → cancelled；门店取消 → shop_cancelled
 const bkForUserCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '12:00' })

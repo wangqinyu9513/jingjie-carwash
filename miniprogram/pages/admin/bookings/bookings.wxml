@@ -93,15 +93,23 @@
       <text class="f-sheet__close" bindtap="closeFinish">×</text>
     </view>
     <scroll-view scroll-y class="f-sheet__body">
-      <view class="t-tiny f-sheet__tip">本次实际服务项目（可修改数量/金额），完成后余额优先扣款，余额不足部分请填写现场实付金额（门店收款码）。</view>
-      <view class="f-item" wx:for="{{finish.items}}" wx:key="index">
-        <view class="f-item__name">{{item.name || '服务项目'}}</view>
-        <view class="f-item__row">
-          <text class="f-item__label">单价 ¥</text>
-          <input class="f-input f-input--sm" type="digit" value="{{item.price}}" data-index="{{index}}" data-field="price" bindinput="onFinishField" />
-          <text class="f-item__label">数量</text>
-          <input class="f-input f-input--sm" type="number" value="{{item.qty}}" data-index="{{index}}" data-field="qty" bindinput="onFinishField" />
+      <view class="t-tiny f-sheet__tip">按预约分类展示全部服务（{{finish.category === 'moto' ? '摩托车服务' : finish.category === 'other' ? '其他服务' : '汽车服务'}}），预约的项目已默认添加；用户电话沟通需追加/更换时可直接点 + / − 调整。</view>
+      <view class="f-item" wx:for="{{finish.catalog}}" wx:key="serviceId" wx:if="{{finish.catalog.length}}">
+        <view class="f-item__head">
+          <text class="f-item__name">{{item.name}}</text>
+          <text class="f-item__price">¥{{item.price}} / {{item.duration}} 分钟</text>
         </view>
+        <view class="f-item__row f-item__row--stepper">
+          <view class="f-step">
+            <view class="f-step__btn f-step__btn--minus {{item.qtySelected > 0 ? '' : 'is-off'}}" data-id="{{item.serviceId}}" data-delta="-1" bindtap="onFinishQty">−</view>
+            <text class="f-step__num {{item.qtySelected > 0 ? 'is-on' : ''}}">{{item.qtySelected}}</text>
+            <view class="f-step__btn f-step__btn--plus" data-id="{{item.serviceId}}" data-delta="1" bindtap="onFinishQty">+</view>
+          </view>
+        </view>
+      </view>
+      <view class="f-item" wx:if="{{!finish.catalog.length}}">
+        <view class="f-item__name">{{finish.serviceName || '服务项目'}}</view>
+        <view class="t-tiny">该分类暂无其它服务项目，按预约时选择的项目计费。</view>
       </view>
       <view class="f-sum">
         <text>服务合计</text>

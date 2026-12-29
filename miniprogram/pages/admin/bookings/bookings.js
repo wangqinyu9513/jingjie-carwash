@@ -65,6 +65,11 @@ Page({
           time: b.time || '',
           timeLabel: b.timeLabel || util.bookingSlotLabel(b.time),
           serviceName: b.serviceName || '',
+          // 预约分类（2026-12-30 新单有 category；老数据按 serviceId / 服务名 / 项目分类推断）
+          category: this.inferBookingCategory(b),
+          // 预约时选的项目（「完成」弹层默认按这些项目预选，2026-12-30）
+          items: Array.isArray(b.items) ? b.items : [],
+          orderId: b.orderId || '',
           amountText: util.money(b.amount || 0),
           cashText: util.money(b.cashPaid || 0),
           balanceText: util.money(b.balancePaid || 0),
@@ -82,6 +87,32 @@ Page({
     } catch (e) {
       util.toast(e.message || '加载失败')
     }
+  },
+
+  /** 服务分类归一化：moto=摩托车服务 / other=其他服务 / 其余（car/self/manual/空）= 汽车服务 */
+  normCategory(raw) {
+    const c = String(raw || '').toLowerCase()
+    if (c === 'moto' || c === 'motorcycle') return 'moto'
+    if (c === 'other' || c === 'addon') return 'other'
+    return 'car'
+  },
+
+  /**
+   * 推断预约所属分类（2026-12-30）：
+   *   优先取预约记录里的 category；老数据没有时按 serviceId / 项目 / 服务名推断。
+   *   分类决定「完成」弹层里展示哪一类服务（汽车 / 摩托车 / 其他）。
+   */
+  inferBookingCategory(b) {
+    if (!b) return 'car'
+    if (b.category) return this.normCategory(b.category)
+    const items = Array.isArray(b.items) ? b.items : []
+    const first = items[0] || {}
+    if (first.category) return this.normCategory(first.category)
+    const sid = String(b.serviceId || first.serviceId || '')
+    if (/moto|motor/i.test(sid)) return 'moto'
+    const text = [b.serviceName, first.name].filter(Boolean).join(' ')
+    if (/摩托|机车/.test(text)) return 'moto'
+    return 'car'
   },
 
   onKeywordInput(e) {
@@ -159,10 +190,37 @@ Page({
     const id = e.currentTarget.dataset.id
     const item = this.data.list.find((x) => x.id === id)
     if (!item) return
-    this.setData({ finish: this.buildFinishForm(item) })
+    this.buildFinishForm(item)
+  },
+
+  /**
+   * 完成弹层的服务项目清单（2026-12-30 改版）：
+   *   按预约所属分类拉取该分类的全部服务（如预约摩托车则展示全部摩托车服务），
+   *   预约时选的项目默认已添加，店员可在此基础上增删 / 改数量（电话沟通后常会追加或更换项目）。
+   */
+  async loadFinishCatalog(category) {
+    if (!this._services) {
+      try {
+        const res = await db.getCatalog()
+        this._services = (res.services || []).filter((s) => !s.deleted && s.status !== 'off')
+      } catch (err) {
+        this._services = []
+      }
+    }
+    const norm = (raw) => this.normCategory(raw)
+    const cat = norm(category)
+    return (this._services || [])
+      .filter((s) => norm(s.category) === cat)
+      .map((s) => ({
+        serviceId: s.id || s._id,
+        name: s.name,
+        price: Number(s.price) || 0,
+        duration: Number(s.duration) || 0,
+      }))
   },
 
   buildFinishForm(item) {
+    // 先用预约时的项目占位，随后异步补上同分类的全部可选服务
     const items = Array.isArray(item.items) && item.items.length
       ? item.items.map((x) => ({
           serviceId: x.serviceId || '',
@@ -172,16 +230,63 @@ Page({
         }))
       : [{ serviceId: '', name: item.serviceName || '', price: 0, qty: 1 }]
     const total = items.reduce((s, x) => s + x.price * x.qty, 0)
-    return {
+    const form = {
       id: item.id,
       serviceName: item.serviceName || '',
+      category: item.category || 'car',
       items,
       amount: Math.round(total * 100) / 100,
       amountText: util.money(total),
       cash: '',
       balance: util.money(0),
       need: util.money(total),
+      // 同分类可选服务清单（catalog）：{ serviceId, name, price, qtySelected }
+      catalog: [],
     }
+    this.setData({ finish: form })
+    this.loadFinishCatalog(item.category || 'car').then((catalog) => {
+      const f = this.data.finish
+      if (!f || f.id !== item.id) return
+      const picked = {}
+      ;(f.items || []).forEach((x) => {
+        if (x.serviceId) picked[x.serviceId] = Number(x.qty) || 1
+      })
+      const merged = catalog.map((s) => Object.assign({}, s, { qtySelected: picked[s.serviceId] || 0 }))
+      // 预约时选的项目若已下架/不在目录里，仍按预约项目保留（避免丢失）
+      ;(f.items || []).forEach((x) => {
+        if (x.serviceId && !merged.some((m) => m.serviceId === x.serviceId)) {
+          merged.push({ serviceId: x.serviceId, name: x.name, price: Number(x.price) || 0, qtySelected: Number(x.qty) || 1, retired: true })
+        }
+      })
+      this.setData({ 'finish.catalog': merged })
+    })
+  },
+
+  /** 弹层里点 + / − 增减某个服务项目的数量 */
+  onFinishQty(e) {
+    const { id, delta } = e.currentTarget.dataset
+    const f = this.data.finish
+    if (!f || !f.catalog) return
+    const step = Number(delta) || 0
+    const catalog = f.catalog.map((s) => {
+      if (s.serviceId !== id) return s
+      const cur = Number(s.qtySelected) || 0
+      return Object.assign({}, s, { qtySelected: Math.max(0, Math.min(20, cur + step)) })
+    })
+    const items = catalog.filter((s) => s.qtySelected > 0).map((s) => ({
+      serviceId: s.serviceId,
+      name: s.name,
+      price: Number(s.price) || 0,
+      qty: s.qtySelected,
+    }))
+    const total = items.reduce((sum, x) => sum + x.price * x.qty, 0)
+    this.setData({
+      'finish.catalog': catalog,
+      'finish.items': items,
+      'finish.amount': Math.round(total * 100) / 100,
+      'finish.amountText': util.money(total),
+      'finish.need': util.money(total),
+    })
   },
 
   onFinishCash(e) {
@@ -190,22 +295,6 @@ Page({
     const f = this.data.finish
     if (!f) return
     this.setData({ 'finish.cash': raw, 'finish.cashNum': cash })
-  },
-
-  onFinishField(e) {
-    const { index, field } = e.currentTarget.dataset
-    const v = e.detail.value
-    const finish = this.data.finish
-    if (!finish) return
-    finish.items[index][field] = field === 'qty' ? Number(v) || 1 : v
-    const total = finish.items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0)
-    this.setData({
-      finish: Object.assign({}, finish, {
-        amount: Math.round(total * 100) / 100,
-        amountText: util.money(total),
-        need: util.money(total),
-      }),
-    })
   },
 
   closeFinish() {
@@ -218,14 +307,21 @@ Page({
   async onFinishSubmit() {
     const f = this.data.finish
     if (!f || !f.id || this.finishing) return
+    const items = (f.catalog && f.catalog.length
+      ? f.catalog.filter((s) => s.qtySelected > 0)
+      : f.items || []
+    )
+      .filter((x) => x.serviceId)
+      .map((x) => ({ serviceId: x.serviceId, qty: Number(x.qtySelected || x.qty || 1) }))
+    if (!items.length) {
+      util.toast('请至少添加一个服务项目')
+      return
+    }
     this.finishing = true
     try {
-      const items = f.items
-        .filter((x) => x.serviceId)
-        .map((x) => ({ serviceId: x.serviceId, qty: Number(x.qty) || 1 }))
       const r = await db.adminBookingFinish({
         bookingId: f.id,
-        items: items.length ? items : undefined,
+        items,
         cashAmount: Number(f.cash) || 0,
       })
       util.toast(`已完成，余额 ¥${util.money(r.balancePaid || 0)} · 现场实付 ¥${util.money(r.cashPaid || 0)}`)

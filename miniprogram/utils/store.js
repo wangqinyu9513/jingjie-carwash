@@ -1618,6 +1618,7 @@ function createBooking(p) {
     list.push({
       serviceId: svc.id,
       name: svc.name,
+      category: svc.category || 'car',
       price: Number(svc.price) || 0,
       duration: Number(svc.duration) || 0,
       qty,
@@ -1626,6 +1627,8 @@ function createBooking(p) {
   const amount = Math.round(list.reduce((sum, x) => sum + x.price * x.qty, 0) * 100) / 100
   const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
   const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+  // 预约分类：取第一个项目的分类（管理端「完成」弹层按分类展示该分类全部服务）
+  const category = list[0].category || 'car'
   const u = db.users[p.userId] || {}
   if (!String(u.phone || '').trim()) fail('PHONE_REQUIRED', '预约需要先绑定手机号')
   // 到店日期必须存具体日期（YYYY-MM-DD）：不再存「今天/明天/周X」文案（2026-12-28）
@@ -1654,6 +1657,7 @@ function createBooking(p) {
     userId: p.userId,
     serviceId: list[0].serviceId,
     serviceName,
+    category,
     items: list,
     amount,
     duration,
@@ -1680,8 +1684,29 @@ function getBookings(userId) {
     db.bookings
       .filter((b) => b.userId === userId)
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map((b) => Object.assign({}, b, { no: util.bookingNo(b) }))
+      .map((b) => Object.assign({}, b, { no: util.bookingNo(b), category: bookingCategoryOf(b) }))
   )
+}
+
+/** 预约所属服务分类（2026-12-30）：老数据没有 category 时按项目 / serviceId / 服务名推断 */
+function bookingCategoryOf(b) {
+  if (!b) return 'car'
+  // 服务分类归一化：moto=摩托车服务 / other=其他服务 / 其余（car/self/manual/空）= 汽车服务
+  const norm = (raw) => {
+    const c = String(raw || '').toLowerCase()
+    if (c === 'moto' || c === 'motorcycle') return 'moto'
+    if (c === 'other' || c === 'addon') return 'other'
+    return 'car'
+  }
+  if (b.category) return norm(b.category)
+  const items = Array.isArray(b.items) ? b.items : []
+  const first = items[0] || {}
+  if (first.category) return norm(first.category)
+  const sid = String(b.serviceId || first.serviceId || '')
+  if (/moto|motor/i.test(sid)) return 'moto'
+  const text = [b.serviceName, first.name].filter(Boolean).join(' ')
+  if (/摩托|机车/.test(text)) return 'moto'
+  return 'car'
 }
 
 
@@ -1717,6 +1742,8 @@ function adminBookings(p) {
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
       statusText: BOOKING_STATUS_TEXT[b.status] || '门店待确认',
+      // 预约分类（2026-12-30）：新单直接存 category；老数据按项目/服务名推断
+      category: bookingCategoryOf(b),
       timeText: `${util.bookingDateKey(b)} ${b.time || ''}`.trim(),
       timeLabel: b.timeLabel || bookingSlotLabel(b.time),
       slotText: `${util.bookingDateKey(b)} ${b.timeLabel || bookingSlotLabel(b.time)}`.trim(),
@@ -1840,6 +1867,7 @@ function adminBookingFinish(p) {
     list.push({
       serviceId: id,
       name: svc.name,
+      category: svc.category || 'car',
       price: Number(svc.price) || 0,
       duration: Number(svc.duration) || 0,
       qty,
