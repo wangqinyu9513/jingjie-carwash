@@ -138,9 +138,9 @@
   font-size: 24rpx;
 }
 .tab.is-active {
-  background: #79933D;
-  color: #FFFFFF;
-  border-color: #79933D;
+  background: #FDEBD3;
+  color: #B4661F;
+  border-color: #F3C79C;
   font-weight: 600;
 }
 

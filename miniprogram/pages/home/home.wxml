@@ -62,7 +62,7 @@
         <text class="member__name" wx:if="{{isLoggedIn && nickName}}">{{nickName}}</text>
       </view>
       <view class="member__fee" bindtap="onFeeTap">
-        <text>收费标准</text>
+        <text class="member__fee-txt">{{feeText}}</text>
         <text class="member__feearr">›</text>
       </view>
     </view>
@@ -102,22 +102,22 @@
 
     <view class="grid__sm" bindtap="goBooking">
       <view class="grid__sm-title">预约到店</view>
-      <view class="ill ill--booking"></view>
+      <image class="ill ill--booking" src="/images/otter-booking.png" mode="aspectFit"></image>
     </view>
 
     <view class="grid__sm" bindtap="goRecords">
       <view class="grid__sm-title">我的订单</view>
-      <view class="ill ill--orders"></view>
+      <image class="ill ill--orders" src="/images/otter-orders.png" mode="aspectFit"></image>
     </view>
 
     <view class="grid__sm" bindtap="goRecharge">
       <view class="grid__sm-title">储值充值</view>
-      <view class="ill ill--recharge"></view>
+      <image class="ill ill--recharge" src="/images/otter-recharge.png" mode="aspectFit"></image>
     </view>
 
     <view class="grid__sm" bindtap="onNavigate">
       <view class="grid__sm-title">导航到店</view>
-      <view class="ill ill--nav"></view>
+      <image class="ill ill--nav" src="/images/otter-nav.png" mode="aspectFit"></image>
     </view>
   </view>
 
@@ -144,13 +144,6 @@
       </view>
     </view>
 
-    <!-- 收费标准：整句由店主后台维护 -->
-    <view class="fee-row" bindtap="onFeeTap">
-      <view class="fee-row__ic">
-        <view class="fee-row__ico"></view>
-      </view>
-      <view class="fee-row__text">{{feeText}}</view>
-    </view>
   </view>
 
 </view>

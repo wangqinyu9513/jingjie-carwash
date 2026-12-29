@@ -5,12 +5,12 @@
    色板：橙 #F58E3C / 淡橙 #FDEBD3 / 深绿 #79933D / 淡绿 #91CBB8
    ========================================================= */
 
-.home { padding: 0 0 40rpx; }
+.home { padding: 0; }
 
 /* ================= 1. hero（定稿 370px → 578rpx） ================= */
 .hv {
   position: relative;
-  height: 578rpx;
+  height: 470rpx;
   overflow: hidden;
   background:
     radial-gradient(406rpx 312rpx at 78% 28%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
@@ -41,7 +41,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 188rpx;
+  height: 168rpx;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(180deg, rgba(245, 246, 243, 0) 0%, rgba(244, 247, 243, 0.32) 46%, rgba(245, 246, 243, 0.78) 78%, #F5F6F3 100%);
@@ -54,7 +54,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 88rpx 41rpx 0;
+  padding: 60rpx 41rpx 0;
   color: #FFFFFF;
 }
 .hv__loc {
@@ -90,7 +90,7 @@
 .hv__copy {
   position: relative;
   z-index: 4;
-  margin: 16rpx 0 0 41rpx;
+  margin: 10rpx 0 0 41rpx;
   color: #FFFFFF;
 }
 .hv__copy-kicker { font-size: 28rpx; font-weight: 500; letter-spacing: 2rpx; opacity: 0.95; }
@@ -104,19 +104,19 @@
 }
 .hv__copy-sub { margin-top: 6rpx; font-size: 20rpx; opacity: 0.92; }
 
-/* 洗车液瓶插画（定稿 SVG 原样内联） */
+/* 水枪插画（净界绿橙配色，与定稿洗车液瓶同尺寸内联） */
 .hv__art {
   position: absolute;
   right: 50rpx;
-  top: 56rpx;
-  width: 400rpx;
-  height: 417rpx;
+  top: 18rpx;
+  width: 330rpx;
+  height: 345rpx;
   z-index: 2;
   pointer-events: none;
   background-repeat: no-repeat;
   background-position: center;
   background-size: 100% 100%;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 230 240'%3E%3Cellipse cx='130' cy='222' rx='86' ry='14' fill='rgba(20,70,55,.16)'/%3E %3Ccircle cx='52' cy='196' r='16' fill='rgba(255,255,255,.55)'/%3E%3Ccircle cx='78' cy='206' r='11' fill='rgba(255,255,255,.5)'/%3E%3Ccircle cx='38' cy='214' r='9' fill='rgba(255,255,255,.45)'/%3E %3Cpath d='M72 96 q0 -16 18 -18 h80 q18 2 18 18 v92 q0 20 -20 22 h-76 q-20 -2 -20 -22 z' fill='%23FBFDFC'/%3E %3Cpath d='M72 120 h116 v68 q0 20 -20 22 h-76 q-20 -2 -20 -22 z' fill='%23D7EEE6'/%3E %3Ccircle cx='92' cy='140' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='118' cy='148' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='146' cy='142' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='170' cy='152' r='5' fill='%2391CBB8'/%3E %3Ccircle cx='84' cy='168' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='112' cy='176' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='140' cy='170' r='5' fill='%2391CBB8'/%3E%3Ccircle cx='166' cy='180' r='5' fill='%2391CBB8'/%3E %3Ccircle cx='96' cy='196' r='4' fill='%2391CBB8'/%3E%3Ccircle cx='124' cy='202' r='4' fill='%2391CBB8'/%3E%3Ccircle cx='152' cy='196' r='4' fill='%2391CBB8'/%3E %3Cpath d='M188 112 q36 4 36 40 q0 34 -36 42' fill='none' stroke='%2379933D' stroke-width='14' stroke-linecap='round'/%3E %3Crect x='64' y='76' width='132' height='24' rx='12' fill='%2379933D'/%3E %3Crect x='112' y='18' width='20' height='62' rx='10' fill='%23F58E3C'/%3E %3Crect x='106' y='70' width='32' height='12' rx='6' fill='%2363792F'/%3E %3Cellipse cx='130' cy='190' rx='26' ry='11' fill='%23fff' opacity='.92'/%3E %3Ctext x='130' y='195' text-anchor='middle' font-size='13' font-weight='700' fill='%2379933D'%3E净界%3C/text%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20230%20240'%3E%20%3Cellipse%20cx='118'%20cy='226'%20rx='84'%20ry='12'%20fill='%23144637'%20fill-opacity='.14'/%3E%20%3Ccircle%20cx='54'%20cy='196'%20r='15'%20fill='%23FFFFFF'%20fill-opacity='.55'/%3E%20%3Ccircle%20cx='82'%20cy='208'%20r='10'%20fill='%23FFFFFF'%20fill-opacity='.5'/%3E%20%3Ccircle%20cx='36'%20cy='212'%20r='8'%20fill='%23FFFFFF'%20fill-opacity='.45'/%3E%20%3C!--%20水柱%20--%3E%20%3Cpath%20d='M190%2090%20q22%202%2026%2022'%20fill='none'%20stroke='%23CDEBE0'%20stroke-width='6'%20stroke-linecap='round'%20stroke-opacity='.95'/%3E%20%3Cpath%20d='M198%2082%20q26%204%2028%2030'%20fill='none'%20stroke='%2391CBB8'%20stroke-width='5'%20stroke-linecap='round'%20stroke-opacity='.7'/%3E%20%3Ccircle%20cx='216'%20cy='76'%20r='5'%20fill='%23FFFFFF'%20fill-opacity='.9'/%3E%20%3Ccircle%20cx='226'%20cy='94'%20r='3.5'%20fill='%23FFFFFF'%20fill-opacity='.8'/%3E%20%3C!--%20握把%20--%3E%20%3Cpath%20d='M70%20108%20L56%20174%20q-4%2016%2012%2016%20h26%20q13%200%2015%20-12%20l12%20-62%20z'%20fill='%232F4A3D'/%3E%20%3C!--%20枪身%20--%3E%20%3Crect%20x='40'%20y='52'%20width='120'%20height='58'%20rx='26'%20fill='%2379933D'/%3E%20%3Crect%20x='40'%20y='52'%20width='120'%20height='30'%20rx='15'%20fill='%2397AF59'/%3E%20%3C!--%20扳机护圈%20+%20扳机%20--%3E%20%3Cpath%20d='M120%20110%20q22%2010%2016%2036'%20fill='none'%20stroke='%232F4A3D'%20stroke-width='8'%20stroke-linecap='round'/%3E%20%3Cpath%20d='M124%20116%20q10%208%206%2024'%20fill='none'%20stroke='%23F58E3C'%20stroke-width='6'%20stroke-linecap='round'/%3E%20%3C!--%20枪口喷嘴%20--%3E%20%3Crect%20x='152'%20y='66'%20width='34'%20height='30'%20rx='9'%20fill='%2363792F'/%3E%20%3Crect%20x='172'%20y='72'%20width='14'%20height='18'%20rx='4'%20fill='%23CDEBE0'/%3E%20%3C!--%20顶部旋钮%20--%3E%20%3Ccircle%20cx='100'%20cy='54'%20r='12'%20fill='%23F58E3C'/%3E%20%3C!--%20底部水壶%20--%3E%20%3Cpath%20d='M150%20112%20L186%20106%20L190%20178%20q0%2012%20-12%2012%20h-14%20q-12%200%20-12%20-12%20z'%20fill='%2391CBB8'/%3E%20%3Crect%20x='152'%20y='98'%20width='34'%20height='14'%20rx='7'%20fill='%2379933D'/%3E%20%3Cpath%20d='M160%20130%20h24%20M160%20144%20h24'%20stroke='%23FFFFFF'%20stroke-width='4'%20stroke-linecap='round'%20stroke-opacity='.55'/%3E%20%3C/svg%3E");
 }
 
 /* 滚动公告条 */
@@ -125,8 +125,8 @@
   z-index: 5;
   left: 31rpx;
   right: 31rpx;
-  bottom: 16rpx;
-  height: 50rpx;
+  bottom: 8rpx;
+  height: 48rpx;
   border-radius: 25rpx;
   background: rgba(38, 72, 58, 0.26);
   display: flex;
@@ -172,15 +172,15 @@
   margin: 0 28rpx 0;
   display: flex;
   align-items: center;
-  padding: 25rpx 28rpx;
+  padding: 18rpx 28rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 12rpx 34rpx rgba(30, 60, 50, 0.08);
 }
 .member__ava {
   position: relative;
-  width: 97rpx;
-  height: 97rpx;
+  width: 90rpx;
+  height: 90rpx;
   flex-shrink: 0;
   margin-right: 22rpx;
   border-radius: 50%;
@@ -191,7 +191,7 @@
   justify-content: center;
   overflow: visible;
 }
-.member__ava-img { width: 97rpx; height: 97rpx; border-radius: 50%; }
+.member__ava-img { width: 90rpx; height: 90rpx; border-radius: 50%; }
 .member__ava-empty { position: relative; width: 69rpx; height: 69rpx; }
 .member__ava-eye { position: absolute; top: 11rpx; width: 19rpx; height: 19rpx; border-radius: 50%; background: #FFFFFF; }
 .member__ava-eye--l { left: 5rpx; }
@@ -251,8 +251,9 @@
   font-weight: 600;
 }
 .member__name { margin-left: 11rpx; font-size: 20rpx; color: #5F6C63; }
-.member__fee { margin-top: 12rpx; font-size: 20rpx; color: #5F6C63; }
-.member__feearr { margin-left: 5rpx; color: #98A49C; }
+.member__fee { display: flex; align-items: center; margin-top: 10rpx; max-width: 100%; }
+.member__fee-txt { flex: 1; min-width: 0; font-size: 16rpx; line-height: 1.4; color: #5F6C63; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member__feearr { margin-left: 4rpx; font-size: 22rpx; color: #98A49C; flex-shrink: 0; }
 .member__rt { flex-shrink: 0; text-align: right; }
 .member__balance { display: flex; align-items: baseline; justify-content: flex-end; }
 .member__num { font-size: 45rpx; font-weight: 700; letter-spacing: -1rpx; color: #1F2A22; font-variant-numeric: tabular-nums; }
@@ -264,7 +265,7 @@
 .running {
   display: flex;
   align-items: center;
-  margin: 16rpx 28rpx 0;
+  margin: 14rpx 28rpx 0;
   padding: 19rpx 22rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
@@ -292,9 +293,9 @@
 .grid {
   display: grid;
   grid-template-columns: 1.16fr 1fr 1fr;
-  grid-template-rows: 219rpx 219rpx;
-  gap: 17rpx;
-  padding: 23rpx 28rpx 0;
+  grid-template-rows: 176rpx 176rpx;
+  gap: 14rpx;
+  padding: 14rpx 28rpx 0;
 }
 .grid__big {
   position: relative;
@@ -308,9 +309,9 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 69rpx;
+  top: 48rpx;
   text-align: center;
-  font-size: 39rpx;
+  font-size: 38rpx;
   font-weight: 800;
   letter-spacing: 2rpx;
   line-height: 1.28;
@@ -321,7 +322,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 119rpx;
+  top: 96rpx;
   text-align: center;
   font-size: 19rpx;
   color: rgba(255, 255, 255, 0.88);
@@ -332,40 +333,36 @@
 .grid__otter {
   position: absolute;
   left: 50%;
-  bottom: 66rpx;
-  width: 184rpx;
-  margin-left: -92rpx;
+  bottom: 36rpx;
+  width: 170rpx;
+  margin-left: -85rpx;
 }
 .grid__sm {
   position: relative;
   overflow: hidden;
-  padding: 25rpx 22rpx;
+  padding: 18rpx 22rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
 }
-.grid__sm-title { font-size: 31rpx; font-weight: 700; letter-spacing: 2rpx; line-height: 1.3; color: #1F2A22; white-space: nowrap; }
+.grid__sm-title { font-size: 30rpx; font-weight: 700; letter-spacing: 2rpx; line-height: 1.3; color: #1F2A22; white-space: nowrap; }
 
-/* 四张小卡的线描插画（140rpx×140rpx） */
+/* 四张小卡的水獭插画（替换线描图标） */
 .ill {
   position: absolute;
-  right: 14rpx;
-  bottom: 11rpx;
-  width: 141rpx;
-  height: 141rpx;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
+  left: 50%;
+  bottom: 6rpx;
+  width: 128rpx;
+  height: 118rpx;
+  margin-left: -64rpx;
+  transform: translateX(0);
 }
-.ill--booking { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='31' ry='4.5' fill='%23EDF1E7'/%3E%3Crect x='12' y='22' width='66' height='58' rx='14' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M12 40h66' stroke='%233D4A26' stroke-width='3.2'/%3E%3Crect x='26' y='12' width='9' height='20' rx='4.5' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3Crect x='55' y='12' width='9' height='20' rx='4.5' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3Ccircle cx='45' cy='60' r='15' fill='%23FFFFFF' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M45 51v9l6 4' fill='none' stroke='%23F58E3C' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M84 13l2.6 5.4 5.4 2.6-5.4 2.6L84 29l-2.6-5.4L76 21l5.4-2.6z' fill='%23F58E3C'/%3E%3C/svg%3E"); }
-.ill--orders { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='30' ry='4.5' fill='%23F9EEE0'/%3E%3Cpath d='M24 20a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v56l-8.7-6.5-8.6 6.5-8.7-6.5-8.7 6.5-8.6-6.5L24 76z' fill='%23FDF1E2' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M36 24h26M36 36h20M36 48h12' stroke='%23E3AE7A' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='73' cy='63' r='15' fill='%23F58E3C' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M66.5 63l4.6 4.6 8.4-9.2' fill='none' stroke='%23FFFFFF' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.ill--recharge { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='90' rx='32' ry='4.5' fill='%23EDF1E7'/%3E%3Crect x='8' y='26' width='72' height='50' rx='13' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M8 42h72' stroke='%233D4A26' stroke-width='3.2'/%3E%3Ctext x='24' y='70' font-size='21' font-weight='700' fill='%2379933D'%3E%C2%A5%3C/text%3E%3Crect x='44' y='56' width='22' height='5.5' rx='2.75' fill='%23A9C4BA'/%3E%3Crect x='44' y='66' width='13' height='5.5' rx='2.75' fill='%23C6D8D1'/%3E%3Ccircle cx='80' cy='70' r='16' fill='%23F58E3C' stroke='%233D4A26' stroke-width='3.2'/%3E%3Cpath d='M72 70h16M80 62v16' stroke='%23FFFFFF' stroke-width='3.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
-.ill--nav { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='50' cy='89' rx='32' ry='4.5' fill='%23EDF1E7'/%3E%3Cpath d='M10 46l22-8 26 8 22-8v38l-22 8-26-8-22 8z' fill='%23EAF4F0' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M32 38v38M58 46v38' stroke='%23C4D6CF' stroke-width='2.4'/%3E%3Cpath d='M50 12c-11 0-19.6 8.8-19.6 19.6C30.4 45.6 50 60 50 60s19.6-14.4 19.6-28.4C69.6 20.8 61 12 50 12z' fill='%23FDF1E2' stroke='%233D4A26' stroke-width='3.2' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='32' r='7.4' fill='%2379933D' stroke='%233D4A26' stroke-width='3.2'/%3E%3C/svg%3E"); }
+.ill--nav { width: 156rpx; margin-left: -78rpx; height: 104rpx; }
 
 /* ================= 5. 实时工位状态 ================= */
 .bays-card {
-  margin: 22rpx 28rpx 12rpx;
-  padding: 22rpx 19rpx 17rpx;
+  margin: 14rpx 28rpx 0;
+  padding: 18rpx 19rpx 16rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
@@ -374,7 +371,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 0 11rpx 16rpx;
+  padding: 0 11rpx 12rpx;
 }
 .bays-card__title { font-size: 25rpx; font-weight: 700; letter-spacing: 1rpx; color: #1F2A22; }
 .bays-card__sub { font-size: 18rpx; color: #98A49C; }
@@ -387,7 +384,7 @@
 }
 .bay {
   flex: 1;
-  height: 94rpx;
+  height: 88rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -417,32 +414,4 @@
 .bay.is-busy { background: #FDEBD3; color: #9A5416; }
 .bay.is-mine { background: #79933D; color: #FFFFFF; border-color: rgba(255, 255, 255, 0.9); }
 
-/* 收费标准行 */
-.fee-row {
-  display: flex;
-  align-items: center;
-  margin-top: 19rpx;
-  padding: 19rpx 9rpx 3rpx;
-  border-top: 2rpx solid #ECF0EC;
-}
-.fee-row__ic {
-  flex: 0 0 41rpx;
-  width: 41rpx;
-  height: 41rpx;
-  margin-right: 14rpx;
-  border-radius: 50%;
-  background: linear-gradient(150deg, #A9D8C9, #91CBB8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.fee-row__ico {
-  width: 24rpx;
-  height: 24rpx;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='7.4'/%3E%3Cpath d='M12 9.4V13l2.6 1.8M9.4 3.2h5.2M12 3.2v2.4'/%3E%3C/svg%3E");
-}
-.fee-row__text { flex: 1; min-width: 0; font-size: 20rpx; line-height: 1.5; color: #5F6C63; letter-spacing: 0.3rpx; }
 

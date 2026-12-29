@@ -61,18 +61,18 @@
   box-sizing: border-box;
 }
 .amount.is-active {
-  border-color: #79933D;
-  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
-  box-shadow: 0 12rpx 24rpx rgba(72, 92, 32, 0.24);
+  border-color: #F3C79C;
+  background: #FDEBD3;
+  box-shadow: 0 12rpx 24rpx rgba(180, 102, 31, 0.14);
 }
 .amount.is-active .amount__num {
-  color: var(--on-brand);
+  color: #B4661F;
 }
 .amount.is-active .amount__gift {
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(180, 102, 31, 0.85);
 }
 .amount.is-active .amount__gift.is-none {
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(180, 102, 31, 0.55);
 }
 .amount__num {
   font-size: 34rpx;

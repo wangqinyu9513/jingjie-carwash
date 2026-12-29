@@ -34,7 +34,7 @@
   font-size: 25rpx;
 }
 .tab.is-active {
-  background: #79933D; color: #FFFFFF; border-color: #79933D; font-weight: 600;
+  background: #FDEBD3; color: #B4661F; border-color: #F3C79C; font-weight: 600;
 }
 
 .sum {
@@ -63,7 +63,7 @@
   border: 1rpx solid rgba(121, 147, 61, 0.18); color: #5F6C63;
   font-size: 24rpx; margin-right: 16rpx;
 }
-.mini-btn--primary { background: #79933D; color: #FFFFFF; border-color: #79933D; font-weight: 600; }
+.mini-btn--primary { background: #FDEBD3; color: #B4661F; border-color: #F3C79C; font-weight: 600; }
 .mini-btn--danger { background: rgba(194, 64, 42, 0.10); color: #C2402A; border-color: rgba(194, 64, 42, 0.28); font-weight: 600; }
 .mini-btn--ghost { color: #98A49C; border-color: rgba(255, 255, 255, 0.85); }
 
