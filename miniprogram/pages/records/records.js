@@ -90,13 +90,17 @@ Page({
         const sec = timer ? Math.max(0, Math.floor((Date.now() - o.startedAt) / 1000)) : 0
         const total = Number(o.totalPrice != null ? o.totalPrice : o.price || 0)
         const balancePaid = Number(o.balanceUsed || 0) + Number(o.giftUsed || 0)
+        // 预约服务单（2026-12-30）：只显示洗车时长（不按时间计费）、金额为预估、只读查看
+        const isBooking = !!(o.source === 'booking' || o.bookingId)
         return {
           ...o,
+          isBookingOrder: isBooking,
           statusLabel: s.label,
           statusTag: s.tag,
           // 进行中的自助单：金额按当前用时实时算（后续由 tick 每秒刷新）
           priceText: util.money(live ? liveFee(o, sec) : o.price),
           liveText: timer ? fmtElapsed(sec) : '',
+          liveLabel: isBooking ? '洗车时长' : '当前计时',
           timeText: util.formatDateTime(o.createdAt),
           // 待支付（欠费）订单：待支付部分 / 已扣除部分（2026-12-30）
           debtText: util.money(o.status === 'unpaid' ? (Number(o.debt || 0) || Math.max(0, total - balancePaid)) : 0),

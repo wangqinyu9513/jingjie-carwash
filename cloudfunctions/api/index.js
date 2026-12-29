@@ -622,29 +622,162 @@ async function createWxPayment({ openid: oid, orderId, totalFee, description }) 
   }
 }
 
+/**
+ * 规整自定义服务项目（2026-12-30）：线下临时加项（不进服务目录），按填写的名称与金额计费。
+ * 入参：[{ name, amount }] → 返回 [{ serviceId:'', custom:true, name, category:'other', price, duration:0, qty:1 }]
+ */
+function normalizeCustomItems(rawCustoms) {
+  const arr = Array.isArray(rawCustoms) ? rawCustoms : []
+  const out = []
+  for (const c of arr.slice(0, 20)) {
+    const name = String((c && c.name) || '').trim().slice(0, 40)
+    const amount = round2(Number(c && (c.amount != null ? c.amount : c.price)) || 0)
+    if (!name || !(amount > 0) || amount > 99999) continue
+    out.push({ serviceId: '', custom: true, name, category: 'other', price: amount, duration: 0, qty: 1 })
+  }
+  return out
+}
+
+/**
+ * 解析「本次实际服务项目 + 自定义项目」（2026-12-30）：
+ *   serviceItems: [{ serviceId, qty }] → 从服务目录取名称 / 单价 / 时长
+ *   customItems:  [{ name, amount }]  → 线下临时项目
+ * 返回 { list } 或 { error }（error 为 fail() 响应）
+ */
+async function resolveFinishItems(serviceItems, customItems) {
+  const list = []
+  for (const it of Array.isArray(serviceItems) ? serviceItems : []) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    if (!id) continue
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+    if (!svc || !svc.data || svc.data.deleted) return { error: fail(404, '服务项目不存在') }
+    list.push({
+      serviceId: id,
+      name: svc.data.name,
+      category: svc.data.category || 'car',
+      price: Number(svc.data.price) || 0,
+      duration: Number(svc.data.duration) || 0,
+      qty,
+    })
+  }
+  for (const c of normalizeCustomItems(customItems)) list.push(c)
+  return { list }
+}
+
+/** 项目清单 → 服务名（同名多项合并展示：A + B×2） */
+function finishServiceName(list) {
+  return list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+}
+
 async function orderFinish(payload, user) {
-  const { orderId } = payload
+  const { orderId, items: rawItems, customItems, cashAmount } = payload || {}
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
+  const order = res.data
   // 本人可完成自己的订单；店员/店主可在管理端代完成（如门店人工服务单：用户到店后由店员收款/核销）
   const isStaff = user.role === 'owner' || user.role === 'staff'
-  if (res.data._openid !== user._openid && !isStaff) return fail(403, '无权操作该订单')
+  if (order._openid !== user._openid && !isStaff) return fail(403, '无权操作该订单')
+  if (order.status === 'cancelled') return fail(400, '已取消的订单不能完成')
+  // 预约服务单（2026-12-30）：由门店在「预约管理」点「完成」按项目结算（要同步预约状态与收款），不能走这里
+  if (order.source === 'booking' || order.bookingId) {
+    return fail(409, '预约服务单请在「预约管理」点「完成」结算（会同步预约状态与收款）')
+  }
   // 统一流程：扫码/点工位开的洗车单（gateBilling）只能走 gate.finish（开回原门 + 汇总结算）
-  if (res.data.gateBilling && res.data.status === 'in_progress') {
+  if (order.gateBilling && order.status === 'in_progress') {
     return fail(409, '自助洗车订单请在洗车页点「结束洗车」完成结算（会先开回原门）')
   }
 
-  await db.collection(C.ORDERS).doc(orderId).update({
-    data: { status: 'done', finishedAt: now() },
-  })
+  const t = now()
+  const patch = { status: 'done', finishedAt: t }
+  let settled = null
+  // 管理端完成时可选本次实际服务项目（含自定义加项）（2026-12-30）：
+  //   按项目合计与原已付差额补收（余额优先扣，余额不足部分现场实付 cashAmount）
+  const customList = normalizeCustomItems(customItems)
+  const hasServiceItems = Array.isArray(rawItems)
+  if (hasServiceItems || customList.length) {
+    const resolved = await resolveFinishItems(hasServiceItems ? rawItems : [], customList)
+    if (resolved.error) return resolved.error
+    const list = resolved.list
+    if (!list.length) return fail(400, '请至少添加一个服务项目')
+    const amount = round2(list.reduce((s, x) => s + x.price * x.qty, 0))
+    const duration = list.reduce((s, x) => s + x.duration * x.qty, 0)
+    const serviceName = finishServiceName(list)
+    const paidPrincipal = round2(Number(order.balanceUsed || 0))
+    const paidGift = round2(Number(order.giftUsed || 0))
+    const paidCash0 = round2(Number(order.paidByCash || 0))
+    const alreadyPaid = round2(paidPrincipal + paidGift + paidCash0)
+    const needPay = Math.max(0, round2(amount - alreadyPaid))
+    let useBalance = 0
+    let useGift = 0
+    let usePrincipal = 0
+    let cashActual = 0
+    if (needPay > 0) {
+      const uRes = await db.collection(C.USERS).doc(order.userId).get().catch(() => null)
+      const u = (uRes && uRes.data) || {}
+      const balance = round2(Math.max(0, Number(u.balance || 0)))
+      const gift = round2(Math.max(0, Number(u.giftBalance || 0)))
+      useBalance = Math.min(needPay, round2(balance + gift))
+      useGift = round2(Math.min(gift, useBalance))
+      usePrincipal = round2(useBalance - useGift)
+      const remain = round2(needPay - useBalance)
+      const cash = round2(Math.max(0, Number(cashAmount) || 0))
+      if (remain > 0 && cash + 0.001 < remain) {
+        return fail(402, `余额不足，还需现场收取 ¥${remain.toFixed(2)}`)
+      }
+      cashActual = round2(cash > remain ? remain : cash)
+      if (useBalance > 0) {
+        await db
+          .collection(C.USERS)
+          .doc(order.userId)
+          .update({ data: { balance: _.inc(-usePrincipal), giftBalance: _.inc(-useGift) } })
+          .catch(() => {})
+        await db
+          .collection(C.BALANCE_LOGS)
+          .add({
+            data: {
+              _openid: order._openid,
+              userId: order.userId,
+              type: 'consume',
+              amount: -useBalance,
+              bonus: useGift,
+              title: `服务加项 · ${serviceName}`,
+              orderId,
+              time: t,
+            },
+          })
+          .catch(() => {})
+      }
+    }
+    Object.assign(patch, {
+      serviceName,
+      items: list,
+      price: amount,
+      totalPrice: amount,
+      amount,
+      qty: list.reduce((s, x) => s + x.qty, 0) || 1,
+      duration,
+      balanceUsed: round2(paidPrincipal + usePrincipal),
+      giftUsed: round2(paidGift + useGift),
+      paidByCash: round2(paidCash0 + cashActual),
+      settled: round2(alreadyPaid + useBalance + cashActual),
+      settleAt: t,
+      settledBy: user._id || '',
+      settledByName: user.nickName || '',
+    })
+    settled = { amount, balancePaid: useBalance, cashPaid: cashActual, needPay }
+  }
+
+  await db.collection(C.ORDERS).doc(orderId).update({ data: patch })
   await db
     .collection(C.BAYS)
     .where({ orderId })
     .update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
-  if (isStaff && res.data._openid !== user._openid) {
-    await audit(user, 'order.finish', `店员完成订单 ${orderId}（${res.data.serviceName || ''}）`).catch(() => {})
+  if (isStaff && order._openid !== user._openid) {
+    const extra = settled ? `，项目合计 ¥${settled.amount}（余额 ¥${settled.balancePaid} + 现场 ¥${settled.cashPaid}）` : ''
+    await audit(user, 'order.finish', `店员完成订单 ${orderId}（${(settled && patch.serviceName) || order.serviceName || ''}${extra}）`).catch(() => {})
   }
-  return ok({ orderId, status: 'done' })
+  return ok(Object.assign({ orderId, status: 'done' }, settled || {}))
 }
 
 async function orderCancel(payload, user) {
@@ -653,6 +786,10 @@ async function orderCancel(payload, user) {
   if (!res || !res.data) return fail(404, '订单不存在')
   const order = res.data
   if (order._openid !== user._openid) return fail(403, '无权操作该订单')
+  // 预约服务单（2026-12-30）：用户端只查看，不能取消（由门店在预约管理安排/取消）
+  if (order.source === 'booking' || order.bookingId) {
+    return fail(409, '预约服务单由门店安排，不能自行取消，请联系门店')
+  }
   if (order.status === 'done') return fail(400, '已完成订单不可取消')
   if (order.status === 'cancelled') return ok(order)
 
@@ -1978,6 +2115,13 @@ async function bookingCancel(payload, user) {
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '预约不存在')
   if (res.data._openid !== user._openid) return fail(403, '无权操作')
+  // 已开始服务/已完成的预约（2026-12-30）：已生成洗车订单，用户端只查看，不能自行取消
+  if (res.data.status === 'serving' || res.data.status === 'done') {
+    return fail(409, '预约已开始服务，不能取消，请联系门店处理')
+  }
+  if (res.data.status === 'cancelled' || res.data.status === 'shop_cancelled') {
+    return ok({ bookingId, status: res.data.status })
+  }
   await db.collection(C.BOOKINGS).doc(bookingId).update({
     data: { status: 'cancelled', cancelledAt: now() },
   })
@@ -3044,7 +3188,7 @@ async function adminBookingStart(payload, user) {
 async function adminBookingFinish(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
-  const { bookingId, items: rawItems, cashAmount } = payload || {}
+  const { bookingId, items: rawItems, customItems, cashAmount } = payload || {}
   if (!bookingId) return fail(400, '缺少预约参数')
 
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
@@ -3053,27 +3197,19 @@ async function adminBookingFinish(payload, user) {
   if (b.status === 'done') return fail(400, '该预约已完成')
   if (b.status !== 'serving') return fail(400, '请先点「开始」开始服务，再点完成')
 
-  // 本次实际服务项目（不传则用预约时选的项目）
-  const raw = Array.isArray(rawItems) && rawItems.length ? rawItems : (b.items || [])
-  if (!raw.length) return fail(400, '请添加本次服务项目')
-  const list = []
-  for (const it of raw) {
-    const id = String((it && (it.serviceId || it.id)) || '')
-    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
-    const svc = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
-    if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
-    list.push({
-      serviceId: id,
-      name: svc.data.name,
-      category: svc.data.category || 'car',
-      price: Number(svc.data.price) || 0,
-      duration: Number(svc.data.duration) || 0,
-      qty,
-    })
-  }
+  // 本次实际服务项目 + 自定义项目（2026-12-30）：
+  //   items 传了就按 items（允许空数组 = 全部换成自定义项目）；没传 items 沿用预约时选的项目
+  //   customItems: [{ name, amount }] 线下临时加项，可多条（不进服务目录）
+  const customList = normalizeCustomItems(customItems)
+  const raw = Array.isArray(rawItems) ? rawItems : (b.items || [])
+  if (!raw.length && !customList.length) return fail(400, '请添加本次服务项目')
+  const resolved = await resolveFinishItems(raw, customList)
+  if (resolved.error) return resolved.error
+  const list = resolved.list
+  if (!list.length) return fail(400, '请添加本次服务项目')
   const amount = round2(list.reduce((sum, x) => sum + x.price * x.qty, 0))
   const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
-  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+  const serviceName = finishServiceName(list)
 
   const t = now()
   const orderId = b.orderId || ''
@@ -4231,7 +4367,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.3', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261230.4', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

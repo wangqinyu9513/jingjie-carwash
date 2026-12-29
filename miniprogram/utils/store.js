@@ -749,20 +749,145 @@ function createOrder(p) {
   return clone(order)
 }
 
-function finishOrder(orderId) {
+/**
+ * 规整自定义服务项目（2026-12-30，与云端同构）：线下临时加项，不进服务目录，按填写的名称与金额计费。
+ * 入参：[{ name, amount }] → [{ serviceId:'', custom:true, name, category:'other', price, duration:0, qty:1 }]
+ */
+function normalizeCustomItems(rawCustoms) {
+  const arr = Array.isArray(rawCustoms) ? rawCustoms : []
+  const out = []
+  for (const c of arr.slice(0, 20)) {
+    const name = String((c && c.name) || '').trim().slice(0, 40)
+    const amount = round2(Number(c && (c.amount != null ? c.amount : c.price)) || 0)
+    if (!name || !(amount > 0) || amount > 99999) continue
+    out.push({ serviceId: '', custom: true, name, category: 'other', price: amount, duration: 0, qty: 1 })
+  }
+  return out
+}
+
+/** 解析本次实际服务项目 + 自定义项目（本地版，与云端 resolveFinishItems 同构） */
+function resolveFinishItems(db, serviceItems, customItems) {
+  const list = []
+  for (const it of Array.isArray(serviceItems) ? serviceItems : []) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    if (!id) continue
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = (db.services || []).find((s) => s.id === id)
+    if (!svc || svc.deleted) fail('SERVICE_NOT_FOUND', '服务项目不存在')
+    list.push({
+      serviceId: id,
+      name: svc.name,
+      category: svc.category || 'car',
+      price: Number(svc.price) || 0,
+      duration: Number(svc.duration) || 0,
+      qty,
+    })
+  }
+  for (const c of normalizeCustomItems(customItems)) list.push(c)
+  return list
+}
+
+/** 项目清单 → 服务名（A + B×2），与云端 finishServiceName 同构 */
+function finishServiceName(list) {
+  return list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+}
+
+/**
+ * 完成订单（p 可选）：
+ *   - 不带 items/customItems：只把状态改为 done（用户端人工单完成、旧逻辑兼容）
+ *   - 带 items / customItems（管理端完成弹层）：按本次实际服务项目结算（2026-12-30）
+ *     · 项目合计与「已付」的差额：余额优先扣（储值→赠送），不足部分必须现场实付 cashAmount
+ *     · 预约服务单（source=booking）由预约管理完成；自助计时单（gateBilling）走 gate.finish
+ */
+function finishOrder(orderId, p) {
+  const payload = p || {}
   const db = read()
   const order = db.orders.find((o) => o.id === orderId)
   if (!order) fail('ORDER_NOT_FOUND', '订单不存在')
+  if (order.status === 'cancelled') fail('ORDER_STATUS_INVALID', '已取消的订单不能完成')
+  if (order.source === 'booking' || order.bookingId) {
+    fail('ORDER_BOOKING_LOCKED', '预约服务单请在「预约管理」点「完成」结算（会同步预约状态与收款）')
+  }
+  if (order.gateBilling && order.status === 'in_progress') {
+    fail('GATE_FINISH_REQUIRED', '自助洗车订单请在洗车页点「结束洗车」完成结算（会先开回原门）')
+  }
   if (order.status === 'done') return clone(order)
 
+  const t = now()
+  const customList = normalizeCustomItems(payload.customItems)
+  const hasServiceItems = Array.isArray(payload.items)
+  if (hasServiceItems || customList.length) {
+    const list = resolveFinishItems(db, hasServiceItems ? payload.items : [], customList)
+    if (!list.length) fail('PARAM', '请至少添加一个服务项目')
+    const amount = round2(list.reduce((s, x) => s + x.price * x.qty, 0))
+    const duration = list.reduce((s, x) => s + x.duration * x.qty, 0)
+    const serviceName = finishServiceName(list)
+    const paidPrincipal = round2(Number(order.balanceUsed || 0))
+    const paidGift = round2(Number(order.giftUsed || 0))
+    const paidCash0 = round2(Number(order.paidByCash || 0))
+    const alreadyPaid = round2(paidPrincipal + paidGift + paidCash0)
+    const needPay = Math.max(0, round2(amount - alreadyPaid))
+    let useBalance = 0
+    let useGift = 0
+    let usePrincipal = 0
+    let cashActual = 0
+    if (needPay > 0) {
+      const u = db.users[order.userId] || {}
+      const balance = round2(Math.max(0, Number(u.balance || 0)))
+      const gift = round2(Math.max(0, Number(u.giftBalance || 0)))
+      useBalance = Math.min(needPay, round2(balance + gift))
+      useGift = round2(Math.min(gift, useBalance))
+      usePrincipal = round2(useBalance - useGift)
+      const remain = round2(needPay - useBalance)
+      const cash = round2(Math.max(0, Number(payload.cashAmount) || 0))
+      if (remain > 0 && cash + 0.001 < remain) {
+        fail('PAY_REQUIRED', `余额不足，还需现场收取 ¥${remain.toFixed(2)}`)
+      }
+      cashActual = round2(cash > remain ? remain : cash)
+      if (useBalance > 0 && db.users[order.userId]) {
+        const uu = db.users[order.userId]
+        uu.balance = round2(balance - usePrincipal)
+        uu.giftBalance = round2(gift - useGift)
+        if (!db.balanceLogs) db.balanceLogs = []
+        db.balanceLogs.unshift({
+          id: 'bl' + now() + Math.floor(Math.random() * 1000),
+          userId: order.userId,
+          type: 'consume',
+          amount: -useBalance,
+          balance: uu.balance,
+          giftBalance: uu.giftBalance,
+          bonus: useGift,
+          title: `服务加项 · ${serviceName}`,
+          time: t,
+          orderId,
+        })
+      }
+    }
+    Object.assign(order, {
+      serviceName,
+      items: list,
+      price: amount,
+      totalPrice: amount,
+      amount,
+      qty: list.reduce((s, x) => s + x.qty, 0) || 1,
+      duration,
+      balanceUsed: round2(paidPrincipal + usePrincipal),
+      giftUsed: round2(paidGift + useGift),
+      paidByCash: round2(paidCash0 + cashActual),
+      settled: round2(alreadyPaid + useBalance + cashActual),
+      settleAt: t,
+    })
+  }
+
   order.status = 'done'
-  order.finishedAt = order.finishedAt || now()
+  order.finishedAt = order.finishedAt || t
 
   const bay = db.bays.find((b) => b.orderId === orderId)
   if (bay) {
     bay.status = 'idle'
     bay.orderId = null
   }
+  if (payload.byStaff) logAdmin(db, 'order.finish', `店员完成订单 ${orderId}（${order.serviceName || ''}）`)
   write(db)
   return clone(order)
 }
@@ -771,6 +896,10 @@ function cancelOrder(orderId, reason) {
   const db = read()
   const order = db.orders.find((o) => o.id === orderId)
   if (!order) fail('ORDER_NOT_FOUND', '订单不存在')
+  // 预约服务单（2026-12-30）：用户端只查看，不能取消（由门店在预约管理安排/取消）
+  if (order.source === 'booking' || order.bookingId) {
+    fail('ORDER_BOOKING_LOCKED', '预约服务单由门店安排，不能自行取消，请联系门店')
+  }
   if (order.status === 'done') fail('ORDER_FINISHED', '已完成的订单不能取消')
   if (order.status === 'cancelled') return clone(order)
 
@@ -1873,26 +2002,16 @@ function adminBookingFinish(p) {
   if (b.status === 'done') fail('BOOKING_STATUS_INVALID', '该预约已完成')
   if (b.status !== 'serving') fail('BOOKING_STATUS_INVALID', '请先点「开始」开始服务，再点完成')
 
-  const raw = Array.isArray(p.items) && p.items.length ? p.items : b.items || []
-  if (!raw.length) fail('PARAM', '请添加本次服务项目')
-  const list = []
-  for (const it of raw) {
-    const id = String((it && (it.serviceId || it.id)) || '')
-    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
-    const svc = (db.services || []).find((s) => s.id === id)
-    if (!svc || svc.deleted) fail('SERVICE_NOT_FOUND', '服务项目不存在')
-    list.push({
-      serviceId: id,
-      name: svc.name,
-      category: svc.category || 'car',
-      price: Number(svc.price) || 0,
-      duration: Number(svc.duration) || 0,
-      qty,
-    })
-  }
+  // 本次实际服务项目 + 自定义项目（2026-12-30）：
+  //   items 传了就按 items（允许空数组 = 全部换成自定义项目）；没传 items 沿用预约时选的项目
+  const customList = normalizeCustomItems(p && p.customItems)
+  const raw = Array.isArray(p && p.items) ? p.items : b.items || []
+  if (!raw.length && !customList.length) fail('PARAM', '请添加本次服务项目')
+  const list = resolveFinishItems(db, raw, customList)
+  if (!list.length) fail('PARAM', '请添加本次服务项目')
   const amount = round2(list.reduce((sum, x) => sum + x.price * x.qty, 0))
   const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
-  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+  const serviceName = finishServiceName(list)
 
   const t = now()
   const order = b.orderId ? (db.orders || []).find((o) => o.id === b.orderId) : null
@@ -1988,6 +2107,11 @@ function cancelBooking(bookingId) {
   const db = read()
   const b = db.bookings.find((x) => x.id === bookingId)
   if (!b) fail('BOOKING_NOT_FOUND', '预约不存在')
+  // 已开始服务 / 已完成（2026-12-30）：已生成洗车订单，用户端只查看，不能自行取消
+  if (b.status === 'serving' || b.status === 'done') {
+    fail('BOOKING_STATUS_INVALID', '预约已开始服务，不能取消，请联系门店处理')
+  }
+  if (b.status === 'cancelled' || b.status === 'shop_cancelled') return clone(b)
   b.status = 'cancelled'
   b.cancelledAt = now()
   write(db)

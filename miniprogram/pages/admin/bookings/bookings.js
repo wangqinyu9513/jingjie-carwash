@@ -255,6 +255,10 @@ Page({
       serviceName: item.serviceName || '',
       category: item.category || 'car',
       items,
+      // 自定义项目（线下加项，2026-12-30）：可添加多个，按填写的名称与金额计费
+      customs: [],
+      customName: '',
+      customAmount: '',
       amount: Math.round(total * 100) / 100,
       amountText: util.money(total),
       cash: '',
@@ -279,6 +283,7 @@ Page({
         }
       })
       this.setData({ 'finish.catalog': merged })
+      this.recalcFinish()
     })
   },
 
@@ -293,20 +298,65 @@ Page({
       const cur = Number(s.qtySelected) || 0
       return Object.assign({}, s, { qtySelected: Math.max(0, Math.min(20, cur + step)) })
     })
-    const items = catalog.filter((s) => s.qtySelected > 0).map((s) => ({
-      serviceId: s.serviceId,
-      name: s.name,
-      price: Number(s.price) || 0,
-      qty: s.qtySelected,
-    }))
-    const total = items.reduce((sum, x) => sum + x.price * x.qty, 0)
+    this.setData({ 'finish.catalog': catalog })
+    this.recalcFinish()
+  },
+
+  /** 汇总弹层合计：服务目录选中项（含数量）+ 自定义项目（2026-12-30） */
+  recalcFinish() {
+    const f = this.data.finish
+    if (!f) return
+    const items = (f.catalog || [])
+      .filter((s) => s.qtySelected > 0)
+      .map((s) => ({ serviceId: s.serviceId, name: s.name, price: Number(s.price) || 0, qty: s.qtySelected }))
+    const customTotal = (f.customs || []).reduce((sum, c) => sum + Number(c.amount || 0), 0)
+    const total = items.reduce((sum, x) => sum + x.price * x.qty, 0) + customTotal
     this.setData({
-      'finish.catalog': catalog,
       'finish.items': items,
       'finish.amount': Math.round(total * 100) / 100,
       'finish.amountText': util.money(total),
       'finish.need': util.money(total),
     })
+  },
+
+  onCustomName(e) {
+    this.setData({ 'finish.customName': e.detail.value })
+  },
+
+  onCustomAmount(e) {
+    this.setData({ 'finish.customAmount': e.detail.value })
+  },
+
+  /** 添加自定义服务项目（线下加项，可添加多个）：名称 + 金额 */
+  onAddCustom() {
+    const f = this.data.finish
+    if (!f) return
+    const name = String(f.customName || '').trim()
+    const amount = Math.round((Number(f.customAmount) || 0) * 100) / 100
+    if (!name) {
+      util.toast('请填写项目名称')
+      return
+    }
+    if (!(amount > 0)) {
+      util.toast('请填写大于 0 的金额')
+      return
+    }
+    if ((f.customs || []).length >= 20) {
+      util.toast('自定义项目最多 20 个')
+      return
+    }
+    const customs = (f.customs || []).concat([{ name: name.slice(0, 40), amount, amountText: util.money(amount) }])
+    this.setData({ 'finish.customs': customs, 'finish.customName': '', 'finish.customAmount': '' })
+    this.recalcFinish()
+  },
+
+  onRemoveCustom(e) {
+    const idx = Number(e.currentTarget.dataset.index)
+    const f = this.data.finish
+    if (!f || !f.customs) return
+    const customs = f.customs.filter((_, i) => i !== idx)
+    this.setData({ 'finish.customs': customs })
+    this.recalcFinish()
   },
 
   onFinishCash(e) {
@@ -333,7 +383,10 @@ Page({
     )
       .filter((x) => x.serviceId)
       .map((x) => ({ serviceId: x.serviceId, qty: Number(x.qtySelected || x.qty || 1) }))
-    if (!items.length) {
+    const customItems = (f.customs || [])
+      .map((c) => ({ name: c.name, amount: Number(c.amount) || 0 }))
+      .filter((c) => c.name && c.amount > 0)
+    if (!items.length && !customItems.length) {
       util.toast('请至少添加一个服务项目')
       return
     }
@@ -342,6 +395,7 @@ Page({
       const r = await db.adminBookingFinish({
         bookingId: f.id,
         items,
+        customItems,
         cashAmount: Number(f.cash) || 0,
       })
       util.toast(`已完成，余额 ¥${util.money(r.balancePaid || 0)} · 现场实付 ¥${util.money(r.cashPaid || 0)}`)

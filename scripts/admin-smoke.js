@@ -232,8 +232,33 @@ async function run() {
     // 点 − 移掉原项目 → 只剩人工精洗 35
     p.onFinishQty({ currentTarget: { dataset: { id: 'svc_moto_self', delta: -1 } } })
     check(p.data.finish.amount === 35 && p.data.finish.catalog.find((s) => s.serviceId === 'svc_moto_self').qtySelected === 0, '点 − 移除预约原项目 → 合计 35')
-    p.closeFinish()
-    check(p.data.finish === null, '关闭弹层清空 finish')
+    // 自定义项目（2026-12-30 晚）：名称 + 金额，可添加多个，合计并入
+    p.onCustomName({ detail: { value: '内饰清洁' } })
+    p.onCustomAmount({ detail: { value: '20' } })
+    p.onAddCustom()
+    check(
+      p.data.finish.customs.length === 1 && p.data.finish.amount === 55,
+      '添加自定义项目「内饰清洁 20」→ 合计 35 + 20 = 55'
+    )
+    p.onCustomName({ detail: { value: '轮胎上光' } })
+    p.onCustomAmount({ detail: { value: '10' } })
+    p.onAddCustom()
+    check(p.data.finish.customs.length === 2 && p.data.finish.amount === 65, '支持添加多个自定义项目 → 合计 65')
+    check(p.data.finish.customName === '' && p.data.finish.customAmount === '', '添加后清空名称与金额输入框')
+    p.onRemoveCustom({ currentTarget: { dataset: { index: 0 } } })
+    check(p.data.finish.customs.length === 1 && p.data.finish.amount === 45, '删除一个自定义项目 → 合计 45')
+    // 提交完成：目录项目（人工精洗 35）+ 自定义（轮胎上光 10）→ 45
+    await p.onFinishSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.finish === null, '提交后关闭弹层')
+    const dbDone = store.read()
+    const doneBk = (dbDone.bookings || []).find((x) => x.id === bk.id)
+    check(doneBk && doneBk.status === 'done' && doneBk.amount === 45, '提交完成：预约 done、合计 45（含自定义项目）', doneBk && doneBk.amount)
+    const doneOrd = (dbDone.orders || []).find((o) => o.bookingId === bk.id)
+    check(
+      !!doneOrd && (doneOrd.items || []).some((x) => x.custom === true && x.name === '轮胎上光' && x.price === 10),
+      '订单 items 记录自定义项目（custom=true、金额 10）'
+    )
     // 清理本段造的预约与订单（避免影响后面订单页的金额统计）
     const db1 = store.read()
     db1.orders = (db1.orders || []).filter((o) => o.bookingId !== bk.id)
@@ -266,6 +291,30 @@ async function run() {
     check(csv.indexOf('\ufeff') === 0 && csv.indexOf('营业总额（元）') >= 0, '导出 CSV 以 UTF-8 BOM 开头并含营业总额')
     check(csv.indexOf('订单号,下单时间,完成时间,服务项目') >= 0, '导出 CSV 含订单明细表头')
     check(csv.indexOf('统计区间') >= 0 && csv.indexOf(p.data.start + ' ~ ' + p.data.end) >= 0, '导出 CSV 带上查询区间')
+    // 日历选择（2026-12-30 晚）：点日期框弹出月历，点日期直接选中（不再手填/滚轮）
+    p.openCal({ currentTarget: { dataset: { which: 'start' } } })
+    check(!!p.data.cal && p.data.cal.which === 'start' && p.data.cal.cells.length >= 28, '点开始日期弹出日历（月历格子生成）')
+    const todayCell = p.data.cal.cells.find((c) => c.isToday)
+    check(!!todayCell && todayCell.disabled === false, '日历中今天可选（标记 isToday）')
+    const startCell = p.data.cal.cells.find((c) => c.key === p.data.start)
+    check(!!startCell && startCell.selected === true, '日历中当前开始日期标记为已选')
+    const futureCell = p.data.cal.cells.find((c) => !c.blank && c.key > p.data.today)
+    check(!futureCell || futureCell.disabled === true, '未来日期不可选')
+    const label0 = p.data.cal.label
+    p.onCalNext()
+    check(p.data.cal.label === label0, '已是当前月时不能翻到下月')
+    p.onCalPrev()
+    check(p.data.cal.label !== label0, '可翻到上一月')
+    const pickCell = p.data.cal.cells.filter((c) => !c.blank && !c.disabled && c.key !== p.data.start)[0]
+    p.onCalPick({ currentTarget: { dataset: { key: pickCell.key } } })
+    check(p.data.start === pickCell.key && p.data.cal === null, '点日期即可选中开始日期，日历自动收起')
+    // 结束日期：早于开始日期的格子不可选
+    p.openCal({ currentTarget: { dataset: { which: 'end' } } })
+    check(!!p.data.cal && p.data.cal.which === 'end' && p.data.cal.title === '选择结束日期', '点结束日期弹出「选择结束日期」日历')
+    const earlyCell = p.data.cal.cells.find((c) => !c.blank && c.key < p.data.start)
+    check(!earlyCell || earlyCell.disabled === true, '结束日期不能选早于开始日期的日子')
+    p.closeCal()
+    check(p.data.cal === null, '关闭日历弹层')
   }
 
   console.log('\n【4】订单核销 pages/admin/orders')
@@ -290,6 +339,59 @@ async function run() {
     await p.load()
     check(p.data.list.length === 0, '无匹配时列表为空而非报错')
     check(p.data.stats.count === 0, '无匹配时统计归零')
+
+    // 完成订单弹层（2026-12-30 晚）：选本次服务项目 + 自定义加项，按项目结算
+    const store = require(path.resolve(__dirname, '../miniprogram/utils/store.js'))
+    const d0 = store.read()
+    if (!d0.orders) d0.orders = []
+    d0.users['u_demo_001'] = Object.assign({}, d0.users['u_demo_001'], { balance: 200, giftBalance: 0 })
+    d0.orders.unshift({
+      id: 'JJSMOKEMAN1', userId: 'u_demo_001', serviceId: 'svc_manual_basic', serviceName: '人工普洗',
+      price: 39, totalPrice: 39, amount: 39, qty: 1, bayId: 'bay_3', bayName: '3号工位', carNo: '苏A88888',
+      payMethod: 'balance', status: 'paid', createdAt: Date.now(), startedAt: null, finishedAt: null,
+      items: [{ serviceId: 'svc_manual_basic', name: '人工普洗', category: 'car', price: 39, duration: 40, qty: 1 }],
+      photos: [], balanceUsed: 39, giftUsed: 0,
+    })
+    d0.orders.unshift({
+      id: 'JJSMOKEGATE1', userId: 'u_demo_001', serviceId: 'svc_self', serviceName: '自助精洗',
+      price: 5, totalPrice: 5, bayId: 'bay_1', bayName: '1号工位', payMethod: 'balance',
+      status: 'in_progress', gateBilling: true, startFee: 5, createdAt: Date.now(), startedAt: Date.now(), photos: [],
+    })
+    store.write(d0)
+    p.setData({ keyword: '', status: 'all' })
+    await p.load()
+    const manRow = p.data.list.find((o) => o.id === 'JJSMOKEMAN1')
+    check(!!manRow && manRow.canFinish === true, '人工服务单可点「完成洗车」（canFinish=true）')
+    const gateRow = p.data.list.find((o) => o.id === 'JJSMOKEGATE1')
+    check(!!gateRow && gateRow.canFinish === false, '自助计时进行中的订单不能在这里完成（走洗车页结束洗车）')
+    p.onFinish({ currentTarget: { dataset: { id: 'JJSMOKEMAN1' } } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(!!p.data.finish && Array.isArray(p.data.finish.catalog) && p.data.finish.catalog.length > 0, '点「完成洗车」弹出项目选择弹层')
+    check(
+      p.data.finish.catalog.some((s) => s.serviceId === 'svc_manual_basic' && s.qtySelected === 1),
+      '原订单项目默认已添加（qty=1）'
+    )
+    const beforeAmt = p.data.finish.amount
+    p.onCustomName({ detail: { value: '内饰清洁' } })
+    p.onCustomAmount({ detail: { value: '20' } })
+    p.onAddCustom()
+    check(
+      p.data.finish.customs.length === 1 && p.data.finish.amount === beforeAmt + 20,
+      '订单完成弹层支持自定义项目（合计 +20）'
+    )
+    p.onFinishQty({ currentTarget: { dataset: { id: 'svc_self_plus', delta: 1 } } })
+    check(p.data.finish.amount === beforeAmt + 20 + 18, '点 + 追加目录内服务（自助精洗加时 18）')
+    p.onFinishQty({ currentTarget: { dataset: { id: 'svc_self_plus', delta: -1 } } })
+    await p.onFinishSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    const d1 = store.read()
+    const manDone = d1.orders.find((o) => o.id === 'JJSMOKEMAN1')
+    check(manDone && manDone.status === 'done' && manDone.price === beforeAmt + 20, '提交完成：订单 done、金额按所选项目+自定义结算', manDone && manDone.price)
+    check(p.data.finish === null, '提交后关闭完成弹层')
+    // 清理造的订单
+    const d2 = store.read()
+    d2.orders = (d2.orders || []).filter((o) => o.id !== 'JJSMOKEMAN1' && o.id !== 'JJSMOKEGATE1')
+    store.write(d2)
   }
 
   console.log('\n【5】会员管理 pages/admin/members')

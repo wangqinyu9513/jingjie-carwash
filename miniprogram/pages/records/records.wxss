@@ -99,6 +99,21 @@
 .order__price.is-off {
   color: #B9C2BB;
 }
+/* 预约服务单：金额为预估（2026-12-30） */
+.order__price-wrap {
+  display: flex;
+  align-items: center;
+}
+.order__est {
+  margin-right: 8rpx;
+  padding: 0 10rpx;
+  border-radius: 8rpx;
+  background: #FFF3E2;
+  border: 2rpx solid #F3C79C;
+  color: #B4661F;
+  font-size: 19rpx;
+  line-height: 1.7;
+}
 .order__meta {
   margin-top: 10rpx;
 }

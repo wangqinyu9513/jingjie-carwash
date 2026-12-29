@@ -56,7 +56,7 @@
     <view class="order-card__actions">
       <view
         class="mini-btn"
-        wx:if="{{item.status === 'paid' || item.status === 'in_progress'}}"
+        wx:if="{{item.canFinish}}"
         data-id="{{item.id}}"
         data-car="{{item.carNo}}"
         bindtap="onFinish"
@@ -133,4 +133,70 @@
     <view class="btn-primary flex1 {{refund.submitDisabled ? 'is-disabled' : ''}}" bindtap="onRefundSubmit">确认退款</view>
   </view>
   <view class="sheet__safe"></view>
+</view>
+
+<!-- 完成订单：选本次实际服务项目（目录 + 自定义加项）并按项目结算（2026-12-30） -->
+<view class="f-mask" wx:if="{{finish}}" bindtap="closeFinish">
+  <view class="f-sheet" catchtap="noop">
+    <view class="f-sheet__head">
+      <text class="f-sheet__title">完成订单 · 收款</text>
+      <text class="f-sheet__close" bindtap="closeFinish">×</text>
+    </view>
+    <scroll-view scroll-y class="f-sheet__body">
+      <view class="t-tiny f-sheet__tip">按服务分类展示全部服务（{{finish.category === 'moto' ? '摩托车服务' : finish.category === 'other' ? '其他服务' : '汽车服务'}}），原项目已默认添加；可点 + / − 增删数量，目录外的线下加项可在下方自定义添加多个。</view>
+      <view class="f-item" wx:for="{{finish.catalog}}" wx:key="serviceId" wx:if="{{finish.catalog.length}}">
+        <view class="f-item__head">
+          <text class="f-item__name">{{item.name}}</text>
+          <text class="f-item__price">¥{{item.price}} / {{item.duration}} 分钟</text>
+        </view>
+        <view class="f-item__row f-item__row--stepper">
+          <view class="f-step">
+            <view class="f-step__btn f-step__btn--minus {{item.qtySelected > 0 ? '' : 'is-off'}}" data-id="{{item.serviceId}}" data-delta="-1" bindtap="onFinishQty">−</view>
+            <text class="f-step__num {{item.qtySelected > 0 ? 'is-on' : ''}}">{{item.qtySelected}}</text>
+            <view class="f-step__btn f-step__btn--plus" data-id="{{item.serviceId}}" data-delta="1" bindtap="onFinishQty">+</view>
+          </view>
+        </view>
+      </view>
+      <view class="f-item" wx:if="{{!finish.catalog.length}}">
+        <view class="f-item__name">{{finish.serviceName || '服务项目'}}</view>
+        <view class="t-tiny">该分类暂无其它服务项目，按原订单项目计费。</view>
+      </view>
+
+      <!-- 自定义项目（线下加项）：名称 + 金额，可添加多个 -->
+      <view class="f-custom">
+        <view class="f-custom__head">
+          <text class="f-custom__title">自定义项目</text>
+          <text class="f-custom__tip">线下加项，可添加多个</text>
+        </view>
+        <view class="f-custom__item" wx:for="{{finish.customs}}" wx:key="index">
+          <text class="f-custom__name">{{item.name}}</text>
+          <text class="f-custom__amt">¥{{item.amountText}}</text>
+          <text class="f-custom__del" data-index="{{index}}" bindtap="onRemoveCustom">×</text>
+        </view>
+        <view class="f-custom__add">
+          <input class="f-input f-custom__input-name" value="{{finish.customName}}" placeholder="项目名称，如：内饰清洁" maxlength="40" bindinput="onCustomName" />
+          <input class="f-input f-custom__input-amt" type="digit" value="{{finish.customAmount}}" placeholder="金额" bindinput="onCustomAmount" />
+          <view class="f-custom__btn" bindtap="onAddCustom">添加</view>
+        </view>
+      </view>
+
+      <view class="f-sum">
+        <text>服务合计</text>
+        <text class="f-sum__value">¥{{finish.amountText}}</text>
+      </view>
+      <view class="f-row">
+        <text class="f-row__label">余额抵扣</text>
+        <text class="f-row__value">优先从储值/赠送余额扣除</text>
+      </view>
+      <view class="f-row">
+        <text class="f-row__label">现场实付 ¥</text>
+        <input class="f-input" type="digit" value="{{finish.cash}}" placeholder="余额不足部分，线下收款后填写" bindinput="onFinishCash" />
+      </view>
+      <view class="t-tiny f-sheet__tip">未填实付时按余额扣款；余额不足会提示还需现场收取的金额。</view>
+    </scroll-view>
+    <view class="f-sheet__foot">
+      <view class="btn-ghost f-sheet__btn" bindtap="closeFinish">取消</view>
+      <view class="btn-primary f-sheet__btn" bindtap="onFinishSubmit">确认完成</view>
+    </view>
+  </view>
 </view>

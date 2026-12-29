@@ -1,21 +1,27 @@
 <view class="page-wrap" wx:if="{{ready}}">
 
-  <!-- 日期区间查询 -->
+  <!-- 日期区间查询（点日期框弹出日历选择，2026-12-30） -->
   <view class="card rev-filter">
     <view class="rev-range">
-      <picker class="rev-range__col" mode="date" value="{{start}}" end="{{today}}" bindchange="onStartChange">
+      <view class="rev-range__col" data-which="start" bindtap="openCal">
         <view class="rev-date">
           <text class="rev-date__label">开始日期</text>
-          <text class="rev-date__value">{{start}}</text>
+          <view class="rev-date__row">
+            <text class="rev-date__value">{{start}}</text>
+            <text class="rev-date__arrow">▾</text>
+          </view>
         </view>
-      </picker>
+      </view>
       <text class="rev-tilde">至</text>
-      <picker class="rev-range__col" mode="date" value="{{end}}" start="{{start}}" end="{{today}}" bindchange="onEndChange">
+      <view class="rev-range__col" data-which="end" bindtap="openCal">
         <view class="rev-date">
           <text class="rev-date__label">结束日期</text>
-          <text class="rev-date__value">{{end}}</text>
+          <view class="rev-date__row">
+            <text class="rev-date__value">{{end}}</text>
+            <text class="rev-date__arrow">▾</text>
+          </view>
         </view>
-      </picker>
+      </view>
     </view>
     <view class="rev-presets">
       <view
@@ -96,4 +102,31 @@
 
 <view class="page-wrap" wx:else>
   <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 日历选择弹层：直接点日历选开始/结束日期（2026-12-30） -->
+<view class="cal-mask" wx:if="{{cal}}" bindtap="closeCal" catchtouchmove="noop"></view>
+<view class="cal-sheet" wx:if="{{cal}}">
+  <view class="cal-head">
+    <text class="cal-head__title">{{cal.title}}</text>
+    <text class="cal-head__close" bindtap="closeCal">×</text>
+  </view>
+  <view class="cal-nav">
+    <view class="cal-nav__btn {{cal.canPrev ? '' : 'is-off'}}" bindtap="onCalPrev">‹ 上月</view>
+    <text class="cal-nav__label">{{cal.label}}</text>
+    <view class="cal-nav__btn {{cal.canNext ? '' : 'is-off'}}" bindtap="onCalNext">下月 ›</view>
+  </view>
+  <view class="cal-week">
+    <text class="cal-week__item" wx:for="{{weekdays}}" wx:key="*this">{{item}}</text>
+  </view>
+  <view class="cal-grid">
+    <view
+      class="cal-cell {{item.blank ? 'is-blank' : ''}} {{item.disabled ? 'is-off' : ''}} {{item.selected ? 'is-selected' : ''}} {{item.isToday ? 'is-today' : ''}}"
+      wx:for="{{cal.cells}}"
+      wx:key="key"
+      data-key="{{item.key}}"
+      bindtap="onCalPick"
+    ><text class="cal-cell__num" wx:if="{{!item.blank}}">{{item.day}}</text></view>
+  </view>
+  <view class="cal-foot">点日期即可选中（可选近 1 年内日期；结束日期不能早于开始日期）</view>
 </view>

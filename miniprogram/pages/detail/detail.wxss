@@ -105,3 +105,24 @@
 .debt-pay__row { display: flex; align-items: center; gap: 12rpx; margin-top: 14rpx; }
 .debt-pay__input { flex: 1; height: 64rpx; background: #FFFFFF; border-radius: 12rpx; padding: 0 16rpx; font-size: 26rpx; color: #1F2A22; }
 .debt-pay__btn { flex-shrink: 0; padding: 8rpx 22rpx; border-radius: 999rpx; background: rgba(121, 147, 61, 0.08); color: #79933D; font-size: 24rpx; }
+
+/* 预约服务单：预估金额 / 只读提示（2026-12-30） */
+.price-wrap { display: flex; align-items: center; }
+.est-tag {
+  margin-right: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  background: #FFF3E2;
+  border: 2rpx solid #F3C79C;
+  color: #B4661F;
+  font-size: 20rpx;
+  line-height: 1.6;
+}
+.est-note {
+  margin: 4rpx 0 12rpx;
+  font-size: 22rpx;
+  color: #B4661F;
+  line-height: 1.5;
+}
+.booking-tip { border: 2rpx solid #DCE7C8; background: #F7FAF1; }
+.booking-tip__title { font-size: 28rpx; font-weight: 700; color: #5C7A2C; margin-bottom: 8rpx; }

@@ -1020,6 +1020,84 @@ store.reset()
   assertEqual(r1.summary.refundAmount, 39, '退款金额 39')
   assertEqual(r1.summary.netRevenue, 101, '净营业额 = 140 - 39 = 101')
 }
+/* ------------------ 15. 预约服务单只读 + 完成支持自定义项目（2026-12-30 晚） ------------------ */
+console.log('\n【15】预约服务单只读（不能自行结束/取消）+ 完成支持自定义项目、订单完成按项目结算')
+store.reset()
+{
+  // 预约 → 确认 → 开始（生成 source=booking 订单）
+  store.upsertUser({ id: 'u_fin2', phone: '13800008888', balance: 100, giftBalance: 0 })
+  const bk = store.createBooking({ userId: 'u_fin2', serviceId: 'svc_self', date: '2027-03-01', time: '08:00' })
+  store.adminBookingConfirm(bk.id)
+  const st = store.adminBookingStart(bk.id)
+  const ord = store.getOrder(st.orderId)
+  assertEqual(ord.source, 'booking', '预约开始生成的订单带 source=booking')
+  expectThrow(() => store.finishOrder(ord.id), 'ORDER_BOOKING_LOCKED', '预约服务单不能走 order.finish（须门店在预约管理完成）')
+  expectThrow(() => store.cancelOrder(ord.id), 'ORDER_BOOKING_LOCKED', '预约服务单用户不能自行取消')
+  expectThrow(() => store.cancelBooking(bk.id), 'BOOKING_STATUS_INVALID', '已开始服务的预约用户不能取消')
+
+  // 完成弹层：目录项目 + 多个自定义项目
+  const fin = store.adminBookingFinish({
+    bookingId: bk.id,
+    items: [{ serviceId: 'svc_self', qty: 1 }],
+    customItems: [{ name: '内饰清洁', amount: 20 }, { name: '轮胎上光', amount: 10 }],
+    cashAmount: 0,
+  })
+  assertEqual(fin.amount, 42, '完成合计 = 目录项目 12 + 自定义 20 + 10 = 42')
+  assertEqual(fin.serviceName, '自助精洗 + 内饰清洁 + 轮胎上光', '服务名包含自定义项目')
+  const finOrd = store.getOrder(ord.id)
+  assertEqual(finOrd.items.length, 3, '订单 items 含 2 个自定义项目')
+  assert(finOrd.items.some((x) => x.custom === true && x.name === '内饰清洁' && x.price === 20), '自定义项目标记 custom 且按填写金额计费')
+  assertEqual(store.getBalance('u_fin2'), 58, '余额优先扣 42 → 100 - 42 = 58')
+  assertEqual(store.getBookings('u_fin2').find((b) => b.id === bk.id).status, 'done', '预约完成 → done')
+
+  // 只保留自定义项目（目录项目全删）也能完成，余额不足部分现场实付
+  const bk2 = store.createBooking({ userId: 'u_fin2', serviceId: 'svc_self', date: '2027-03-02', time: '08:00' })
+  store.adminBookingConfirm(bk2.id)
+  store.adminBookingStart(bk2.id)
+  const fin2 = store.adminBookingFinish({
+    bookingId: bk2.id,
+    items: [],
+    customItems: [{ name: '现场打蜡', amount: 66 }],
+    cashAmount: 66,
+  })
+  assertEqual(fin2.amount, 66, 'items 为空数组 + 自定义项目 66 → 合计 66（不回落预约项目）')
+  assertEqual(fin2.balancePaid, 58, '余额 58 先扣')
+  assertEqual(fin2.cashPaid, 8, '余额不足部分 8 现场实付')
+  assertEqual(store.getBalance('u_fin2'), 0, '余额扣至 0')
+
+  // 人工服务单：管理端完成时选项目 + 自定义加项 → 按差额补收（余额优先 + 现场实付）
+  store.upsertUser({ id: 'u_fin3', phone: '13800007777', balance: 100, giftBalance: 0 })
+  const man = store.createOrder({ userId: 'u_fin3', serviceId: 'svc_manual_basic', bayId: 'bay_3', payMethod: 'balance' })
+  assertEqual(man.status, 'paid', '人工服务单下单即已支付（39 元已扣）')
+  assertEqual(store.getBalance('u_fin3'), 61, '下单扣 39 → 61')
+  const finMan = store.finishOrder(man.id, {
+    items: [{ serviceId: 'svc_manual_basic', qty: 1 }],
+    customItems: [{ name: '发动机舱清洗', amount: 30 }],
+    cashAmount: 0,
+  })
+  assertEqual(finMan.amount, 69, '完成合计 = 原项目 39 + 自定义 30 = 69')
+  assertEqual(store.getBalance('u_fin3'), 31, '补收差额 30（余额 61 → 31）')
+  assertEqual(finMan.paidByCash, 0, '无现金补收时 paidByCash=0')
+  assertEqual(finMan.status, 'done', '人工服务单完成 → done')
+  assert(finMan.items.some((x) => x.custom === true && x.name === '发动机舱清洗'), '人工单 order.items 含自定义项目')
+
+  // 加项金额超过余额且未填实付 → PAY_REQUIRED（并提示需现场收取金额）
+  const man2 = store.createOrder({ userId: 'u_fin3', serviceId: 'svc_self', bayId: 'bay_1', payMethod: 'balance' })
+  let payErr = null
+  try {
+    store.finishOrder(man2.id, { items: [{ serviceId: 'svc_manual_wax', qty: 1 }], cashAmount: 0 })
+  } catch (e) {
+    payErr = e
+  }
+  assert(!!payErr && payErr.code === 'PAY_REQUIRED', '加项金额远超余额且未填实付 → PAY_REQUIRED')
+  assert(payErr && /还需现场收取/.test(payErr.message), 'PAY_REQUIRED 提示还需现场收取的金额：' + (payErr && payErr.message))
+  // 填足实付后完成
+  const finMan2 = store.finishOrder(man2.id, { items: [{ serviceId: 'svc_manual_wax', qty: 1 }], cashAmount: 200 })
+  assertEqual(finMan2.amount, 89, '换成人工普洗+打蜡 89 → 合计 89')
+  assert(finMan2.paidByCash > 0, '余额不足部分记现场实付：' + finMan2.paidByCash)
+  assertEqual(finMan2.status, 'done', '补足实付后完成成功')
+}
+
 store.reset()
 
 /* ------------------ 5. 汇总 ------------------ */

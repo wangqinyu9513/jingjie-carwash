@@ -103,3 +103,33 @@
 .rev-item__meta { margin-top: 10rpx; font-size: 23rpx; color: #98A49C; line-height: 1.4; }
 .rev-item__refund { color: #B46A1E; }
 .rev-more { padding: 12rpx 0 8rpx; text-align: center; font-size: 22rpx; color: #98A49C; }
+
+/* 日历选择（2026-12-30：点日期框弹出日历直接点选） */
+.rev-date__row { display: flex; align-items: center; justify-content: space-between; margin-top: 6rpx; }
+.rev-date__row .rev-date__value { margin-top: 0; }
+.rev-date__arrow { font-size: 22rpx; color: #B4661F; }
+
+.cal-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: rgba(31, 42, 34, 0.45); z-index: 200; }
+.cal-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 201;
+  background: #FFFFFF; border-radius: 28rpx 28rpx 0 0;
+  padding: 24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
+  box-shadow: 0 -8rpx 30rpx rgba(31, 42, 34, 0.12);
+}
+.cal-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6rpx 16rpx; }
+.cal-head__title { font-size: 30rpx; font-weight: 700; color: #1F2A22; }
+.cal-head__close { font-size: 40rpx; color: #98A49C; width: 56rpx; text-align: center; line-height: 1; }
+.cal-nav { display: flex; align-items: center; justify-content: space-between; padding: 6rpx 0 16rpx; }
+.cal-nav__btn { font-size: 25rpx; color: #79933D; padding: 8rpx 18rpx; border-radius: 999rpx; background: rgba(121, 147, 61, 0.08); }
+.cal-nav__btn.is-off { color: #C8D2C8; background: #F5F6F3; }
+.cal-nav__label { font-size: 27rpx; font-weight: 600; color: #1F2A22; }
+.cal-week { display: flex; }
+.cal-week__item { flex: 1; text-align: center; font-size: 22rpx; color: #98A49C; padding: 8rpx 0; }
+.cal-grid { display: flex; flex-wrap: wrap; margin-top: 4rpx; }
+.cal-cell { width: 14.2857%; height: 82rpx; display: flex; align-items: center; justify-content: center; font-size: 28rpx; color: #1F2A22; box-sizing: border-box; }
+.cal-cell__num { display: inline-flex; align-items: center; justify-content: center; width: 64rpx; height: 64rpx; border-radius: 50%; }
+.cal-cell.is-blank { visibility: hidden; }
+.cal-cell.is-off { color: #C8D2C8; }
+.cal-cell.is-today .cal-cell__num { border: 2rpx solid #C7D8A2; }
+.cal-cell.is-selected .cal-cell__num { background: #79933D; color: #FFFFFF; font-weight: 700; border-color: #79933D; }
+.cal-foot { margin-top: 12rpx; text-align: center; font-size: 21rpx; color: #98A49C; }

@@ -9,6 +9,22 @@ const DESC = {
   cancelled: '订单已取消',
 }
 
+/** 预约订单（source=booking / 带 bookingId）：用户端只读查看，不按时间计费、不能自行动手 */
+function isBookingOrderOf(order) {
+  return !!(order && (order.source === 'booking' || order.bookingId))
+}
+
+/** 洗车时长文案（与收费无关，仅展示用了多久）：1 小时 5 分 / 12 分 30 秒 / 45 秒 */
+function formatDuration(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  if (h > 0) return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`
+  if (m > 0) return `${m} 分 ${r} 秒`
+  return `${r} 秒`
+}
+
 Page({
   data: {
     orderId: '',
@@ -21,6 +37,10 @@ Page({
     createdAtText: '',
     startedAtText: '',
     finishedAtText: '',
+    // 预约服务单（2026-12-30）：只读查看 —— 预估金额 / 服务项目 / 洗车时长（不计费）
+    isBookingOrder: false,
+    bookingItems: [],
+    durationText: '',
     // 统一结算明细（自助计时单）：起步价 + 超时费 + 附加服务 = 合计
     isGate: false,
     startFeeText: '0.00',
@@ -48,8 +68,36 @@ Page({
     this.load()
   },
 
+  onHide() {
+    this.stopDuration()
+  },
+
+  onUnload() {
+    this.stopDuration()
+  },
+
   onReload() {
     this.load()
+  },
+
+  /** 预约订单「洗车时长」计时（仅展示用时，与收费标准无关） */
+  startDuration() {
+    this.stopDuration()
+    const o = this.data.order
+    if (!o || !o.startedAt || o.status !== 'in_progress') return
+    const tick = () => {
+      const end = Date.now()
+      this.setData({ durationText: formatDuration((end - o.startedAt) / 1000) })
+    }
+    tick()
+    this.durationTimer = setInterval(tick, 1000)
+  },
+
+  stopDuration() {
+    if (this.durationTimer) {
+      clearInterval(this.durationTimer)
+      this.durationTimer = null
+    }
   },
 
   async load() {
@@ -72,6 +120,7 @@ Page({
       }
       order.photos = order.photos || []
       const isGate = !!order.gateBilling
+      const isBookingOrder = isBookingOrderOf(order)
       const extras = Array.isArray(order.extras) ? order.extras : []
       const extrasAmount = Number(order.extrasAmount || extras.reduce((sum, x) => sum + Number(x.amount || 0), 0))
       const startFee = Number(order.startFee != null ? order.startFee : 5)
@@ -80,6 +129,22 @@ Page({
       const isUnpaid = order.status === 'unpaid'
       const balancePaid = Number(order.balanceUsed || 0) + Number(order.giftUsed || 0)
       const unpaidAmt = isUnpaid ? Number(order.debt || Math.max(0, total - balancePaid)) : 0
+      // 预约服务单：展示预约/实际服务项目（名称 × 数量，金额），金额为预估（门店可能线下加项）
+      const bookingItems = (Array.isArray(order.items) ? order.items : []).map((x) => {
+        const qty = Number(x.qty) || 1
+        const price = Number(x.price) || 0
+        return {
+          name: x.name || '',
+          qty,
+          amountText: util.money(price * qty),
+        }
+      })
+      // 洗车时长：进行中按当前时间算（load 后由 startDuration 每秒刷新），已完成按结束时间
+      let durationText = ''
+      if (isBookingOrder && order.startedAt) {
+        const endAt = order.status === 'in_progress' ? Date.now() : Number(order.finishedAt || Date.now())
+        durationText = formatDuration((endAt - order.startedAt) / 1000)
+      }
       this.setData({
         order,
         loading: false,
@@ -98,7 +163,12 @@ Page({
         isUnpaid,
         balancePaidText: util.money(balancePaid),
         unpaidText: util.money(unpaidAmt),
+        isBookingOrder,
+        bookingItems,
+        durationText,
       })
+      if (isBookingOrder) this.startDuration()
+      else this.stopDuration()
     } catch (e) {
       this.setData({ loading: false })
       util.toast(e.message || '加载失败')

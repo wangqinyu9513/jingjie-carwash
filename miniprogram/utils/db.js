@@ -458,12 +458,17 @@ async function gatePayConfirm(userId, bayId, settleOrderId) {
   return store.gatePayConfirm({ userId, bayId, settleOrderId })
 }
 
-/** 结束洗车 / 完成订单 */
-async function finishOrder(orderId) {
+/**
+ * 结束洗车 / 完成订单
+ *   payload 可选（2026-12-30）：管理端完成时可带 { items:[{serviceId,qty}], customItems:[{name,amount}], cashAmount }
+ *   用于按本次实际服务项目结算（余额优先 + 现场实付）
+ */
+async function finishOrder(orderId, payload) {
+  const p = Object.assign({}, payload || {})
   if (isCloud()) {
-    return call('api', { action: 'order.finish', payload: { orderId } })
+    return call('api', { action: 'order.finish', payload: Object.assign({ orderId }, p) })
   }
-  return store.finishOrder(orderId)
+  return store.finishOrder(orderId, p)
 }
 
 /** 取消订单 */

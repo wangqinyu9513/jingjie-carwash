@@ -29,6 +29,63 @@ function rangeDays(start, end) {
   return Math.round((e - s) / 86400000) + 1
 }
 
+/** YYYY-MM-DD → { y, m, d }（北京时间） */
+function dateParts(key) {
+  const t = util.dayStart(key)
+  if (!t) return null
+  const d = new Date(t + 8 * 3600000)
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }
+}
+
+/** 月份偏移：{ y, m } + delta 月 */
+function monthShift(y, m, delta) {
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1 }
+}
+
+/**
+ * 生成某月的日历格子（2026-12-30：营业额日期改为日历选择）
+ *   opts: { today, which: 'start'|'end', start, end }
+ *   不可选：未来日期 / 早于近 1 年 / 选结束日期时早于开始日期
+ */
+function buildMonth(y, m, opts) {
+  const today = opts.today
+  const which = opts.which
+  const first = util.dayStart(`${y}-${pad2(m)}-01`)
+  const firstWd = new Date(first + 8 * 3600000).getUTCDay()
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const minT = util.dayStart(shiftDay(today, -(MAX_DAYS - 1)))
+  const startT = util.dayStart(opts.start)
+  const cells = []
+  for (let i = 0; i < firstWd; i++) cells.push({ key: `b${i}`, blank: true })
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = `${y}-${pad2(m)}-${pad2(d)}`
+    const t = util.dayStart(key)
+    let disabled = false
+    if (key > today) disabled = true
+    if (minT && t < minT) disabled = true
+    if (which === 'end' && startT && t < startT) disabled = true
+    cells.push({
+      key,
+      day: d,
+      disabled,
+      selected: key === (which === 'start' ? opts.start : opts.end),
+      isToday: key === today,
+    })
+  }
+  const thisMonth = `${y}-${pad2(m)}`
+  const curMonth = String(today || '').slice(0, 7)
+  const minMonth = minT ? shiftDay(today, -(MAX_DAYS - 1)).slice(0, 7) : ''
+  return {
+    year: y,
+    month: m,
+    label: `${y} 年 ${m} 月`,
+    cells,
+    canPrev: !minMonth || thisMonth > minMonth,
+    canNext: thisMonth < curMonth,
+  }
+}
+
 Page({
   data: {
     ready: false,
@@ -56,6 +113,9 @@ Page({
     },
     preview: [],
     total: 0,
+    // 日历选择弹层（2026-12-30）：点日期框弹出月历，直接点选开始/结束日期
+    cal: null,
+    weekdays: ['日', '一', '二', '三', '四', '五', '六'],
   },
 
   async onLoad() {
@@ -133,6 +193,73 @@ Page({
   onEndChange(e) {
     this.setData({ end: e.detail.value })
   },
+
+  /* ---------------- 日历选择（2026-12-30：直接点日历，不再手填日期） ---------------- */
+
+  /** 打开日历弹层：which = start / end */
+  openCal(e) {
+    const which = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.which) || 'start'
+    const cur = which === 'start' ? this.data.start : this.data.end
+    const p = dateParts(cur) || dateParts(this.data.today)
+    if (!p) return
+    const month = buildMonth(p.y, p.m, {
+      today: this.data.today,
+      which,
+      start: this.data.start,
+      end: this.data.end,
+    })
+    this.setData({
+      cal: Object.assign({ which, title: which === 'start' ? '选择开始日期' : '选择结束日期' }, month),
+    })
+  },
+
+  closeCal() {
+    this.setData({ cal: null })
+  },
+
+  setCal(y, m) {
+    const cal = this.data.cal
+    if (!cal) return
+    const month = buildMonth(y, m, {
+      today: this.data.today,
+      which: cal.which,
+      start: this.data.start,
+      end: this.data.end,
+    })
+    this.setData({ cal: Object.assign({ which: cal.which, title: cal.title }, month) })
+  },
+
+  onCalPrev() {
+    const cal = this.data.cal
+    if (!cal || !cal.canPrev) return
+    const s = monthShift(cal.year, cal.month, -1)
+    this.setCal(s.y, s.m)
+  },
+
+  onCalNext() {
+    const cal = this.data.cal
+    if (!cal || !cal.canNext) return
+    const s = monthShift(cal.year, cal.month, 1)
+    this.setCal(s.y, s.m)
+  },
+
+  /** 点选具体日期：选中后自动收起日历；开始日期晚于结束日期时把结束日期顺延到开始日期 */
+  onCalPick(e) {
+    const key = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.key : ''
+    const cal = this.data.cal
+    if (!cal || !key || String(key).charAt(0) === 'b') return
+    const cell = (cal.cells || []).find((c) => c.key === key)
+    if (!cell || cell.disabled) return
+    if (cal.which === 'start') {
+      const patch = { start: key, preset: '', cal: null }
+      if (util.dayStart(key) > util.dayStart(this.data.end)) patch.end = key
+      this.setData(patch)
+    } else {
+      this.setData({ end: key, preset: '', cal: null })
+    }
+  },
+
+  noop() {},
 
   onPreset(e) {
     const key = e.currentTarget.dataset.key

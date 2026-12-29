@@ -166,3 +166,17 @@
 .f-step__btn--plus { background: #8FA85A; color: #FFFFFF; }
 .f-step__num { min-width: 40rpx; text-align: center; font-size: 28rpx; color: #C8D2C8; }
 .f-step__num.is-on { color: #1F2A22; font-weight: 700; }
+
+/* 完成弹层：自定义项目（线下加项，可添加多个）（2026-12-30） */
+.f-custom { background: #FFFFFF; border-radius: 20rpx; padding: 18rpx 22rpx; margin-bottom: 14rpx; }
+.f-custom__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
+.f-custom__title { font-size: 28rpx; font-weight: 600; color: #1F2A22; }
+.f-custom__tip { font-size: 21rpx; color: #98A49C; }
+.f-custom__item { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 10rpx 0; border-bottom: 1rpx dashed #EDF1EA; }
+.f-custom__name { flex: 1; font-size: 26rpx; color: #1F2A22; }
+.f-custom__amt { font-size: 26rpx; font-weight: 700; color: #B4661F; }
+.f-custom__del { width: 44rpx; height: 44rpx; line-height: 40rpx; text-align: center; color: #98A49C; font-size: 32rpx; }
+.f-custom__add { display: flex; align-items: center; gap: 10rpx; margin-top: 12rpx; }
+.f-custom__input-name { flex: 1.3; }
+.f-custom__input-amt { flex: 0.8; }
+.f-custom__btn { flex-shrink: 0; height: 64rpx; line-height: 64rpx; padding: 0 22rpx; border-radius: 12rpx; background: #8FA85A; color: #FFFFFF; font-size: 24rpx; }

@@ -1455,7 +1455,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261230.4' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1570,6 +1570,79 @@ async function main() {
   assert(finBk.code === 0 && finBk.data.status === 'done', '预约完成成功（余额扣 12）', JSON.stringify(finBk))
   const cnt4 = await api.main({ action: 'admin.bookings', payload: {} })
   assert(cnt4.data.counts.serving === 0 && cnt4.data.counts.done === 1 && cnt4.data.counts.active === 0, '完成后：进行中 0、已完成 1、待处理总数 0', JSON.stringify(cnt4.data && cnt4.data.counts))
+
+  section('【24】预约服务单只读 + 完成支持自定义项目 / 订单完成按项目结算（2026-12-30 晚）')
+  seed()
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 100, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const bkR = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-04-01', time: '08:00' } })
+  assert(bkR.code === 0, '创建只读测试预约成功', bkR.code + ' ' + bkR.message)
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bkR.data._id } })
+  const stR = await api.main({ action: 'admin.booking.start', payload: { bookingId: bkR.data._id } })
+  assert(stR.code === 0 && stR.data.orderId, '开始服务生成预约订单', JSON.stringify(stR).slice(0, 160))
+  // 用户端只读：不能完成 / 不能取消（订单 + 预约都不可）
+  currentOpenid = 'oid_user'
+  const uFin = await api.main({ action: 'order.finish', payload: { orderId: stR.data.orderId } })
+  assert(uFin.code === 409 && /预约管理/.test(uFin.message || ''), '用户端不能自行完成预约服务单（409，须门店在预约管理完成）', uFin.code + ' ' + uFin.message)
+  const uCancel = await api.main({ action: 'order.cancel', payload: { orderId: stR.data.orderId } })
+  assert(uCancel.code === 409, '用户端不能自行取消预约服务单（409）', uCancel.code + ' ' + uCancel.message)
+  const uCancelBk = await api.main({ action: 'booking.cancel', payload: { bookingId: bkR.data._id } })
+  assert(uCancelBk.code === 409, '已开始服务的预约用户不能取消（409）', uCancelBk.code + ' ' + uCancelBk.message)
+  // 店员在订单页也不能直接 finish 预约单（必须走预约完成以同步预约状态与收款）
+  currentOpenid = 'oid_staff'
+  const sFin = await api.main({ action: 'order.finish', payload: { orderId: stR.data.orderId } })
+  assert(sFin.code === 409, '店员在订单页对预约单调 order.finish 也被拦截（409）', sFin.code)
+
+  // 预约完成：目录项目 + 多个自定义项目（线下加项）
+  const finC = await api.main({
+    action: 'admin.booking.finish',
+    payload: {
+      bookingId: bkR.data._id,
+      items: [{ serviceId: 'svc_self', qty: 1 }],
+      customItems: [{ name: '内饰清洁', amount: 20 }, { name: '轮胎上光', amount: 10 }],
+      cashAmount: 0,
+    },
+  })
+  assert(finC.code === 0 && finC.data.amount === 42 && finC.data.serviceName === '自助精洗 + 内饰清洁 + 轮胎上光', '完成支持自定义项目：合计 42、服务名含自定义项', JSON.stringify(finC).slice(0, 260))
+  assert(coll('users').get('u_user').balance === 58 && finC.data.balancePaid === 42, '余额优先扣 42（100 → 58）', JSON.stringify([coll('users').get('u_user').balance, finC.data.balancePaid]))
+  const oFinC = coll('orders').get(stR.data.orderId)
+  assert(oFinC.items.length === 3 && oFinC.items.some((x) => x.custom === true && x.name === '内饰清洁' && x.price === 20), '订单 items 含自定义项目（custom=true、按填写金额）', JSON.stringify(oFinC.items))
+  assert(coll('bookings').get(bkR.data._id).status === 'done', '预约状态同步 done')
+
+  // 只保留自定义项目（items 传空数组）→ 不回落预约项目
+  currentOpenid = 'oid_user'
+  const bkR2 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-04-01', time: '12:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bkR2.data._id } })
+  await api.main({ action: 'admin.booking.start', payload: { bookingId: bkR2.data._id } })
+  const finOnlyCustom = await api.main({
+    action: 'admin.booking.finish',
+    payload: { bookingId: bkR2.data._id, items: [], customItems: [{ name: '现场打蜡', amount: 30 }], cashAmount: 30 },
+  })
+  assert(finOnlyCustom.code === 0 && finOnlyCustom.data.amount === 30, 'items 空数组 + 自定义 30 → 合计 30（不回落预约项目）', JSON.stringify(finOnlyCustom).slice(0, 220))
+
+  // 人工服务单：管理端完成时选项目 + 自定义加项 → 差额补收（余额优先，不足现场实付）
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 100, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const mOrder = await api.main({ action: 'order.create', payload: { serviceId: 'svc_manual_basic', bayId: 'bay_3', carNo: '苏A12345', payMethod: 'balance' } })
+  assert(mOrder.code === 0 && mOrder.data.status === 'paid' && coll('users').get('u_user').balance === 61, '人工服务单下单成功（39 已扣，100 → 61）', JSON.stringify(mOrder).slice(0, 160))
+  currentOpenid = 'oid_staff'
+  const mFinNoCash = await api.main({
+    action: 'order.finish',
+    payload: { orderId: mOrder.data._id, items: [{ serviceId: 'svc_manual_basic', qty: 1 }], customItems: [{ name: '发动机舱清洗', amount: 66 }], cashAmount: 0 },
+  })
+  assert(mFinNoCash.code === 402 && /还需现场收取/.test(mFinNoCash.message || ''), '加项后余额不足未填实付 → 402 提示现场收取', mFinNoCash.code + ' ' + mFinNoCash.message)
+  const mFin = await api.main({
+    action: 'order.finish',
+    payload: { orderId: mOrder.data._id, items: [{ serviceId: 'svc_manual_basic', qty: 1 }], customItems: [{ name: '发动机舱清洗', amount: 66 }], cashAmount: 5 },
+  })
+  assert(mFin.code === 0 && mFin.data.amount === 105 && mFin.data.balancePaid === 61 && mFin.data.cashPaid === 5, '完成结算：合计 105，余额 61 + 现场 5 结清', JSON.stringify(mFin).slice(0, 240))
+  assert(coll('users').get('u_user').balance === 0 && coll('orders').get(mOrder.data._id).status === 'done', '余额扣至 0、订单 done')
+  const oMan = coll('orders').get(mOrder.data._id)
+  assert(oMan.items.length === 2 && oMan.items.some((x) => x.custom === true && x.name === '发动机舱清洗'), '人工单 items 含自定义加项')
+  const finAudit2 = auditRows().filter((r) => r.action === 'order.finish' && r.ok !== false)
+  assert(!!finAudit2.length, '店员完成人工单写审计 order.finish')
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

@@ -96,7 +96,7 @@
       <text class="f-sheet__close" bindtap="closeFinish">×</text>
     </view>
     <scroll-view scroll-y class="f-sheet__body">
-      <view class="t-tiny f-sheet__tip">按预约分类展示全部服务（{{finish.category === 'moto' ? '摩托车服务' : finish.category === 'other' ? '其他服务' : '汽车服务'}}），预约的项目已默认添加；用户电话沟通需追加/更换时可直接点 + / − 调整。</view>
+      <view class="t-tiny f-sheet__tip">按预约分类展示全部服务（{{finish.category === 'moto' ? '摩托车服务' : finish.category === 'other' ? '其他服务' : '汽车服务'}}），预约的项目已默认添加；用户电话沟通需追加/更换时可直接点 + / − 调整，目录里没有的线下项目可在下方自定义添加多个。</view>
       <view class="f-item" wx:for="{{finish.catalog}}" wx:key="serviceId" wx:if="{{finish.catalog.length}}">
         <view class="f-item__head">
           <text class="f-item__name">{{item.name}}</text>
@@ -113,6 +113,24 @@
       <view class="f-item" wx:if="{{!finish.catalog.length}}">
         <view class="f-item__name">{{finish.serviceName || '服务项目'}}</view>
         <view class="t-tiny">该分类暂无其它服务项目，按预约时选择的项目计费。</view>
+      </view>
+
+      <!-- 自定义项目（线下加项，2026-12-30）：名称 + 金额，可添加多个 -->
+      <view class="f-custom">
+        <view class="f-custom__head">
+          <text class="f-custom__title">自定义项目</text>
+          <text class="f-custom__tip">线下加项，可添加多个</text>
+        </view>
+        <view class="f-custom__item" wx:for="{{finish.customs}}" wx:key="index">
+          <text class="f-custom__name">{{item.name}}</text>
+          <text class="f-custom__amt">¥{{item.amountText}}</text>
+          <text class="f-custom__del" data-index="{{index}}" bindtap="onRemoveCustom">×</text>
+        </view>
+        <view class="f-custom__add">
+          <input class="f-input f-custom__input-name" value="{{finish.customName}}" placeholder="项目名称，如：内饰清洁" maxlength="40" bindinput="onCustomName" />
+          <input class="f-input f-custom__input-amt" type="digit" value="{{finish.customAmount}}" placeholder="金额" bindinput="onCustomAmount" />
+          <view class="f-custom__btn" bindtap="onAddCustom">添加</view>
+        </view>
       </view>
       <view class="f-sum">
         <text>服务合计</text>

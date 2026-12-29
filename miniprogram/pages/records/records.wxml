@@ -45,7 +45,10 @@
           <text class="tag tag--{{item.statusTag}}">{{item.statusLabel}}</text>
           <text class="t-title ml12">{{item.serviceName}}</text>
         </view>
-        <text class="order__price {{item.status === 'cancelled' ? 'is-off' : ''}}">¥{{item.priceText}}</text>
+        <view class="order__price-wrap">
+          <text class="order__est" wx:if="{{item.isBookingOrder}}">预估</text>
+          <text class="order__price {{item.status === 'cancelled' ? 'is-off' : ''}}">¥{{item.priceText}}</text>
+        </view>
       </view>
 
       <view class="divider"></view>
@@ -70,15 +73,17 @@
       </view>
 
       <view class="order__actions" wx:if="{{item.status === 'paid' || item.status === 'in_progress'}}">
-        <!-- 进行中：左下角实时计时，且不提供取消（取消按钮只给待开始订单） -->
+        <!-- 进行中：左下角实时计时/洗车时长，且不提供取消（取消按钮只给待开始订单） -->
         <view class="order__live" wx:if="{{item.status === 'in_progress' && item.liveText}}">
           <text class="order__live-dot"></text>
-          <text class="order__live-text">当前计时 {{item.liveText}}</text>
+          <text class="order__live-text">{{item.liveLabel}} {{item.liveText}}</text>
         </view>
         <view class="order__actions-right">
           <!-- 2026-12-29：开门只能从首页「扫码洗车」或点「工位」进入；待开始订单这里只保留取消 -->
           <view class="btn-ghost btn-sm" wx:if="{{item.status === 'paid'}}" catchtap="onCancel" data-id="{{item.id}}">取消</view>
-          <view class="btn-primary btn-sm" wx:if="{{item.status === 'in_progress'}}" catchtap="onGoWash" data-id="{{item.id}}">查看洗车</view>
+          <!-- 预约服务单（2026-12-30）：用户端只查看，不能进入洗车计时/结束页 -->
+          <view class="btn-primary btn-sm" wx:if="{{item.status === 'in_progress' && item.isBookingOrder}}" catchtap="goOrderDetail" data-id="{{item.id}}">查看订单</view>
+          <view class="btn-primary btn-sm" wx:if="{{item.status === 'in_progress' && !item.isBookingOrder}}" catchtap="onGoWash" data-id="{{item.id}}">查看洗车</view>
         </view>
       </view>
     </view>

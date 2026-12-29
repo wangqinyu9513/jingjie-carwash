@@ -11,8 +11,12 @@
   <view class="card">
     <view class="section-head">
       <text class="section-title">{{order.serviceName}}</text>
-      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{priceText}}</text></text>
+      <view class="price-wrap">
+        <text class="est-tag" wx:if="{{isBookingOrder}}">预估</text>
+        <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{priceText}}</text></text>
+      </view>
     </view>
+    <view class="est-note" wx:if="{{isBookingOrder}}">预估金额为预约所选项目合计；门店可能现场追加服务项目，实际金额以完成结算为准。</view>
 
     <view class="info-row">
       <text class="t-muted">订单编号</text>
@@ -38,6 +42,10 @@
       <text class="t-muted">开始时间</text>
       <text class="t-sub">{{startedAtText}}</text>
     </view>
+    <view class="info-row" wx:if="{{isBookingOrder && order.startedAt}}">
+      <text class="t-muted">洗车时长</text>
+      <text class="t-sub">{{durationText}}{{order.status === 'in_progress' ? '（仅显示用时，不计费）' : ''}}</text>
+    </view>
     <view class="info-row" wx:if="{{order.finishedAt}}">
       <text class="t-muted">结束时间</text>
       <text class="t-sub">{{finishedAtText}}</text>
@@ -46,6 +54,19 @@
       <text class="t-muted">取消原因</text>
       <text class="t-sub">{{order.cancelReason}}</text>
     </view>
+  </view>
+
+  <!-- 预约服务项目（预约单：按项目计价，不按洗车时长计费；金额为预估） -->
+  <view class="card" wx:if="{{isBookingOrder && bookingItems.length}}">
+    <view class="section-head">
+      <text class="section-title">服务项目</text>
+      <text class="section-more">预估</text>
+    </view>
+    <view class="info-row" wx:for="{{bookingItems}}" wx:key="index">
+      <text class="t-muted">{{item.name}}{{item.qty > 1 ? ' ×' + item.qty : ''}}</text>
+      <text class="t-sub">¥{{item.amountText}}</text>
+    </view>
+    <view class="t-tiny mt8">以上为预约时选择的项目，门店实际施工可能增减项目，最终按完成时的项目结算。</view>
   </view>
 
   <!-- 待支付（欠费）订单：已扣除部分 / 待支付部分 + 补缴入口（2026-12-30） -->
@@ -120,8 +141,8 @@
     <view class="t-tiny" wx:if="{{order.usedSeconds}}">本次用时 {{order.usedSeconds}} 秒</view>
   </view>
 
-  <!-- 照片 -->
-  <view class="card" wx:if="{{order.photos.length > 0}}">
+  <!-- 照片（预约服务单由门店服务，用户端不提供拍照/照片） -->
+  <view class="card" wx:if="{{order.photos.length > 0 && !isBookingOrder}}">
     <view class="section-head">
       <text class="section-title">洗车照片</text>
       <text class="section-more">{{order.photos.length}} 张</text>
@@ -140,8 +161,14 @@
     </view>
   </view>
 
+  <!-- 预约服务单：用户端只查看（不能取消 / 不能结束 / 不拍照 / 不按时间计费） -->
+  <view class="card booking-tip" wx:if="{{!fromAdmin && isBookingOrder && (order.status === 'in_progress' || order.status === 'paid')}}">
+    <view class="booking-tip__title">门店服务中</view>
+    <view class="t-tiny">您的预约已由门店开始服务，本页仅供查看；服务完成后由门店按实际项目结算，金额以结算结果为准。</view>
+  </view>
+
   <!-- 操作（门店管理端进来只查看；开门只能从首页「扫码洗车」或点「工位」，这里不再提供开门入口） -->
-  <view class="actions" wx:if="{{!fromAdmin && (order.status === 'paid' || order.status === 'in_progress')}}">
+  <view class="actions" wx:if="{{!fromAdmin && !isBookingOrder && (order.status === 'paid' || order.status === 'in_progress')}}">
     <!-- 洗车中的自助计时单不能直接取消，只能结束洗车（在洗车页操作） -->
     <view class="btn-ghost flex1" bindtap="onCancel" wx:if="{{!(isGate && order.status === 'in_progress')}}">取消订单</view>
     <view class="btn-primary flex1" bindtap="onPrimary" wx:if="{{order.status === 'in_progress'}}">查看洗车</view>

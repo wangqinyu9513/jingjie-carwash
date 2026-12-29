@@ -86,6 +86,11 @@ Page({
         util.toast('订单不存在')
         return
       }
+      // 预约服务单（2026-12-30）：用户端只查看，不按时间计费、不能结束/拍照 → 回到订单详情（只读）
+      if (order.source === 'booking' || order.bookingId) {
+        wx.redirectTo({ url: `/pages/detail/detail?id=${order.id}` })
+        return
+      }
       // 照片栏正面判定（2026-12-28）：只有明确是「人工洗车」才加载，
       // 自助计时单（扫码/点工位开门）与判定不到的一律不加载 —— 不再用「非自助即人工」的反向兜底
       const isManual = isManualWash(order)
