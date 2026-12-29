@@ -31,15 +31,17 @@
     <!-- 洗车液瓶插画（定稿 SVG，样式里以背景图内联） -->
     <view class="hv__art"></view>
 
-    <!-- 滚动公告条（文案由店主在「门店信息 → 首页滚动公告」维护） -->
-    <view class="hv__notice" wx:if="{{tickerText}}" bindtap="goNoticeList">
-      <view class="hv__horn">
-        <view class="hv__hornico"></view>
-      </view>
-      <view class="hv__track">
-        <view class="hv__marq" style="transform: translateX({{tickerX}}px);">{{tickerText}}</view>
-      </view>
+  </view>
+
+  <!-- 滚动公告条：hero 下方独立胶囊（文案由店主在「门店信息 → 首页滚动公告」维护） -->
+  <view class="notice-bar" wx:if="{{tickerText}}" bindtap="goNoticeList">
+    <view class="notice-bar__horn">
+      <view class="notice-bar__hornico"></view>
     </view>
+    <view class="notice-bar__track">
+      <view class="notice-bar__marq" style="transform: translateX({{tickerX}}px);">{{tickerText}}</view>
+    </view>
+    <view class="notice-bar__more">›</view>
   </view>
 
   <!-- ============ 会员卡：头像（可换）+ 已洗次数 + 储值/赠送 ============ -->

@@ -124,18 +124,21 @@ Page({
   },
 
   /**
-   * 公告跑马灯（hero 底部胶囊条）：
+   * 公告跑马灯（hero 下方独立胶囊条）：
    *   - 文本宽度 ≤ 容器宽度 → 不滚动（直接显示）
    *   - 超出 → 匀速向左滚到结尾，停 3 秒，再从开头重新滚
    * 用真实测量宽度决定，不写死。
+   * 注：`.notice-bar__marq` 必须 display:inline-block + nowrap，否则块级宽度 = 容器宽，
+   *     量出来 text.width - track.width 恒为 0，就永远不动了（2026-12-29 修复）。
    */
   initTicker() {
     this.stopTicker()
     if (!this.data.tickerText) return
-    setTimeout(() => {
+    this.tickerDelay = setTimeout(() => {
+      this.tickerDelay = null
       const q = wx.createSelectorQuery().in(this)
-      q.select('.hv__track').boundingClientRect()
-      q.select('.hv__marq').boundingClientRect()
+      q.select('.notice-bar__track').boundingClientRect()
+      q.select('.notice-bar__marq').boundingClientRect()
       q.exec((res) => {
         const track = res && res[0]
         const text = res && res[1]
@@ -152,7 +155,7 @@ Page({
 
   tickTicker() {
     if (!this.tickerMax || this.tickerMax <= 0) return
-    const step = 2 // 50ms 走 2px ≈ 40px/s
+    const step = 1.5 // 50ms 走 1.5px ≈ 30px/s
     if (this.tickerX > -this.tickerMax) {
       this.tickerX = Math.max(-this.tickerMax, this.tickerX - step)
       this.setData({ tickerX: this.tickerX })
@@ -174,6 +177,10 @@ Page({
     if (this.tickerTimer) {
       clearInterval(this.tickerTimer)
       this.tickerTimer = null
+    }
+    if (this.tickerDelay) {
+      clearTimeout(this.tickerDelay)
+      this.tickerDelay = null
     }
     this.tickerHoldSince = 0
   },
