@@ -391,9 +391,11 @@ async function orderCreate(payload, user) {
   // 统一规则（2026-12-27）：一个微信用户同一时间只能占一个工位（一次洗车一张订单）。
   // 已在洗车中 → 不允许再「下单占用」别的工位，下单应走 order.addItem 追加到当前订单。
   const busyBay = await findUserBusyBay(user._id)
-  if (busyBay) {
+  const activeOrder = busyBay ? null : await findUserActiveOrder(user._id)
+  if (busyBay || activeOrder) {
     if (payload.addon === true) return orderAddItem(payload, user)
-    return fail(409, `你正在「${busyBay.name || '其它工位'}」洗车中，不能同时占用别的工位；如需加项请使用「追加服务」，或先结束后再下单`)
+    const whereName = (busyBay && busyBay.name) || (activeOrder && activeOrder.bayName) || '其它工位'
+    return fail(409, `你有一笔未完成的订单正在「${whereName}」，一个账号同一时间只能占用一个工位；如需加项请使用「追加服务」，或先结束/取消该订单后再下单`)
   }
 
   // 微信支付未配置商户号时直接拒绝，避免创建出无法支付的 unpaid 订单占住工位
@@ -664,6 +666,18 @@ async function findUserBusyBay(userId, excludeBayId) {
   return list.find((b) => b._id !== excludeBayId) || null
 }
 
+/** 用户当前未完成的订单（待开始 paid/unpaid 或洗车中 in_progress），可排除某一张 */
+async function findUserActiveOrder(userId, excludeOrderId) {
+  const r = await db
+    .collection(C.ORDERS)
+    .where({ userId, status: _.in(['paid', 'unpaid', 'in_progress']) })
+    .limit(20)
+    .get()
+    .catch(() => null)
+  const list = (r && r.data) || []
+  return list.find((o) => o._id !== excludeOrderId) || null
+}
+
 /** 读取用户最新余额（避免用旧快照做余额判断） */
 async function freshUser(userId) {
   const r = await db.collection(C.USERS).doc(userId).get().catch(() => null)
@@ -794,11 +808,18 @@ async function gateScan(payload, user) {
   } else if (bay.status === 'idle') {
     // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
+    // 待开始（已支付未开门）的预约/人工订单也算占用：一个账号不能同时开两个门
+    const active = other ? null : await findUserActiveOrder(user._id)
     if (other) {
       reason = 'other_bay'
       otherBayName = other.name || ''
       otherBayId = other._id || ''
       otherOrderId = other.orderId || ''
+    } else if (active) {
+      reason = 'other_bay'
+      otherBayName = active.bayName || ''
+      otherBayId = active.bayId || ''
+      otherOrderId = active._id || ''
     } else if (total < GATE_BILLING.startFee) {
       reason = 'balance'
       needRecharge = round2(GATE_BILLING.startFee - total)
@@ -807,9 +828,12 @@ async function gateScan(payload, user) {
       mode = 'start'
     }
   } else if (mine) {
-    // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
     const lastOpenAt = Number(bay.lastOpenAt) || 0
-    if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+    // 预约/人工服务订单（非自助计时单）不能自己开门：请到店后由门店安排
+    if (order && order.gateBilling !== true) {
+      reason = 'not_gate'
+    } else if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
       reason = 'reopen_expired'
       reopenRemainMs = 0
     } else {
@@ -904,9 +928,14 @@ async function gateOpen(payload, user) {
     const service = svcRes.data
     if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
 
-    // 一个人只可占用一个工位
+    // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
     if (other) return fail(409, `你正在「${other.name || '其它工位'}」使用中，请先结束后再开其它工位`)
+    // 有一笔待开始的订单（如预约/人工服务）也算占位：一个账号不能开两个门
+    const active = await findUserActiveOrder(user._id)
+    if (active) {
+      return fail(409, `你有一笔未完成的订单（${active.bayName || '其它工位'}${active.serviceName ? ' · ' + active.serviceName : ''}），一个账号同一时间只能开一个门，请先取消或结束该订单`)
+    }
 
     const fu = await freshUser(user._id)
     const total = fu ? round2(Number(fu.balance || 0) + Number(fu.giftBalance || 0)) : 0
@@ -989,6 +1018,15 @@ async function gateOpen(payload, user) {
       if (order && order.userId === user._id) mine = true
     }
     if (!mine) return fail(403, '该工位正在使用中，暂不能开门')
+    // 预约/人工服务订单（非自助计时单）不能自己开门：到店后由门店安排
+    if (order && order.gateBilling !== true) {
+      return fail(403, '该工位是预约/人工服务订单，不能自己开门，请到店后联系门店安排')
+    }
+    // 一个账号同一时间只能开一个门：不能同时还占着别的工位/别的未完成订单
+    const otherBay = await findUserBusyBay(user._id, bayId)
+    if (otherBay) return fail(409, `你正在「${otherBay.name || '其它工位'}」使用中，一个账号同一时间只能开一个门`)
+    const otherOrder = await findUserActiveOrder(user._id, orderId)
+    if (otherOrder) return fail(409, `你还有一笔未完成的订单（${otherOrder.bayName || '其它工位'}），一个账号同一时间只能开一个门`)
     // 再次开门时间窗：距上次开门（首次开门 / 上次再次开门）超过 40 秒 → 不可再开
     if (bay.lastOpenAt && t - bay.lastOpenAt > GATE_BILLING.reopenWindowMs) {
       return fail(400, '已超过再次开门时间')
@@ -2167,12 +2205,18 @@ async function adminShopSave(payload, user) {
   }
   const latitude = numOrNull(payload.latitude)
   const longitude = numOrNull(payload.longitude)
+  // 门店位置名称（地图选点返回的 POI 名称，如「净界自助洗车(城东店)」）
+  const locationName = String(payload.locationName || '').trim().slice(0, 60)
 
   const t = now()
-  const data = Object.assign({}, old.data || {}, {
+  // 旧文档里的 _id / _openid 不能带回 set，否则云端会报错（此前「保存门店信息」报服务异常的原因）
+  const prev = Object.assign({}, (old && old.data) || {})
+  delete prev._id
+  delete prev._openid
+  const data = Object.assign({}, prev, {
     name, branch, hours, address, phone, notice,
     ticker, feeText,
-    latitude, longitude,
+    latitude, longitude, locationName,
     updatedAt: t,
   })
   await db.collection(C.SETTINGS).doc('shop').set({ data })

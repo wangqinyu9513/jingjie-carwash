@@ -91,6 +91,13 @@ assertEqual(store.getBalance('u_demo_001'), 168.5, '初始余额 168.5')
 assert(store.getServices().every((s) => s.status === 'on'), '只返回上架服务')
 
 console.log('\n【3】下单与扣款')
+// 演示数据里有一笔 u_demo_001 的进行中订单（2 号工位）：新规则「一个账号同一时间只有一笔未完成订单」下，
+// 先把它标记为 done（保留 2 号工位占用状态，供后面 BAY_BUSY 用例使用）；【10】会 reset 还原
+{
+  const seedDb = store.read()
+  seedDb.orders.find((o) => o.id === 'JJDEMO0001').status = 'done'
+  store.write(seedDb)
+}
 const before = store.getBalance('u_demo_001')
 const order = store.createOrder({
   userId: 'u_demo_001',
@@ -128,6 +135,31 @@ expectThrow(
   'SERVICE_NOT_FOUND',
   '不存在的服务被拒绝'
 )
+
+// 一个账号同一时间只能有一笔未完成订单 / 只开一个门（2026-12-29）：
+// 已在 1 号工位有待开始订单，不能再下 3 号工位（3 号是空闲的）
+expectThrow(
+  () =>
+    store.createOrder({
+      userId: 'u_demo_001',
+      serviceId: 'svc_manual_basic',
+      bayId: 'bay_3',
+      carNo: '苏A·TEST1',
+      payMethod: 'balance',
+    }),
+  'OTHER_BAY_BUSY',
+  '已有待开始订单时不能再下别的工位（一个账号只能开一个门）'
+)
+assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '被拒的下单不占用 3 号工位')
+// 预约/人工服务订单（非自助计时单）不能自己开门：点工位 / 扫码都拦截
+{
+  const sc = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  assertEqual(sc.canOpen, false, '预约/人工服务订单不能自己开门（gateScan canOpen=false）')
+  assertEqual(sc.reason, 'not_gate', 'reason=not_gate')
+  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1' }), 'NOT_GATE_ORDER', '预约/人工服务订单 gateOpen 被拒')
+  // 空闲工位也不能绕开：有待开始订单时不能开门（一个账号只开一个门）
+  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_3' }), 'OTHER_BAY_BUSY', '有待开始订单时不能再开门')
+}
 
 // 余额不足
 store.upsertUser({ id: 'u_poor', balance: 5 })

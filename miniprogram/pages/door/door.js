@@ -47,7 +47,7 @@ Page({
         canGo,
         statusText:
           status === 'paid' || status === 'unpaid'
-            ? '请前往工位，扫码或点下方按钮开门（无门口令，扫码即开门）'
+            ? '请回到首页，点「扫码洗车」或点「工位」开门（其他入口不能开门）'
             : status === 'done'
             ? '订单已完成'
             : '订单已取消',
@@ -57,15 +57,9 @@ Page({
     }
   },
 
-  /** 去统一扫码开门页（gate.scan → gate.open，MQTT 下发到该工位对应的门） */
-  async onOpen() {
-    if (!this.data.bayId) {
-      util.toast('订单缺少工位信息')
-      return
-    }
-    const logged = await auth.requireLogin('开门需要先登录')
-    if (!logged) return
-    wx.redirectTo({ url: `/pages/gate/gate?bay=${this.data.bayId}` })
+  /** 开门入口已收敛到首页（扫码洗车 / 点工位）：本页只引导回首页 */
+  goHome() {
+    wx.switchTab({ url: '/pages/home/home' })
   },
 
   goWash() {

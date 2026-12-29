@@ -259,7 +259,8 @@ function seed() {
   coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
   coll('services').set('svc_manual_basic', { _id: 'svc_manual_basic', name: '人工普洗', price: 39, duration: 40, status: 'on', sort: 2 })
   coll('queue').set('q1', { _id: 'q1', no: 'A01', status: 'waiting', userId: 'u_user', createdAt: t - 60000 })
-  coll('orders').set('o1', { _id: 'o1', no: 'JJ001', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'paid', bayId: 'bay_1', payMethod: 'balance', createdAt: t - 300000 })
+  // 种子订单记为已完成：2026-12-29 起「一个账号同一时间只能有一笔未完成订单」，paid 单会挡住后面的下单用例
+  coll('orders').set('o1', { _id: 'o1', no: 'JJ001', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'done', bayId: 'bay_1', payMethod: 'balance', createdAt: t - 300000 })
 }
 
 /* ------------------ 5. 用例 ------------------ */
@@ -499,6 +500,19 @@ async function main() {
   assert(u1.giftBalance === 30 && u1.balance === 61, '先扣储值余额 39，赠送余额 30 不动', JSON.stringify([u1.balance, u1.giftBalance]))
   const oDoc = coll('orders').get(ord.data._id)
   assert(oDoc && oDoc.balanceUsed === 39 && oDoc.giftUsed === 0 && oDoc.price === 39, '订单记录 balanceUsed=39 / giftUsed=0', oDoc && JSON.stringify([oDoc.balanceUsed, oDoc.giftUsed]))
+
+  // 一个账号同一时间只能有一笔未完成订单 / 只能开一个门（2026-12-29）
+  const ordDup = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_2' } })
+  assert(ordDup.code === 409 && /未完成的订单/.test(ordDup.message || ''), '已有未完成订单时不能再下别的工位（409）', ordDup.code + ' ' + ordDup.message)
+  assert(coll('bays').get('bay_2').status === 'idle', '被拒下单不占用 2 号工位')
+  // 预约/人工服务订单不能自己开门：gate.scan reason=not_gate，gate.open 403
+  const gsNg = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(gsNg.code === 0 && gsNg.data.canOpen === false && gsNg.data.reason === 'not_gate', '预约/人工服务订单不能自己开门（gate.scan reason=not_gate）', JSON.stringify(gsNg.data && { canOpen: gsNg.data.canOpen, reason: gsNg.data.reason }))
+  const goNg = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(goNg.code === 403, '预约/人工服务订单 gate.open 被拒（403）', goNg.code + ' ' + goNg.message)
+  // 空闲工位开门也受「一个账号一个门」限制：有待开始订单不能再开
+  const goIdle = await api.main({ action: 'gate.open', payload: { bayId: 'bay_3' } })
+  assert(goIdle.code === 409 && /未完成的订单|只能开一个门/.test(goIdle.message || ''), '有待开始订单时不能开别的工位（409）', goIdle.code + ' ' + goIdle.message)
 
   // 订单详情权限（2026-12-29）：本人可看；门店核销（店员/店主）也能看；别的普通用户不可看
   const ogSelf = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
@@ -1197,13 +1211,15 @@ async function main() {
     name: '净界自助洗车（新店）', branch: '城西店', hours: '09:00 - 22:00',
     address: '上海市浦东新区某某路 1 号', phone: '13811112222', notice: '今日全场 8 折',
     ticker: '本店 24 小时营业 · 充值满 200 送 20', feeText: '前10分钟5元，超过10分钟0.5元每分钟计费',
-    latitude: 31.23, longitude: 121.47,
+    latitude: 31.23, longitude: 121.47, locationName: '净界自助洗车（城西店）',
   } })
   assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop.name === '净界自助洗车（新店）', '店主可修改门店信息')
+  assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop._id === undefined, '保存结果不带 _id（云端 set 带 _id 会报服务异常）')
   const shopDoc = coll('settings').get('shop')
   assert(shopDoc.name === '净界自助洗车（新店）' && shopDoc.branch === '城西店' && shopDoc.hours === '09:00 - 22:00', '门店名称/分店/营业时间正确落库')
   assert(shopDoc.address === '上海市浦东新区某某路 1 号' && shopDoc.phone === '13811112222' && shopDoc.notice === '今日全场 8 折', '地址/电话/公告正确落库')
   assert(shopDoc.latitude === 31.23 && shopDoc.longitude === 121.47, '经纬度正确落库')
+  assert(shopDoc.locationName === '净界自助洗车（城西店）', '门店位置名称（地图选点）正确落库')
   assert(shopDoc.ticker === '本店 24 小时营业 · 充值满 200 送 20', '首页滚动公告正确落库')
   assert(shopDoc.feeText === '前10分钟5元，超过10分钟0.5元每分钟计费', '首页收费标准正确落库')
   assert(shopDoc.bays === 3, '未在表单内的旧字段（工位数）保留不被覆盖')

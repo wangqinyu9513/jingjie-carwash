@@ -87,7 +87,7 @@
 
 </view>
 
+<!-- 2026-12-29：再次开门按钮已移除，开门只保留首页「扫码洗车」与点「工位」两个入口 -->
 <view class="bar">
-  <view class="btn-ghost flex1 {{reopenExpired ? 'is-disabled' : ''}}" bindtap="onReopen">{{reopenExpired ? '已超过再次开门时间' : '再次开门'}}</view>
   <view class="btn-primary flex1" bindtap="onFinish">结束洗车</view>
 </view>

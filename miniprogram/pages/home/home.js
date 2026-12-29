@@ -25,8 +25,6 @@ Page({
     tickerX: 0,
     balanceText: '0.00',
     giftBalanceText: '0.00',
-    // 底部公告框：取「公告管理」里排序最靠前的一条（无公告时回退到门店信息里的「门店公告」）
-    noticeList: [],
     washCountText: '已洗 0 次',
     nickName: '',
     avatarUrl: '',
@@ -106,16 +104,8 @@ Page({
       const gifts = summary.giftBalance || 0
       const profile = await db.getProfile(userId).catch(() => null)
       const avatar = (profile && profile.avatarUrl) || ''
-      const notices = Array.isArray(summary.notices) ? summary.notices : []
-      const shopNotice = (this.data.shop && this.data.shop.notice) || ''
-      const noticeList = notices.length
-        ? notices.map((n) => ({ title: n.title || '', content: n.content || '' }))
-        : shopNotice
-        ? [{ title: '门店公告', content: shopNotice }]
-        : []
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
-        noticeList,
         balanceText: util.money(summary.balance),
         giftBalanceText: util.money(gifts),
         washCountText: `已洗 ${summary.washCount || 0} 次`,
@@ -279,7 +269,7 @@ Page({
   onNavigate() {
     const shop = this.data.shop || {}
     if (!shop.latitude || !shop.longitude) {
-      util.toast('门店坐标待配置，请店主在「门店信息」里填写经纬度')
+      util.toast('门店位置待设置，请店主在「门店信息」里选择门店位置')
       return
     }
     wx.openLocation({
@@ -315,7 +305,7 @@ Page({
     try {
       const s = await db.gateScan(userId, bayId)
       if (!s.canOpen) {
-        // 已在一个工位洗车时，点别的工位：提示先结束原订单（一个微信用户同一时间只能开一个门）
+        // 已有别的工位/订单占用中（一个账号同一时间只能开一个门）
         const canEndHere = s.reason === 'other_bay'
         const msg =
           s.reason === 'busy'
@@ -323,34 +313,31 @@ Page({
             : s.reason === 'disabled'
             ? '该工位已停用'
             : s.reason === 'other_bay'
-            ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门。要结束原订单后再开这个工位吗？`
+            ? `你有一笔订单正在「${s.otherBayName || '其它工位'}」占用中（或使用中），一个账号同一时间只能开一个门。要查看该订单吗？`
+            : s.reason === 'not_gate'
+            ? '该订单为预约/人工服务，不能自己开门，请到店后联系门店安排'
             : s.reason === 'balance'
             ? `余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}`
             : s.reason === 'reopen_expired'
             ? '已超过再次开门时间，请重新扫码开门'
             : '当前暂不能开门'
         if (canEndHere && s.otherOrderId) {
-          const go = await util.confirm(msg, '请先结束原订单')
-          if (go) wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.otherOrderId}` })
+          const go = await util.confirm(msg, '同一时间只能开一个门')
+          if (go) wx.navigateTo({ url: `/pages/detail/detail?id=${s.otherOrderId}` })
           return
         }
         util.toast(msg)
-        // 再次开门已超过时间窗：直接进洗车页（按钮为「已超过再次开门时间」不可用），
-        // 方便用户结束洗车或重新扫码开门
+        // 再次开门已超过时间窗：进洗车页，方便结束洗车或重新扫码开门
         if (s.reason === 'reopen_expired' && s.orderId) {
           wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.orderId}` })
         }
         return
       }
-      // 同一工位且本人使用中：直接进入洗车页（再次开门在洗车页里操作）
-      if (s.mode === 'reopen' && s.orderId) {
-        wx.navigateTo({ url: `/pages/wash/wash?orderId=${s.orderId}` })
-        return
-      }
+      // 本人使用中（同一工位）：直接走确认 → 再次开门，计费继续（不再跳洗车页）
       const isStart = s.mode === 'start'
       const content = isStart
         ? '请将车位摆正，门开后 30 秒自动下落。确认开门并开始计费？'
-        : '确定开门？门开后30秒自动下落。'
+        : '确定开门？门开后 30 秒自动下落（计费继续）。'
       const title = isStart ? '是否开门？' : '再次开门'
       const yes = await util.confirm(content, title)
       if (!yes) return
@@ -416,11 +403,11 @@ Page({
       wx.navigateTo({ url: `/pages/gate/gate?bay=${bayId}` })
       return
     }
-    // 订单码：URL 参数 orderId= 或纯订单号 → 按订单状态跳转（不再有开门口令，paid 单也走工位扫码开门）
+    // 订单码：URL 参数 orderId= 或纯订单号 → 看订单详情（开门只认工位门码；预约/人工单不能自己开门）
     const m = text.match(/[?&]orderId=([^&#]+)/)
     const orderId = m ? decodeURIComponent(m[1]) : (/^JJ[0-9A-Za-z]+$/.test(text) ? text : '')
     if (orderId) {
-      wx.navigateTo({ url: `/pages/door/door?orderId=${orderId}` })
+      wx.navigateTo({ url: `/pages/detail/detail?id=${orderId}` })
       return
     }
     util.toast('未识别的二维码，请扫工位门码')

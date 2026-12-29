@@ -33,15 +33,16 @@
     <view class="f-label">门店公告</view>
     <textarea class="f-textarea" value="{{form.notice}}" data-field="notice" bindinput="onInput" maxlength="120" placeholder="首页门店公告提示" disabled="{{!canEdit}}" />
 
-    <view class="f-grid">
-      <view class="f-cell">
-        <view class="f-label">纬度（选填）</view>
-        <input class="f-input" type="digit" value="{{form.latitude}}" data-field="latitude" bindinput="onInput" placeholder="latitude" disabled="{{!canEdit}}" />
+    <view class="f-label">门店位置（首页「导航到店」直接定位到这里）</view>
+    <view class="loc" bindtap="onChooseLocation">
+      <view class="loc__pin"></view>
+      <view class="loc__info">
+        <view class="loc__name {{form.latitude ? '' : 'is-empty'}}">
+          {{form.locationName || (form.latitude ? '已定位门店位置' : '还未定位门店位置')}}
+        </view>
+        <view class="loc__addr">{{form.address || (form.latitude ? '经纬度 ' + form.latitude + ', ' + form.longitude : '点右侧按钮，在地图上直接选门店位置')}}</view>
       </view>
-      <view class="f-cell">
-        <view class="f-label">经度（选填）</view>
-        <input class="f-input" type="digit" value="{{form.longitude}}" data-field="longitude" bindinput="onInput" placeholder="longitude" disabled="{{!canEdit}}" />
-      </view>
+      <view class="loc__btn" wx:if="{{canEdit}}">{{form.latitude ? '重新定位' : '选择位置'}}</view>
     </view>
 
     <view class="shop-form__foot" wx:if="{{canEdit}}">

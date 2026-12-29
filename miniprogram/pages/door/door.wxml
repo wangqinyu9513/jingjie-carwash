@@ -22,12 +22,12 @@
     </view>
   </view>
 
-  <!-- 指引 -->
+  <!-- 指引（2026-12-29：开门入口只保留首页「扫码洗车」与「工位」） -->
   <view class="card card--tight guide">
-    <view class="guide__title">开门步骤</view>
-    <view class="guide__step"><text class="guide__idx">1</text>点击下方「去开门」，或直接扫描工位门上的二维码</view>
-    <view class="guide__step"><text class="guide__idx">2</text>确认后门自动升起（MQTT 下发），30 秒后自动下落</view>
-    <view class="guide__step"><text class="guide__idx">3</text>把车驶入工位，进入洗车页开始计时</view>
+    <view class="guide__title">开门方式</view>
+    <view class="guide__step"><text class="guide__idx">1</text>请回到首页，点「扫码洗车」扫工位门上的二维码</view>
+    <view class="guide__step"><text class="guide__idx">2</text>或在首页「实时工位状态」里直接点要用的工位</view>
+    <view class="guide__step"><text class="guide__idx">3</text>确认后门自动升起，30 秒后自动下落；预约/人工项目不能自己开门</view>
     <view class="guide__tip">{{statusText}}</view>
   </view>
 
@@ -35,6 +35,6 @@
 
 <view class="bar">
   <view class="btn-ghost flex1" bindtap="onCancel" wx:if="{{canGo}}">取消订单</view>
-  <view class="btn-primary flex1" bindtap="onOpen" wx:if="{{canGo}}">去开门</view>
+  <view class="btn-primary flex1" bindtap="goHome" wx:if="{{canGo}}">回首页开门</view>
   <view class="btn-primary flex1" bindtap="goWash" wx:elif="{{inProgress}}">查看洗车</view>
 </view>
