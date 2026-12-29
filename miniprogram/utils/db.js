@@ -90,6 +90,11 @@ async function call(name, data) {
     err.rawMessage = rawMsg
     err.isOutdatedCloud = outdated
     err.action = data && data.action
+    // 失败时服务端附带的业务数据（如 409 待支付订单 data.orderId / data.debt）
+    if (result.data && typeof result.data === 'object') {
+      err.data = result.data
+      if (result.data.orderId) err.unpaid = Object.assign({}, result.data)
+    }
     if (outdated) {
       console.warn('[db] 云函数缺少接口，需在开发者工具重新上传部署 cloudfunctions/api：', rawMsg)
     }
@@ -469,6 +474,14 @@ async function cancelOrder(orderId, reason) {
   return store.cancelOrder(orderId, reason)
 }
 
+/** 待支付订单补缴（欠费单：余额优先扣 + 现场二维码实付 cashAmount） */
+async function orderPayDebt(orderId, cashAmount) {
+  if (isCloud()) {
+    return call('api', { action: 'order.payDebt', payload: { orderId, cashAmount: Number(cashAmount) || 0 } })
+  }
+  return store.orderPayDebt({ orderId, cashAmount: Number(cashAmount) || 0 })
+}
+
 /** 创建预约 */
 async function createBooking(p) {
   if (isCloud()) {
@@ -589,6 +602,22 @@ async function releaseBay(bayId, reason) {
   return store.releaseBay(bayId, reason)
 }
 
+/** 管理端：洗车超时提醒列表（status: 'pending'|'continue'|'released'|'all'） */
+async function adminWashReminders(p) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.wash.reminders', payload: p || {} })
+  }
+  return store.adminWashReminders(p || {})
+}
+
+/** 管理端：处理洗车超时提醒（action: 'continue' 继续使用 | 'release' 释放工位） */
+async function adminWashReminderHandle(reminderId, action) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.wash.reminder.handle', payload: { reminderId, action } })
+  }
+  return store.adminWashReminderHandle({ reminderId, action })
+}
+
 /** 门店手动开门（不计费、不占工位，只下发一次门禁开门指令） */
 async function adminOpenBay(bayId) {
   if (isCloud()) {
@@ -667,6 +696,22 @@ async function adminBookingCancel(bookingId) {
     return call('api', { action: 'admin.booking.cancel', payload: { bookingId } })
   }
   return store.adminBookingCancel(bookingId)
+}
+
+/** 开始服务（管理后台：pending/confirmed → serving，生成进行中订单） */
+async function adminBookingStart(bookingId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.start', payload: { bookingId } })
+  }
+  return store.adminBookingStart(bookingId)
+}
+
+/** 完成服务（管理后台：serving → done；补录项目 + 余额优先扣 + 现场实付） */
+async function adminBookingFinish(payload) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.finish', payload: payload || {} })
+  }
+  return store.adminBookingFinish(payload || {})
 }
 
 /** 充值档位（用户端充值页展示的固定金额 + 赠送金额） */
@@ -818,6 +863,7 @@ module.exports = {
   gatePayConfirm,
   finishOrder,
   cancelOrder,
+  orderPayDebt,
   createBooking,
   bookingSlots,
   cancelBooking,
@@ -836,6 +882,8 @@ module.exports = {
   toggleBay,
   releaseBay,
   adminOpenBay,
+  adminWashReminders,
+  adminWashReminderHandle,
   adminQueue,
   callQueue,
   skipQueue,
@@ -845,6 +893,8 @@ module.exports = {
   adminBookings,
   adminBookingConfirm,
   adminBookingCancel,
+  adminBookingStart,
+  adminBookingFinish,
   adminBookingDelete,
   getRechargePlans,
   adminRechargePlans,

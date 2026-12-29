@@ -164,6 +164,34 @@ async function run() {
     check(p.data.stats.idle + p.data.stats.busy + p.data.stats.disabled === 3, '状态统计自洽')
   }
 
+  console.log('\n【3.1】洗车提醒 pages/admin/reminders')
+  {
+    const staff = require(path.resolve(__dirname, '../miniprogram/utils/staff.js'))
+    staff.saveRole('owner')
+    const p = loadPage('reminders/reminders.js')
+    await p.onLoad()
+    check(p.data.ready === true, '店主进入洗车提醒页可渲染')
+    check(Array.isArray(p.data.list), '提醒列表为数组')
+    check(p.data.tabs.length === 4 && p.data.tabs[0].value === 'pending', '4 个筛选 Tab（待确认/已确认继续/已释放工位/全部）')
+    await p.load()
+    check(typeof p.data.total === 'number', '加载后 total 为数字')
+    // 生成一条超时提醒（自助洗车开始 > 3 小时）
+    const store = require(path.resolve(__dirname, '../miniprogram/utils/store.js'))
+    const db0 = store.read()
+    if (!Array.isArray(db0.washReminders)) db0.washReminders = []
+    db0.washReminders.unshift({
+      id: 'rm_smoke', orderId: 'JJSMOKE', bayId: 'bay_1', bayName: '1号工位',
+      serviceName: '自助洗车', userId: 'u_demo_001', nickName: '访客', phone: '13800001111', carNo: '苏A12345',
+      startedAt: Date.now() - 4 * 3600 * 1000, createdAt: Date.now(), status: 'pending',
+    })
+    store.write(db0)
+    await p.load()
+    check(p.data.list.some((x) => x.id === 'rm_smoke' && x.statusText === '待确认' && x.hours > 0), '待确认提醒带状态文案与超时小时数')
+    p.onTab({ currentTarget: { dataset: { value: 'all' } } })
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.status === 'all' && p.data.list.length >= 1, '切到「全部」可看到提醒')
+  }
+
   console.log('\n【4】订单核销 pages/admin/orders')
   {
     const p = loadPage('orders/orders.js')

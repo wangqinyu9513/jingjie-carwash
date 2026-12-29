@@ -33,6 +33,8 @@ const COLLECTIONS = [
   'audit_logs',
   'device_usage',
   'dau_daily',
+  // 自助洗车超时提醒（2026-12-30）：每 3 小时扫描一次，门店后台弹出待确认提醒
+  'wash_reminders',
 ]
 
 const SHOP = {

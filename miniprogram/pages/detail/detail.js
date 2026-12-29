@@ -28,6 +28,12 @@ Page({
     extras: [],
     extrasAmountText: '0.00',
     totalText: '0.00',
+    // 待支付（欠费）订单：已扣除部分 / 待支付部分（2026-12-30）
+    isUnpaid: false,
+    balancePaidText: '0.00',
+    unpaidText: '0.00',
+    debtInput: '',
+    debtPaying: false,
   },
 
   onLoad(options) {
@@ -71,6 +77,9 @@ Page({
       const startFee = Number(order.startFee != null ? order.startFee : 5)
       const timeFee = Number(order.timeFee || 0)
       const total = Number(order.totalPrice != null ? order.totalPrice : order.price || 0)
+      const isUnpaid = order.status === 'unpaid'
+      const balancePaid = Number(order.balanceUsed || 0) + Number(order.giftUsed || 0)
+      const unpaidAmt = isUnpaid ? Number(order.debt || Math.max(0, total - balancePaid)) : 0
       this.setData({
         order,
         loading: false,
@@ -86,6 +95,9 @@ Page({
         extras,
         extrasAmountText: util.money(extrasAmount),
         totalText: util.money(total),
+        isUnpaid,
+        balancePaidText: util.money(balancePaid),
+        unpaidText: util.money(unpaidAmt),
       })
     } catch (e) {
       this.setData({ loading: false })
@@ -104,6 +116,41 @@ Page({
     if (!order) return
     // 只做「查看洗车」；开门只能从首页「扫码洗车」或点「工位」进入（2026-12-29）
     wx.navigateTo({ url: `/pages/wash/wash?orderId=${order.id}` })
+  },
+
+  /** 补缴金额输入（余额抵扣后不足部分，现场门店二维码实付） */
+  onDebtInput(e) {
+    this.setData({ debtInput: e.detail.value })
+  },
+
+  /** 去充值：余额不够时先充值再补缴 */
+  goRecharge() {
+    wx.navigateTo({ url: '/pages/recharge/recharge' })
+  },
+
+  /**
+   * 补缴待支付订单（2026-12-30）：
+   *   余额优先扣，余额不足部分填「现场实付」金额（门店二维码收款）；全额付清后订单变已完成
+   */
+  async onPayDebt() {
+    if (!this.data.isUnpaid || this.data.debtPaying) return
+    this.setData({ debtPaying: true })
+    try {
+      const r = await db.orderPayDebt(this.data.orderId, Number(this.data.debtInput) || 0)
+      const p = (r && r.paid) || {}
+      util.toast(`已补缴：余额 ¥${util.money(p.balancePaid)} + 现金 ¥${util.money(p.cashPaid)}`)
+      this.setData({ debtInput: '' })
+      this.load()
+    } catch (e) {
+      if (e && e.code === 402) {
+        const go = await util.confirm(e.message || '余额不足，是否去充值？', '余额不足')
+        if (go) wx.navigateTo({ url: '/pages/recharge/recharge' })
+        return
+      }
+      util.toast((e && e.message) || '补缴失败，请稍后重试')
+    } finally {
+      this.setData({ debtPaying: false })
+    }
   },
 
   async onCancel() {

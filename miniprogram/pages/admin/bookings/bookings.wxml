@@ -35,7 +35,7 @@
   <view class="card bk-card" wx:for="{{list}}" wx:key="id">
     <view class="row row--between">
       <view class="row">
-        <text class="bk-card__date">{{item.date}} {{item.time}}</text>
+        <text class="bk-card__date">{{item.date}} {{item.timeLabel}}</text>
         <text class="bk-tag bk-tag--{{item.statusClass}}">{{item.statusText}}</text>
       </view>
     </view>
@@ -65,6 +65,8 @@
       <text>预约提交时间 {{item.createdText}}</text>
       <view class="bk-card__ops">
         <text class="bk-card__confirm" wx:if="{{item.status === 'pending'}}" data-id="{{item.id}}" bindtap="onConfirm">确认</text>
+        <text class="bk-card__start" wx:if="{{item.status === 'confirmed' || item.status === 'pending'}}" data-id="{{item.id}}" bindtap="onStart">开始</text>
+        <text class="bk-card__finish" wx:if="{{item.status === 'serving'}}" data-id="{{item.id}}" bindtap="onFinish">完成</text>
         <text class="bk-card__cancel" wx:if="{{item.status === 'pending' || item.status === 'confirmed'}}" data-id="{{item.id}}" bindtap="onCancel">取消</text>
         <text class="bk-card__del" wx:if="{{canDelete}}" data-id="{{item.id}}" bindtap="onDelete">删除</text>
       </view>
@@ -81,4 +83,43 @@
 
 <view class="page-wrap" wx:else>
   <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 完成服务：补录本次实际服务项目 + 现场实付金额（余额优先扣，不足部分填实付） -->
+<view class="f-mask" wx:if="{{finish}}" bindtap="closeFinish">
+  <view class="f-sheet" catchtap="noop">
+    <view class="f-sheet__head">
+      <text class="f-sheet__title">完成服务 · 收款</text>
+      <text class="f-sheet__close" bindtap="closeFinish">×</text>
+    </view>
+    <scroll-view scroll-y class="f-sheet__body">
+      <view class="t-tiny f-sheet__tip">本次实际服务项目（可修改数量/金额），完成后余额优先扣款，余额不足部分请填写现场实付金额（门店收款码）。</view>
+      <view class="f-item" wx:for="{{finish.items}}" wx:key="index">
+        <view class="f-item__name">{{item.name || '服务项目'}}</view>
+        <view class="f-item__row">
+          <text class="f-item__label">单价 ¥</text>
+          <input class="f-input f-input--sm" type="digit" value="{{item.price}}" data-index="{{index}}" data-field="price" bindinput="onFinishField" />
+          <text class="f-item__label">数量</text>
+          <input class="f-input f-input--sm" type="number" value="{{item.qty}}" data-index="{{index}}" data-field="qty" bindinput="onFinishField" />
+        </view>
+      </view>
+      <view class="f-sum">
+        <text>服务合计</text>
+        <text class="f-sum__value">¥{{finish.amountText}}</text>
+      </view>
+      <view class="f-row">
+        <text class="f-row__label">余额抵扣</text>
+        <text class="f-row__value">优先从储值/赠送余额扣除</text>
+      </view>
+      <view class="f-row">
+        <text class="f-row__label">现场实付 ¥</text>
+        <input class="f-input" type="digit" value="{{finish.cash}}" placeholder="余额不足部分，线下收款后填写" bindinput="onFinishCash" />
+      </view>
+      <view class="t-tiny f-sheet__tip">未填实付时按余额全额扣款；余额不足会自动提示需实付金额。</view>
+    </scroll-view>
+    <view class="f-sheet__foot">
+      <view class="btn-ghost f-sheet__btn" bindtap="closeFinish">取消</view>
+      <view class="btn-primary f-sheet__btn" bindtap="onFinishSubmit">确认完成</view>
+    </view>
+  </view>
 </view>

@@ -169,7 +169,7 @@ Page({
    *   每个预约占「开始后 1 小时」窗口，窗口内最多 3 单（= 3 个工位）；满了的时段置灰不可选
    */
   async loadSlots(dateValue) {
-    const base = util.timeSlots()
+    const base = util.BOOKING_SLOTS.map((x) => x.time)
     const remainMap = {}
     try {
       const r = await db.bookingSlots(dateValue)
@@ -180,8 +180,9 @@ Page({
       // 忽略：走默认全部可约
     }
     const slots = base.map((time) => {
-      const remain = remainMap[time] == null ? 3 : remainMap[time]
-      return { time, remain, full: remain <= 0 }
+      const remain = remainMap[time] == null ? 1 : remainMap[time]
+      const hit = util.BOOKING_SLOTS.find((x) => x.time === time)
+      return { time, label: (hit && hit.label) || time, remain, full: remain <= 0 }
     })
     const cur = this.data.timeValue
     let timeValue = cur && slots.some((s) => s.time === cur && !s.full) ? cur : ''

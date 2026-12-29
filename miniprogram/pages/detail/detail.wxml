@@ -48,6 +48,50 @@
     </view>
   </view>
 
+  <!-- 待支付（欠费）订单：已扣除部分 / 待支付部分 + 补缴入口（2026-12-30） -->
+  <view class="card debt-card" wx:if="{{isUnpaid && !fromAdmin}}">
+    <view class="section-head">
+      <text class="section-title">待支付订单</text>
+    </view>
+    <view class="t-sub">本次洗车余额不足，已按规则记账，补缴后才能再次扫码开门。</view>
+    <view class="info-row">
+      <text class="t-muted">订单合计</text>
+      <text class="t-sub">¥{{totalText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">已扣除部分（储值/赠送余额）</text>
+      <text class="t-sub">¥{{balancePaidText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-title">待支付部分</text>
+      <text class="price"><text class="price__symbol">¥</text><text class="price__num">{{unpaidText}}</text></text>
+    </view>
+    <view class="debt-pay">
+      <view class="t-tiny">余额优先扣款；余额不足部分请扫门店收款码现场支付后填写实付金额。</view>
+      <view class="debt-pay__row">
+        <text class="t-muted">现场实付 ¥</text>
+        <input class="debt-pay__input" type="digit" value="{{debtInput}}" placeholder="余额不足部分" bindinput="onDebtInput" />
+        <view class="debt-pay__btn" bindtap="goRecharge">去充值</view>
+      </view>
+      <view class="btn-primary mt16" bindtap="onPayDebt">{{debtPaying ? '正在补缴…' : '确认补缴，结清订单'}}</view>
+    </view>
+  </view>
+
+  <!-- 待支付订单（管理端查看时只提示，不操作） -->
+  <view class="card" wx:if="{{isUnpaid && fromAdmin}}">
+    <view class="section-head">
+      <text class="section-title">待支付订单</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">已扣除部分</text>
+      <text class="t-sub">¥{{balancePaidText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="t-muted">待支付部分</text>
+      <text class="t-sub">¥{{unpaidText}}</text>
+    </view>
+  </view>
+
   <!-- 费用明细（自助计时单：起步价 + 超时费 + 附加服务，一次洗车统一结算） -->
   <view class="card" wx:if="{{isGate}}">
     <view class="section-head">

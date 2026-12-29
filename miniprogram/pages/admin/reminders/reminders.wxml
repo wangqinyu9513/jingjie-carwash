@@ -1,0 +1,73 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 说明 -->
+  <view class="rm-tip">
+    <view class="rm-tip__title">自助洗车超时提醒</view>
+    <view class="rm-tip__desc">定时任务每 3 小时扫描一次：自助洗车超过 3 小时未结束 -> 在这里提醒，请结合监控确认后选择「继续使用」或「释放工位」。预约 / 人工服务单不参与提醒。</view>
+  </view>
+
+  <!-- 状态筛选 -->
+  <view class="tabs">
+    <view
+      class="tab {{status === item.value ? 'is-active' : ''}}"
+      wx:for="{{tabs}}"
+      wx:key="value"
+      data-value="{{item.value}}"
+      bindtap="onTab"
+    >{{item.label}}</view>
+  </view>
+
+  <view class="sum">
+    <text>共 {{total}} 条提醒</text>
+    <text class="sum__hint">点「确认」后才会消失</text>
+  </view>
+
+  <!-- 提醒列表 -->
+  <view class="card rm-card" wx:for="{{list}}" wx:key="id">
+    <view class="row row--between">
+      <view class="row">
+        <text class="rm-card__bay">{{item.bayName}}</text>
+        <text class="rm-tag rm-tag--{{item.status}}">{{item.statusText}}</text>
+      </view>
+      <text class="rm-card__hours">已超 {{item.hours}} 小时</text>
+    </view>
+
+    <view class="rm-card__service">{{item.serviceName}} · {{item.carNo || '未填车牌'}}</view>
+
+    <view class="rm-card__row">
+      <text class="rm-card__label">用户</text>
+      <text class="rm-card__value">{{item.nickName}}{{item.phone ? ' · ' + item.phone : ''}}</text>
+    </view>
+    <view class="rm-card__row">
+      <text class="rm-card__label">开始时间</text>
+      <text class="rm-card__value">{{item.startedText}}</text>
+    </view>
+    <view class="rm-card__row">
+      <text class="rm-card__label">提醒时间</text>
+      <text class="rm-card__value">{{item.createdText}}</text>
+    </view>
+    <view class="rm-card__row" wx:if="{{item.confirmedText}}">
+      <text class="rm-card__label">确认时间</text>
+      <text class="rm-card__value">{{item.confirmedText}}</text>
+    </view>
+
+    <view class="rm-card__meta">
+      <text class="rm-card__order" data-id="{{item.orderId}}" bindtap="goOrder">查看订单 {{item.orderId}}</text>
+      <view class="rm-card__ops" wx:if="{{item.status === 'pending'}}">
+        <text class="rm-card__continue" data-id="{{item.id}}" bindtap="onContinue">继续使用</text>
+        <text class="rm-card__release" data-id="{{item.id}}" bindtap="onRelease">释放工位</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{list.length === 0}}">
+    <text class="empty__icon">⏰</text>
+    <view>暂无洗车超时提醒</view>
+    <view class="t-tiny mt16">每 3 小时自动扫描一次，超 3 小时未结束的自助洗车单会出现在这里</view>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

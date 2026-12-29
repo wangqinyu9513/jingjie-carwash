@@ -695,10 +695,20 @@ async function main() {
   assert(coll('users').get('u_user').balance === -0.5, '余额不足 → 扣成欠费 -0.5', coll('users').get('u_user').balance)
   const oDebt = coll('orders').get(gf3.data.orderId)
   assert(oDebt.debt === 0.5 && oDebt.price === 5.5 && oDebt.balanceUsed === 5.5, '订单记录欠费 0.5、price=5.5', JSON.stringify([oDebt.debt, oDebt.price, oDebt.balanceUsed]))
+  assert(oDebt.status === 'unpaid', '余额不足：订单转待支付 unpaid（2026-12-30）', oDebt.status)
   const s6 = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
-  assert(s6.data.canOpen === false && s6.data.reason === 'balance' && s6.data.needRecharge === 5.5, '欠费未补：不能开门，还需充值 5.5（欠费 0.5 + 起步价 5）', JSON.stringify(s6.data))
+  assert(s6.data.canOpen === false && s6.data.reason === 'unpaid_order' && !!(s6.data.unpaid && s6.data.unpaid.orderId === gf3.data.orderId), '待支付订单未补缴：不能扫码开门，reason=unpaid_order 且返回待支付单摘要', JSON.stringify(s6.data))
+  assert(s6.data.unpaid.debt === 0.5 && s6.data.unpaid.balancePaid === 5 && s6.data.unpaid.totalPrice === 5.5, '待支付摘要：合计 5.5、已扣 5、待付 0.5', JSON.stringify(s6.data.unpaid))
   const g7 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
-  assert(g7.code === 402, '欠费未补开门被拒（402）', g7.code)
+  assert(g7.code === 409 && g7.data && g7.data.orderId === gf3.data.orderId, '待支付订单未补缴：gate.open 被拒（409 UNPAID_ORDER + orderId）', g7.code + ' ' + JSON.stringify(g7.data))
+  // 补缴：余额为负（抵扣 0），现场二维码实付不足则应拒绝
+  const s6pay = await api.main({ action: 'order.payDebt', payload: { orderId: gf3.data.orderId, cashAmount: 0.2 } })
+  assert(s6pay.code === 402, '补缴现场实付金额不足（欠 0.5，只付 0.2）→ 402', s6pay.code + ' ' + s6pay.message)
+  const pay6 = await api.main({ action: 'order.payDebt', payload: { orderId: gf3.data.orderId, cashAmount: 0.5 } })
+  assert(pay6.code === 0 && pay6.data.status === 'done' && pay6.data.paid.cashPaid === 0.5, '现场扫码补缴 0.5 → 订单 done', JSON.stringify(pay6))
+  assert(coll('orders').get(gf3.data.orderId).debt === 0 && coll('orders').get(gf3.data.orderId).status === 'done', '补缴后欠费清零、订单 done')
+  const s6ok = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(s6ok.code === 0 && s6ok.data.reason !== 'unpaid_order', '补缴后不再提示待支付（余额不足 → balance）', JSON.stringify(s6ok.data))
 
   // 扣款顺序：先储值余额（本金）再赠送余额
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 3, giftBalance: 20 }))
@@ -790,14 +800,23 @@ async function main() {
   assert(finB.data.timeFee === 2.5 && finB.data.extrasAmount === 294 && finB.data.settleFee === 296.5 && finB.data.totalPrice === 301.5, '结束结算：超时费 2.5 + 附加 294 = 本次扣 296.5，合计 301.5', JSON.stringify(finB.data))
   assert(coll('users').get('u_user').balance === -395.5, '余额 -99 不够 296.5 → 扣成欠费 -395.5（allowNegative）', coll('users').get('u_user').balance)
   const oFinB = coll('orders').get(ub1.data.orderId)
-  assert(oFinB.status === 'done' && oFinB.totalPrice === 301.5 && oFinB.price === 301.5 && oFinB.timeFee === 2.5 && oFinB.usedSeconds === 600 && oFinB.debt > 0, '订单 done：合计 301.5、超时费 2.5、用时 600 秒、记欠费', JSON.stringify([oFinB.status, oFinB.totalPrice, oFinB.timeFee, oFinB.usedSeconds, oFinB.debt]))
+  assert(oFinB.status === 'unpaid' && oFinB.totalPrice === 301.5 && oFinB.price === 301.5 && oFinB.timeFee === 2.5 && oFinB.usedSeconds === 600 && oFinB.debt > 0, '余额不足：订单转待支付 unpaid：合计 301.5、超时费 2.5、用时 600 秒、欠费 395.5', JSON.stringify([oFinB.status, oFinB.totalPrice, oFinB.timeFee, oFinB.usedSeconds, oFinB.debt]))
   assert(coll('bays').get('bay_1').status === 'idle' && coll('bays').get('bay_1').occupiedBy === null && coll('bays').get('bay_1').orderId === null, '结束后工位释放')
 
   // 旧口令接口已停用
   const legacyB = await api.main({ action: 'door.open', payload: { orderId: ub1.data.orderId } })
   assert(legacyB.code === 410, 'door.open 旧口令接口已下线（410）', legacyB.code)
-  // 进行中的自助单不能走 order.finish / order.cancel 跳过「开回原门 + 结算」
+  // 待支付订单拦路：未补缴前不能开新工位
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 30, giftBalance: 0 }))
+  const gUnpaid = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(gUnpaid.code === 409 && /待支付/.test(gUnpaid.message || ''), '待支付订单未补缴：不能开新工位（409 提示先补缴）', gUnpaid.code + ' ' + gUnpaid.message)
+  // 补缴 296.5（结算后未清欠费，新的“不重复累加旧 debt”语义）：先扣储值 30 → 0，剩余 266.5 现场扫码
+  const payBig = await api.main({ action: 'order.payDebt', payload: { orderId: ub1.data.orderId, cashAmount: 266.5 } })
+  assert(payBig.code === 0 && payBig.data.status === 'done' && payBig.data.paid.balancePaid === 30 && payBig.data.paid.cashPaid === 266.5, '补缴 296.5：余额先扣 30 + 现场扫码 266.5 → 待支付单结清', JSON.stringify(payBig).slice(0, 200))
+  assert(coll('orders').get(ub1.data.orderId).status === 'done' && coll('orders').get(ub1.data.orderId).debt === 0, '补缴后订单 done、欠费清零')
+  // 充值后继续测后续流程（补缴把余额扣光了）
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 30, giftBalance: 0 }))
+  // 进行中的自助单不能走 order.finish / order.cancel 跳过「开回原门 + 结算」
   const ub2 = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
   const of2B = await api.main({ action: 'order.finish', payload: { orderId: ub2.data.orderId } })
   assert(of2B.code === 409, '进行中的自助单 order.finish 被拒（409，须走结束洗车）', of2B.code)
@@ -905,35 +924,38 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '', nickName: '用户老王', carNo: '苏A12345' }))
 
-  const bkNoPhone = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '10:00' } })
+  const bkNoPhone = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-03-01', time: '08:00' } })
   assert(bkNoPhone.code === 400 && /手机号/.test(bkNoPhone.message || ''), '未绑定手机号不能预约（400 提示先绑定手机号）', bkNoPhone.code + ' ' + bkNoPhone.message)
   assert(coll('bookings').size === 0, '未绑定手机号不落预约记录')
 
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
-  const bk1 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '10:00', remark: '上午到店' } })
+  const bk1 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-03-01', time: '08:00', remark: '上午到店' } })
   assert(bk1.code === 0 && bk1.data.phone === '13800001234' && bk1.data.nickName === '用户老王' && bk1.data.status === 'pending', '绑定手机号后预约成功，初始状态 pending（待员工确认），预约记录带上手机号', JSON.stringify(bk1.data))
   assert(/^YY[0-9A-Z]{11}$/.test(bk1.data.no || ''), '预约号 13 位短号（YY + 11 位，与订单号 JJ… 等长）', bk1.data.no)
-  const bkDup = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '10:00' } })
+  const bkDup = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-03-01', time: '08:00' } })
   assert(bkDup.code === 409, '同一时段重复预约被拒（409）', bkDup.code)
+  const bkBadTime = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-03-01', time: '10:00' } })
+  assert(bkBadTime.code === 400 && /时段/.test(bkBadTime.message || ''), '非固定时段（10:00）被拒（只允许 08:00 / 12:00 / 16:00）', bkBadTime.code + ' ' + bkBadTime.message)
+  assert(bk1.data.timeLabel === '08:00-12:00', '预约时段带时段标签 08:00-12:00', bk1.data.timeLabel)
 
 
   // 门店取消预约（2026-12-29）：pending → cancelled，用户端「我的预约」同步变「已取消」
   currentOpenid = 'oid_user'
-  const bkForCancel = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '14:00' } })
+  const bkForCancel = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-03-01', time: '12:00' } })
   assert(bkForCancel.code === 0 && bkForCancel.data.status === 'pending', '再约一单用于测试门店取消', bkForCancel.code + ' ' + bkForCancel.message)
   const bkCancelId = bkForCancel.data._id
   currentOpenid = 'oid_staff'
   const acStaff = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
-  assert(acStaff.code === 0 && acStaff.data.status === 'cancelled' && coll('bookings').get(bkCancelId).status === 'cancelled', '店员可取消预约（pending → cancelled）', JSON.stringify(acStaff))
+  assert(acStaff.code === 0 && acStaff.data.status === 'shop_cancelled' && coll('bookings').get(bkCancelId).status === 'shop_cancelled', '店员取消预约 → 门店已取消 shop_cancelled', JSON.stringify(acStaff))
   const acAgain = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
-  assert(acAgain.code === 400 && /已取消/.test(acAgain.message || ''), '重复取消预约被拒（400）', acAgain.code + ' ' + acAgain.message)
+  assert(acAgain.code === 400 && /取消/.test(acAgain.message || ''), '重复取消预约被拒（400）', acAgain.code + ' ' + acAgain.message)
   const acNo = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'bk_not_exist' } })
   assert(acNo.code === 404, '取消不存在的预约返回 404', acNo.code)
   currentOpenid = 'oid_user'
   const acUser = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
   assert(acUser.code === 403, '普通用户不能调用管理端取消预约（403）', acUser.code)
   const myBk = await api.main({ action: 'booking.list', payload: {} })
-  assert(myBk.code === 0 && myBk.data.some((x) => x._id === bkCancelId && x.status === 'cancelled'), '用户端预约列表里该单状态变 cancelled（前端显示已取消）', JSON.stringify(myBk.data && myBk.data.map((x) => x.status)))
+  assert(myBk.code === 0 && myBk.data.some((x) => x._id === bkCancelId && x.status === 'shop_cancelled'), '用户端预约列表里该单状态变 shop_cancelled（前端显示门店已取消）', JSON.stringify(myBk.data && myBk.data.map((x) => x.status)))
   coll('bookings').delete(bkCancelId)
 
   // 普通用户不能查后台预约
@@ -943,7 +965,7 @@ async function main() {
   // 店员可查：看到预约 + 用户手机号 + 状态文案
   currentOpenid = 'oid_staff'
   const ab1 = await api.main({ action: 'admin.bookings', payload: {} })
-  assert(ab1.code === 0 && ab1.data.total === 1 && ab1.data.list[0].phone === '13800001234' && ab1.data.list[0].nickName === '用户老王' && ab1.data.list[0].serviceName === '自助精洗' && ab1.data.list[0].timeText === '2026-12-30 10:00' && ab1.data.list[0].statusText === '待确认', 'admin.bookings 返回预约列表 + 手机号 + 状态文案（待确认）', JSON.stringify(ab1.data && ab1.data.list && ab1.data.list[0]))
+  assert(ab1.code === 0 && ab1.data.total === 1 && ab1.data.list[0].phone === '13800001234' && ab1.data.list[0].nickName === '用户老王' && ab1.data.list[0].serviceName === '自助精洗' && ab1.data.list[0].date === '2027-03-01' && ab1.data.list[0].statusText === '门店待确认', 'admin.bookings 返回预约列表 + 手机号 + 状态文案（门店待确认）', JSON.stringify(ab1.data && ab1.data.list && ab1.data.list[0]))
 
   // 关键字搜索（手机号 / 姓名 / 车牌 / 服务名）
   const abPhone = await api.main({ action: 'admin.bookings', payload: { keyword: '1234' } })
@@ -954,9 +976,9 @@ async function main() {
   assert(abNone.data.total === 0, '关键字无命中返回空列表')
 
   // 状态 / 日期筛选
-  const abDate = await api.main({ action: 'admin.bookings', payload: { date: '2026-12-30' } })
+  const abDate = await api.main({ action: 'admin.bookings', payload: { date: '2027-03-01' } })
   assert(abDate.data.total === 1, '按日期筛选命中')
-  const abDateNone = await api.main({ action: 'admin.bookings', payload: { date: '2026-12-31' } })
+  const abDateNone = await api.main({ action: 'admin.bookings', payload: { date: '2027-03-02' } })
   assert(abDateNone.data.total === 0, '其它日期筛选为空')
 
   // 员工确认预约：pending → confirmed（2026-12-28）
@@ -982,7 +1004,7 @@ async function main() {
   const abPending = await api.main({ action: 'admin.bookings', payload: { status: 'pending' } })
   assert(abPending.data.total === 0, '已取消的预约也不在「待确认」筛选')
   const abCancelled = await api.main({ action: 'admin.bookings', payload: { status: 'cancelled' } })
-  assert(abCancelled.data.total === 1 && abCancelled.data.list[0].statusText === '已取消', '「已取消」筛选可见且状态文案为已取消', JSON.stringify(abCancelled.data.list && abCancelled.data.list[0]))
+  assert(abCancelled.data.total === 1 && abCancelled.data.list[0].statusText === '已取消', '用户取消的预约在「已取消」筛选可见且状态文案为已取消', JSON.stringify(abCancelled.data.list && abCancelled.data.list[0]))
 
   // 删除预约：staff 不可删（403 OnlyOwner），owner 可删（清理无手机号旧预约）
   currentOpenid = 'oid_staff'
@@ -994,7 +1016,7 @@ async function main() {
   const delAgain = await api.main({ action: 'admin.booking.delete', payload: { bookingId: bk1.data._id } })
   assert(delAgain.code === 404, '重复删除不存在的预约返回 404', delAgain.code)
 
-  // 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），满了时段置灰、取消/删除后释放
+  // 预约固定三时段 + 门店确认后占用（置灰），取消后释放（2026-12-30）
   const capDate = '2027-01-07'
   const mkBk = (id, time, owner, status) =>
     coll('bookings').set(id, {
@@ -1008,49 +1030,94 @@ async function main() {
       status: status || 'confirmed',
       createdAt: Date.now(),
     })
-  mkBk('cap_1', '08:30', 'oid_c1')
-  mkBk('cap_2', '09:00', 'oid_user') // 本人（可自己取消）
-  mkBk('cap_3', '09:00', 'oid_c3')
-  mkBk('cap_4', '09:30', 'oid_c4')
+  // 08:00 段：已被门店确认占用（cap_1 / cap_2）
+  mkBk('cap_1', '08:00', 'oid_c1')
+  mkBk('cap_2', '08:00', 'oid_user') // 本人（可自己取消）
+  mkBk('cap_3', '08:00', 'oid_c3')
   currentOpenid = 'oid_user'
   const sl1 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
   const slAt = (t) => ((sl1.data && sl1.data.slots) || []).find((x) => x.time === t) || {}
   assert(
-    sl1.code === 0 && sl1.data.capacity === 3 && sl1.data.windowMinutes === 60 &&
-      slAt('09:00').full === true && slAt('09:30').full === true && slAt('10:00').remain === 2 && slAt('11:00').remain === 3 && slAt('08:00').remain === 2,
-    'booking.slots：9:00 / 9:30 已满（置灰），10:00 还可约 2 单、11:00 可约 3 单',
-    JSON.stringify([slAt('09:00'), slAt('09:30'), slAt('10:00'), slAt('11:00')])
+    sl1.code === 0 && sl1.data.capacity === 1 && (sl1.data.slots || []).length === 3 &&
+      slAt('08:00').full === true && slAt('08:00').label === '08:00-12:00' && slAt('12:00').full === false && slAt('16:00').full === false,
+    'booking.slots：固定 3 个时段（08:00-12:00 / 12:00-16:00 / 16:00-20:00），门店已确认的 08:00 段置灰',
+    JSON.stringify(sl1.data)
   )
-  const bkFull = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:30' } })
-  assert(bkFull.code === 409 && /已约满/.test(bkFull.message || ''), '9:30 已满不可预约（409 该时段已约满）', bkFull.code + ' ' + bkFull.message)
-  const bkFull9 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:00' } })
-  assert(bkFull9.code === 409 && /已有预约/.test(bkFull9.message || ''), '同一用户 9:00 已有预约 → 重复预约被拒（409）', bkFull9.code + ' ' + bkFull9.message)
-  const bk10 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '10:00' } })
-  assert(bk10.code === 0 && /^YY[0-9A-Z]{11}$/.test(bk10.data.no || ''), '10:00 还可约：下单成功并生成 13 位预约号', JSON.stringify(bk10.data && bk10.data.no))
-  // 本人取消一个 9:00：窗口内还剩 8:30 + 9:00 + 9:30 = 3 单，仍满；店主干掉 8:30 后 9:00 恢复可约
+  // 换个用户来约 08:00：应命中「已被门店确认占用」而不是「该时段你已有预约」
+  coll('users').set('oid_c8', { _id: 'oid_c8', _openid: 'oid_c8', nickName: '另一个用户', phone: '13800008888', balance: 100, giftBalance: 0 })
+  currentOpenid = 'oid_c8'
+  const bkFull = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '08:00' } })
+  assert(bkFull.code === 409 && /占用/.test(bkFull.message || ''), '08:00 已被门店确认占用 → 不可预约（409）', bkFull.code + ' ' + bkFull.message)
+  currentOpenid = 'oid_user'
+  const bkFullSelf = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '08:00' } })
+  assert(bkFullSelf.code === 409, '同一用户已占 08:00 → 重复预约被拒（409）', bkFullSelf.code + ' ' + bkFullSelf.message)
+  const bk12 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '12:00' } })
+  assert(bk12.code === 0 && /^YY[0-9A-Z]{11}$/.test(bk12.data.no || '') && bk12.data.timeLabel === '12:00-16:00', '12:00 还可约：下单成功并生成 13 位预约号 + 时段标签', JSON.stringify(bk12.data && [bk12.data.no, bk12.data.timeLabel]))
+  // 本人取消 cap_2（08:00 段仍有 cap_1、cap_3 两单 confirmed 占用 → 仍置灰）
   const capCancel = await api.main({ action: 'booking.cancel', payload: { bookingId: 'cap_2' } })
   assert(capCancel.code === 0 && capCancel.data.status === 'cancelled', '本人取消 cap_2 成功', capCancel.code)
   const sl2 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
-  assert(
-    ((sl2.data && sl2.data.slots) || []).find((x) => x.time === '09:00').full === true,
-    '只取消 1 单 9:00：窗口内仍有 3 单，仍不可约'
-  )
+  assert(((sl2.data && sl2.data.slots) || []).find((x) => x.time === '08:00').full === true, '仍有已确认单占用：08:00 段仍置灰')
   currentOpenid = 'oid_owner'
   const capDel = await api.main({ action: 'admin.booking.delete', payload: { bookingId: 'cap_1' } })
-  assert(capDel.code === 0 && capDel.data.deleted === true, '店主删除 8:30 的占用', capDel.code)
+  assert(capDel.code === 0 && capDel.data.deleted === true, '店主删除 cap_1', capDel.code)
   currentOpenid = 'oid_user'
   const sl3 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
-  assert(
-    ((sl3.data && sl3.data.slots) || []).find((x) => x.time === '09:00').full === false,
-    '取消 + 删除释放名额后 9:00 恢复可约'
-  )
-  const bk9Again = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '09:00' } })
-  assert(bk9Again.code === 0 && !!bk9Again.data._id, '9:00 释放名额后可再预约', bk9Again.code + ' ' + bk9Again.message)
+  assert(((sl3.data && sl3.data.slots) || []).find((x) => x.time === '08:00').full === true, 'cap_3 仍 confirmed 占用：08:00 段依旧置灰')
+  currentOpenid = 'oid_owner'
+  // 店主取消剩余占用（cap_3）→ 释放置灰，可再约
+  const capShopCancel = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'cap_3' } })
+  assert(capShopCancel.code === 0 && capShopCancel.data.status === 'shop_cancelled', '店主取消 cap_3 → 门店已取消', capShopCancel.code)
+  currentOpenid = 'oid_user'
+  const sl4 = await api.main({ action: 'booking.slots', payload: { date: capDate } })
+  assert(((sl4.data && sl4.data.slots) || []).find((x) => x.time === '08:00').full === false, '门店取消释放占用后 08:00 恢复可约')
+  const bk8Again = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '08:00' } })
+  assert(bk8Again.code === 0 && !!bk8Again.data._id, '08:00 释放后可再预约', bk8Again.code + ' ' + bk8Again.message)
+  // 待确认（pending）不占名额：其他用户可以继续提交同一时段
+  coll('users').set('oid_c9', { _id: 'oid_c9', _openid: 'oid_c9', nickName: '别人', phone: '13800009999', balance: 100, giftBalance: 0 })
+  currentOpenid = 'oid_c9'
+  const bkOtherPending = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: capDate, time: '08:00' } })
+  assert(bkOtherPending.code === 0 && bkOtherPending.data.status === 'pending', '待确认（pending）不占名额：别人仍可提交该时段', bkOtherPending.code + ' ' + bkOtherPending.message)
   currentOpenid = 'oid_staff'
   // 清理容量测试数据，避免影响后面的 admin.summary 计数断言
-  ;['cap_2', 'cap_3', 'cap_4'].forEach((id) => coll('bookings').delete(id))
-  coll('bookings').delete(bk10.data._id)
-  coll('bookings').delete(bk9Again.data._id)
+  ;['cap_2', 'cap_3'].forEach((id) => coll('bookings').delete(id))
+  coll('bookings').delete(bk12.data._id)
+  coll('bookings').delete(bk8Again.data._id)
+  coll('bookings').delete(bkOtherPending.data._id)
+
+  // 六态 + 开始/完成（admin.booking.start / admin.booking.finish）、余额优先 + 现场实付（2026-12-30）
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 0, giftBalance: 0 }))
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  const bFlow = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-01-08', time: '08:00' } })
+  assert(bFlow.code === 0 && bFlow.data.status === 'pending', '第 1 态：门店待确认 pending', bFlow.code + ' ' + bFlow.message)
+  currentOpenid = 'oid_staff'
+  const cfFlow = await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bFlow.data._id } })
+  assert(cfFlow.code === 0 && cfFlow.data.status === 'confirmed', '第 2 态：门店已确认 confirmed', JSON.stringify(cfFlow))
+  const stFlow = await api.main({ action: 'admin.booking.start', payload: { bookingId: bFlow.data._id } })
+  assert(stFlow.code === 0 && stFlow.data.status === 'serving' && /^JJ/.test(stFlow.data.orderId || ''), '第 5 态：点开始 → 进行中 serving + 生成订单', JSON.stringify(stFlow).slice(0, 200))
+  const oFlow = coll('orders').get(stFlow.data.orderId)
+  assert(oFlow && oFlow.source === 'booking' && oFlow.status === 'in_progress' && oFlow.bookingId === bFlow.data._id, '开始服务生成 source=booking / in_progress 订单')
+  const finNoCash = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bFlow.data._id } })
+  assert(finNoCash.code === 402 && /现场收取/.test(finNoCash.message || ''), '余额 0 未填现场实付 → 402 提示还需现场收取', finNoCash.code + ' ' + finNoCash.message)
+  const finFlow = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bFlow.data._id, cashAmount: 12 } })
+  assert(finFlow.code === 0 && finFlow.data.status === 'done', '第 6 态：点完成（现场实付 12）→ 已完成 done', JSON.stringify(finFlow).slice(0, 200))
+  const oFlow2 = coll('orders').get(stFlow.data.orderId)
+  assert(oFlow2.status === 'done' && oFlow2.paidByCash === 12 && coll('bookings').get(bFlow.data._id).status === 'done', '订单记 paidByCash=12、预约 done', JSON.stringify([oFlow2.status, oFlow2.paidByCash]))
+  // 余额优先扣：再走一单，余额 10 + 现场 2 = 12
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 10, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const bFlow2 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-01-08', time: '12:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bFlow2.data._id } })
+  const stFlow2 = await api.main({ action: 'admin.booking.start', payload: { bookingId: bFlow2.data._id } })
+  const finFlow2 = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bFlow2.data._id, cashAmount: 2 } })
+  assert(finFlow2.code === 0 && finFlow2.data.balancePaid === 10 && finFlow2.data.cashPaid === 2, '余额优先扣：余额 10 + 现场实付 2 → 付清', JSON.stringify(finFlow2).slice(0, 200))
+  assert(coll('users').get('u_user').balance === 0, '余额 10 已扣完')
+  coll('orders').delete(stFlow.data.orderId)
+  coll('orders').delete(stFlow2.data.orderId)
+  coll('bookings').delete(bFlow.data._id)
+  coll('bookings').delete(bFlow2.data._id)
 
   // 老数据（预约记录里没存 phone）：回查 users 补手机号；admin.summary 带预约计数
   const d0 = new Date()
@@ -1193,7 +1260,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').get('u_user').phone = '13800000000'
   const svcOrder = await api.main({ action: 'order.create', payload: { serviceId: newSvcId, bayId: 'bay_1', payMethod: 'balance' } })
-  const svcBook = await api.main({ action: 'booking.create', payload: { serviceId: newSvcId, date: '2026-12-28', time: '10:00', carNo: '苏A12345' } })
+  const svcBook = await api.main({ action: 'booking.create', payload: { serviceId: newSvcId, date: '2026-12-28', time: '08:00', carNo: '苏A12345' } })
   assert(svcOrder.code === 404 && svcBook.code === 404, '被标记删除的服务无法下单或预约', JSON.stringify({ order: svcOrder, book: svcBook }))
   currentOpenid = 'oid_owner'
 
@@ -1362,7 +1429,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261229.6' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261230.1' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1377,7 +1444,7 @@ async function main() {
     payload: {
       items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
       date: '2027-02-10',
-      time: '11:00',
+      time: '08:00',
       carNo: '苏A12345',
     },
   })
@@ -1390,7 +1457,7 @@ async function main() {
   const adminBk = await api.main({ action: 'admin.bookings', payload: { status: 'pending' } })
   assert(adminBk.code === 0 && adminBk.data.list.some((b) => b._id === multiBk.data._id), '店主端预约管理能查到该多服务预约单')
   const bkCancel = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: multiBk.data._id } })
-  assert(bkCancel.code === 0 && bkCancel.data.status === 'cancelled', '店主取消该预约成功（云端接口已存在）', JSON.stringify(bkCancel))
+  assert(bkCancel.code === 0 && bkCancel.data.status === 'shop_cancelled', '店主取消该预约 → 门店已取消', JSON.stringify(bkCancel))
   currentOpenid = 'oid_user'
   const bkEmpty = await api.main({ action: 'booking.create', payload: { items: [], date: '2027-02-10', time: '12:00' } })
   assert(bkEmpty.code === 400, '未添加任何服务项目被拒（400）', bkEmpty.code + ' ' + bkEmpty.message)

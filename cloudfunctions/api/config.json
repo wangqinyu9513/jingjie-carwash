@@ -3,5 +3,12 @@
     "openapi": [
       "phonenumber.getPhoneNumber"
     ]
-  }
+  },
+  "triggers": [
+    {
+      "name": "washTimeout",
+      "type": "timer",
+      "config": "0 0 */3 * * * *"
+    }
+  ]
 }

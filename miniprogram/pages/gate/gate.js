@@ -23,6 +23,7 @@ const HERO = {
   opened: '开门指令已下发',
   cancelled: '已取消',
   error: '操作失败',
+  unpaid: '有未完成订单待支付',
 }
 
 Page({
@@ -37,6 +38,8 @@ Page({
     resultText: '',
     resultSub: '',
     busy: false,
+    unpaidOrderId: '',
+    unpaidText: '',
   },
 
   onLoad(options) {
@@ -107,6 +110,16 @@ Page({
       })
 
       if (!s.canOpen) {
+        // 待支付订单（欠费未补缴）：提示并给出跳转按钮，未完成订单不可扫码开门（2026-12-30）
+        if (s.reason === 'unpaid_order') {
+          const u = s.unpaid || {}
+          this.setData({
+            unpaidOrderId: u.orderId || '',
+            unpaidText: `你有一笔未完成订单待支付 ¥${Number(u.debt || 0).toFixed(2)}（已扣除 ¥${Number(u.balancePaid || 0).toFixed(2)}），补缴后才能扫码开门`,
+          })
+          this.setState('unpaid', { message: this.data.unpaidText })
+          return
+        }
         const why =
           s.reason === 'busy'
             ? '该工位正在使用中，仅当前使用人可再次开门'
@@ -154,6 +167,12 @@ Page({
     } catch (e) {
       wx.hideLoading()
       this.setData({ busy: false })
+      // 待支付订单（云端 gate.open 409 带 data.orderId）：引导去补缴
+      if (e && e.code === 'UNPAID_ORDER' && e.unpaid && e.unpaid.orderId) {
+        this.setData({ unpaidOrderId: e.unpaid.orderId, unpaidText: e.message || '有未完成订单待支付' })
+        this.setState('unpaid', { message: e.message || '有未完成订单待支付' })
+        return
+      }
       this.setState('error', { message: (e && e.message) || '开门失败，请稍后重试' })
       return
     }
@@ -183,6 +202,13 @@ Page({
 
   retry() {
     this.run()
+  },
+
+  /** 去补缴待支付订单（欠费单详情页提供补缴入口） */
+  goUnpaid() {
+    const id = this.data.unpaidOrderId
+    if (!id) return
+    wx.navigateTo({ url: `/pages/detail/detail?id=${id}` })
   },
 
   goLogin() {

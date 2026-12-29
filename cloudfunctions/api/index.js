@@ -42,6 +42,8 @@ const C = {
   AUDIT_LOGS: 'audit_logs',
   DEVICE_USAGE: 'device_usage',
   DAU_DAILY: 'dau_daily',
+  // 自助洗车超时提醒（2026-12-30）：>3 小时未结束的自助计时单 → 门店后台弹提醒由员工确认
+  WASH_REMINDERS: 'wash_reminders',
 }
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -50,8 +52,10 @@ function ok(data) {
   return { code: 0, data }
 }
 
-function fail(code, message) {
-  return { code, message }
+function fail(code, message, data) {
+  const r = { code, message }
+  if (data !== undefined) r.data = data
+  return r
 }
 
 function now() {
@@ -509,6 +513,84 @@ async function orderCreate(payload, user) {
 }
 
 /**
+ * 用户待支付订单（2026-12-30）：「暂允许负的」——结束洗车时余额不足部分记 debt（欠费），
+ * 该订单变为 unpaid（待支付）。用户有 unpaid 订单时不能扫码开门，先补缴。
+ */
+async function findUserUnpaidOrder(userId) {
+  const r = await db
+    .collection(C.ORDERS)
+    .where({ userId, status: 'unpaid' })
+    .limit(5)
+    .get()
+    .catch(() => null)
+  const list = (r && r.data) || []
+  list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+  return list[0] || null
+}
+
+/**
+ * 待支付订单补缴（2026-12-30）：余额优先扣，不足部分用 cashAmount（门店二维码实付）/
+ *   也可传 payMethod:'wxpay'（本期不做，直接提示改余额/线下）。
+ *   payload: { orderId, cashAmount }
+ * 规则：order.status 必须为 unpaid；amount = debt（待支付部分）
+ *   先用储值（储值→赠送）扣，剩余部分必须由现金覆盖；扣完 status -> done, debt -> 0
+ * 返回 { orderId, status, paid: { balancePaid, cashPaid, totalPaid } }
+ */
+async function orderPayDebt(payload, user) {
+  const { orderId, cashAmount } = payload || {}
+  if (!orderId) return fail(400, '缺少订单号')
+  const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '订单不存在')
+  const order = res.data
+  if (order._openid !== user._openid) return fail(403, '无权操作该订单')
+  if (order.status !== 'unpaid') return fail(400, '该订单无需补缴（已支付或已取消）')
+
+  const t = now()
+  const debt = round2(Number(order.debt || 0))
+  const unpaidAmt = debt > 0 ? debt : round2(Number(order.totalPrice || order.price || 0))
+  if (unpaidAmt <= 0) {
+    await db.collection(C.ORDERS).doc(orderId).update({ data: { status: 'done', settledAt: t } })
+    return ok({ orderId, status: 'done', paid: { balancePaid: 0, cashPaid: 0, totalPaid: 0 } })
+  }
+
+  // 余额优先扣（储值 → 赠送）
+  const fu = await freshUser(user._id)
+  const total = fu ? round2(Number(fu.balance || 0) + Number(fu.giftBalance || 0)) : 0
+  const useBalance = Math.min(unpaidAmt, Math.max(0, total))
+  const cash = round2(Math.max(0, Number(cashAmount) || 0))
+  const remain = round2(unpaidAmt - useBalance)
+  if (remain > 0 && cash + 0.001 < remain) {
+    return fail(402, `还需支付 ¥${remain.toFixed(2)}（余额抵扣后不足部分请现场扫码支付）`)
+  }
+  const cashActual = round2(cash > remain ? remain : cash)
+
+  if (useBalance > 0) {
+    const paid = await chargeGateBalance(user._id, user._openid, useBalance, {
+      title: `补缴欠费 · 订单 ${orderId}`, orderId,
+    })
+    if (!paid.ok) return fail(402, '余额扣款失败，请重试')
+  }
+
+  const totalPaid = round2(useBalance + cashActual)
+  await db.collection(C.ORDERS).doc(orderId).update({
+    data: {
+      status: 'done',
+      debt: 0,
+      debtPaid: totalPaid,
+      debtBalancePaid: useBalance,
+      debtCashPaid: cashActual,
+      settledAt: t,
+      settledBy: user._id || '',
+    },
+  })
+  await audit(user, 'order.payDebt', `补缴欠费 ${orderId}：余额 ¥${useBalance.toFixed(2)} + 现场 ¥${cashActual.toFixed(2)}`)
+  return ok({
+    orderId, status: 'done',
+    paid: { balancePaid: useBalance, cashPaid: cashActual, totalPaid },
+  })
+}
+
+/**
  * 微信支付统一下单
  * 需要：云函数环境变量 WX_MCH_ID / WX_MCH_KEY / WX_CERT_SERIAL / WX_PRIVATE_KEY
  * 官方文档：https://pay.weixin.qq.com/doc/v3/merchant/4012791856 （JSAPI 下单）
@@ -802,6 +884,7 @@ async function gateScan(payload, user) {
   let otherBayId = ''
   let otherOrderId = ''
   let reopenRemainMs = 0
+  let unpaid = null
 
   if (bay.status === 'disabled') {
     reason = 'disabled'
@@ -810,7 +893,25 @@ async function gateScan(payload, user) {
     const other = await findUserBusyBay(user._id, bayId)
     // 待开始（已支付未开门）的预约/人工订单也算占用：一个账号不能同时开两个门
     const active = other ? null : await findUserActiveOrder(user._id)
-    if (other) {
+    // 待支付订单（欠费未补缴）：必须先补缴，不能扫码开门（2026-12-30）
+    // 注意：待支付订单也算「未完成订单」，优先级在 other_bay 之前，否则永远命中不到
+    const owned = other ? null : await findUserUnpaidOrder(user._id)
+    if (owned) {
+      const owedTotal = round2(Number(owned.totalPrice || owned.price || 0))
+      const owedDebt = round2(Number(owned.debt || 0))
+      unpaid = {
+        orderId: owned._id || owned.id || '',
+        orderNo: owned._id || owned.id || '',
+        serviceName: owned.serviceName || '自助洗车',
+        bayName: owned.bayName || '',
+        debt: owedDebt,
+        totalPrice: owedTotal,
+        // 已扣除部分 = 订单合计 − 待支付部分（余额透支时 balanceUsed 含欠费，不能直接展示）
+        balancePaid: round2(Math.max(0, owedTotal - owedDebt)),
+        createdAt: owned.createdAt || 0,
+      }
+      reason = 'unpaid_order'
+    } else if (other) {
       reason = 'other_bay'
       otherBayName = other.name || ''
       otherBayId = other._id || ''
@@ -859,6 +960,8 @@ async function gateScan(payload, user) {
     otherBayName,
     otherBayId,
     otherOrderId,
+    // 待支付订单（reason='unpaid_order' 时前端提示并跳转该订单补缴，2026-12-30）
+    unpaid,
     // 本工位进行中订单（mode=reopen 时前端可直接跳洗车页）
     orderId: mode === 'reopen' && bay.orderId ? bay.orderId : null,
     serviceName: (service && service.name) || '自助洗车',
@@ -931,6 +1034,13 @@ async function gateOpen(payload, user) {
     // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
     if (other) return fail(409, `你正在「${other.name || '其它工位'}」使用中，请先结束后再开其它工位`)
+    // 待支付订单（欠费未补缴）：必须先补缴，不能扫码开门（2026-12-30）
+    // 注意：待支付订单也算「未完成订单」，必须先于 active 判定，否则永远命中不到
+    const unpaidOrder = await findUserUnpaidOrder(user._id)
+    if (unpaidOrder) {
+      const owe = round2(Number(unpaidOrder.debt || unpaidOrder.totalPrice || unpaidOrder.price || 0))
+      return fail(409, `你有一笔未完成订单待支付 ¥${owe.toFixed(2)}（订单号 ${unpaidOrder._id || ''}），请先到「我的记录」补缴后再扫码开门`, { orderId: unpaidOrder._id || '', debt: owe })
+    }
     // 有一笔待开始的订单（如预约/人工服务）也算占位：一个账号不能开两个门
     const active = await findUserActiveOrder(user._id)
     if (active) {
@@ -1266,9 +1376,13 @@ async function gateFinish(payload, user) {
 
   if (orderId) {
     if (order && order.gateBilling) {
+      // 2026-12-30：结算后的未清欠费 = 本次结算未付部分（wxpay/已付清为 0）；
+      // 追加服务时产生的 debt 已包含在本次 settle 里，不能与旧 debt 重复累加
+      const newDebt = round2(paid.ok ? paid.debt : Number(order.debt || 0))
       await db.collection(C.ORDERS).doc(orderId).update({
         data: {
-          status: 'done',
+          // 2026-12-30：余额不足部分记欠费 → 订单变为 unpaid（待支付），用户补缴后才可再次扫码开门
+          status: newDebt > 0 ? 'unpaid' : 'done',
           finishedAt: t,
           usedSeconds,
           timeFee: overtimeFee,
@@ -1280,7 +1394,7 @@ async function gateFinish(payload, user) {
           wxpayPaid: wxpayOrderId ? settle : 0,
           balanceUsed: round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0)),
           giftUsed: round2(Number(order.giftUsed || 0) + (paid.ok ? paid.useGift : 0)),
-          debt: round2(Number(order.debt || 0) + (paid.ok ? paid.debt : 0)),
+          debt: newDebt,
         },
       })
     } else {
@@ -1335,6 +1449,8 @@ async function gateFinish(payload, user) {
     settled: settle,
     settleFee: settle,
     totalPrice,
+    // 欠费（待支付）金额：>0 时订单为 unpaid，需补缴后才能再次扫码开门
+    debt: round2(paid.ok ? paid.debt : 0),
   })
 }
 
@@ -1602,13 +1718,35 @@ async function backupExport(payload, user) {
 
 /* ------------------------------ 预约 ------------------------------ */
 
-/** 预约状态文案：pending 待确认（用户提交）→ confirmed 已确认（员工确认）→ cancelled 已取消 */
-const BOOKING_STATUS_TEXT = { pending: '待确认', confirmed: '已确认', cancelled: '已取消' }
+/**
+ * 预约状态（2026-12-30 改版，按老板要求 6 态）：
+ *   pending        门店待确认（用户提交）
+ *   confirmed      门店已确认（员工后台确认）
+ *   shop_cancelled 门店已取消（门店后台点取消）
+ *   cancelled      已取消（用户自己取消）
+ *   serving        进行中（店员点开始 → 预约转订单）
+ *   done           已完成（店员点完成，含补录服务项目与收款）
+ * 兼容旧数据：旧版 confirmed + cancelled 不区分谁取消，仍按上面的文案兜底
+ */
+const BOOKING_STATUS_TEXT = {
+  pending: '门店待确认',
+  confirmed: '门店已确认',
+  shop_cancelled: '门店已取消',
+  cancelled: '已取消',
+  serving: '进行中',
+  done: '已完成',
+}
 
-/** 预约容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位）；待确认 / 已确认都占名额，已取消释放 */
-const BOOKING_CAPACITY = 3
-/** 每个预约占用的时间窗：开始后 1 小时（如 08:30 的预约占 08:30 - 09:30） */
-const BOOKING_WINDOW_MINUTES = 60
+/** 预约固定时段（2026-12-30）：只设 3 个时间段，同一日期同一时段门店确认后不再可约（置灰） */
+const BOOKING_TIME_SLOTS = ['08:00', '12:00', '16:00']
+
+/** 时段文案：08:00 → 08:00-12:00 */
+function bookingSlotLabel(time) {
+  const a = slotMinutes(time)
+  if (a < 0) return String(time || '')
+  const end = a + 240
+  return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}-${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`
+}
 
 /** 'HH:mm' → 当天分钟数；非法返回 -1 */
 function slotMinutes(time) {
@@ -1620,43 +1758,34 @@ function slotMinutes(time) {
   return h * 60 + mi
 }
 
-/** 某个时段（占 1 小时）已被多少单占用：窗口重叠即算（|a - b| < 60） */
-function bookingSlotUsed(activeBookings, time) {
-  const t = slotMinutes(time)
-  if (t < 0) return 0
-  return (activeBookings || []).filter((b) => {
-    const a = slotMinutes(b && b.time)
-    return a >= 0 && Math.abs(a - t) < BOOKING_WINDOW_MINUTES
-  }).length
-}
-
-/** 营业时段：08:00 - 21:00，每 30 分钟一档（与小程序 utils/util.js timeSlots() 一致） */
-function bookingTimeSlots() {
-  const arr = []
-  for (let h = 8; h <= 21; h++) {
-    arr.push(`${String(h).padStart(2, '0')}:00`)
-    if (h < 21) arr.push(`${String(h).padStart(2, '0')}:30`)
+/** 是否固定时段之一（兼容旧数据里 08:30 / 09:00 这类 30 分钟刻度：取其所在时段起点） */
+function normalizeBookingSlot(time) {
+  const a = slotMinutes(time)
+  if (a < 0) return ''
+  for (let i = 0; i < BOOKING_TIME_SLOTS.length; i++) {
+    const start = slotMinutes(BOOKING_TIME_SLOTS[i])
+    if (a >= start && a < start + 240) return BOOKING_TIME_SLOTS[i]
   }
-  return arr
-}
-
-/** 某天各时段可约数（预约页置灰用） */
-function bookingSlotsInfo(bookings, date) {
-  const active = (bookings || []).filter(
-    (b) => b && b.date === date && (b.status === 'pending' || b.status === 'confirmed')
-  )
-  const slots = bookingTimeSlots().map((time) => {
-    const used = bookingSlotUsed(active, time)
-    const remain = Math.max(0, BOOKING_CAPACITY - used)
-    return { time, used, remain, full: remain <= 0 }
-  })
-  return { capacity: BOOKING_CAPACITY, windowMinutes: BOOKING_WINDOW_MINUTES, slots }
+  return ''
 }
 
 /**
- * 预约号：新数据为 13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长（前缀换 JJ 即可当订单号）
- * 老数据没有 no 时，用 _id 后 11 位补一个同长度的，避免界面出现 32 位长 id
+ * 某时段是否已被占用：同一日期同一时段，只要有一单「门店已确认 / 进行中 / 已完成」就不可再约（置灰）。
+ * 门店待确认（pending）不占名额 —— 等员工确认后才占用；取消类不占。
  */
+function bookingSlotsInfo(bookings, date) {
+  const rows = bookings || []
+  const slots = BOOKING_TIME_SLOTS.map((time) => {
+    const taken = rows.some((b) => {
+      if (!b || b.date !== date) return false
+      if (['confirmed', 'serving', 'done'].indexOf(b.status) < 0) return false
+      return normalizeBookingSlot(b.time) === time
+    })
+    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: taken ? 0 : 1, full: taken }
+  })
+  return { capacity: 1, slots }
+}
+
 function bookingNoOf(b) {
   if (b && b.no) return String(b.no)
   const hex = String((b && (b.id || b._id)) || '')
@@ -1670,7 +1799,7 @@ async function bookingCreate(payload, user) {
   // 到店日期必须存具体日期（YYYY-MM-DD），不再存「今天/明天/周X」文案（2026-12-28）
   if (!date || !time) return fail(400, '请选择到店日期与时段')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return fail(400, '请选择到店日期')
-  if (slotMinutes(time) < 0) return fail(400, '请选择到店时段')
+  if (BOOKING_TIME_SLOTS.indexOf(String(time)) < 0) return fail(400, '请选择到店时段（08:00-12:00 / 12:00-16:00 / 16:00-20:00）')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
@@ -1699,24 +1828,25 @@ async function bookingCreate(payload, user) {
   const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
   const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
 
-  // 当天所有占用名额的预约（待确认 + 已确认；已取消释放）
+  // 当天预约（2026-12-30：固定 3 个时段，同一日期同一时段门店已确认后不可再约）
   const dayRes = await db
     .collection(C.BOOKINGS)
-    .where({ date: String(date), status: _.in(['pending', 'confirmed']) })
-    .limit(200)
+    .where({ date: String(date) })
+    .limit(500)
     .get()
 
-  // 同一时段同一用户不允许重复预约
+  // 同一用户同一时段已有未取消的预约 → 不允许重复预约
   const dup = (dayRes.data || []).some(
-    (b) => b._openid === user._openid && slotMinutes(b.time) === slotMinutes(time)
+    (b) =>
+      b._openid === user._openid &&
+      ['pending', 'confirmed', 'serving', 'done'].indexOf(b.status) >= 0 &&
+      normalizeBookingSlot(b.time) === normalizeBookingSlot(time)
   )
   if (dup) return fail(409, '该时段你已有预约')
 
-  // 容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位），窗口重叠即占名额
-  // 例：8:30 一单、9:00 两单、9:30 一单 → 9:00 / 9:30 窗口内已满 3 单不可约；10:00 只与 9:30 重叠 1 单，还能约 2 单
-  if (bookingSlotUsed(dayRes.data || [], time) >= BOOKING_CAPACITY) {
-    return fail(409, '该时段已约满，请换个时间')
-  }
+  // 同一日期同一时段：门店已确认（或进行中/已完成）后不可再约（置灰）
+  const slotInfo = bookingSlotsInfo(dayRes.data || [], String(date)).slots.find((x) => x.time === time)
+  if (slotInfo && slotInfo.full) return fail(409, '该时段已被门店确认占用，请换个时段')
 
   const booking = {
     _openid: user._openid,
@@ -1730,6 +1860,7 @@ async function bookingCreate(payload, user) {
     duration,
     date,
     time,
+    timeLabel: bookingSlotLabel(time),
     carNo: carNo || user.carNo || '',
     remark: remark || '',
     phone: String(user.phone || '').trim(),
@@ -1761,8 +1892,8 @@ async function bookingSlots(payload) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, '日期格式不正确')
   const res = await db
     .collection(C.BOOKINGS)
-    .where({ date, status: _.in(['pending', 'confirmed']) })
-    .limit(200)
+    .where({ date })
+    .limit(500)
     .get()
     .catch(() => ({ data: [] }))
   return ok(Object.assign({ date }, bookingSlotsInfo(res.data || [], date)))
@@ -2509,6 +2640,14 @@ function dayKey(ts) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
 }
 
+/** 时间戳 → 北京时间 'MM-DD HH:mm'（管理端展示用） */
+function formatTimeText(ts) {
+  if (!ts) return ''
+  const d = new Date(Number(ts) + 8 * 3600 * 1000)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`
+}
+
 async function staffWhoAmI(payload, user) {
   const r = user.role || ''
   return ok({ role: r, isStaff: r === 'owner' || r === 'staff', nickName: user.nickName || '' })
@@ -2547,8 +2686,9 @@ async function adminBookings(payload, user) {
       no: bookingNoOf(b),
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
-      statusText: BOOKING_STATUS_TEXT[b.status] || '待确认',
+      statusText: BOOKING_STATUS_TEXT[b.status] || '门店待确认',
       timeText: `${b.date || ''} ${b.time || ''}`.trim(),
+      timeLabel: b.timeLabel || bookingSlotLabel(b.time),
     })
   })
 
@@ -2574,8 +2714,10 @@ async function adminBookingConfirm(payload, user) {
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '预约不存在')
   const b = res.data
-  if (b.status === 'cancelled') return fail(400, '该预约已取消，不能确认')
+  if (b.status === 'cancelled') return fail(400, '用户已取消，不能确认')
+  if (b.status === 'shop_cancelled') return fail(400, '门店已取消，不能确认')
   if (b.status === 'confirmed') return fail(400, '该预约已确认，请勿重复操作')
+  if (b.status === 'serving' || b.status === 'done') return fail(400, '该预约已开始服务，不能确认')
   await db.collection(C.BOOKINGS).doc(bookingId).update({
     data: { status: 'confirmed', confirmedAt: now(), confirmedBy: user._id || '' },
   })
@@ -2595,12 +2737,14 @@ async function adminBookingCancel(payload, user) {
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '预约不存在')
   const b = res.data
-  if (b.status === 'cancelled') return fail(400, '该预约已取消，请勿重复操作')
+  if (b.status === 'shop_cancelled') return fail(400, '该预约已被门店取消，请勿重复操作')
+  if (b.status === 'cancelled') return fail(400, '用户已取消该预约，无需门店再取消')
+  if (b.status === 'serving' || b.status === 'done') return fail(400, '该预约已开始服务，不能取消')
   await db.collection(C.BOOKINGS).doc(bookingId).update({
-    data: { status: 'cancelled', cancelledAt: now(), cancelledBy: user._id || '' },
+    data: { status: 'shop_cancelled', cancelledAt: now(), cancelledBy: user._id || '', cancelTag: 'shop' },
   })
   await audit(user, 'booking.cancel', `门店取消预约 ${bookingId}（${b.date || ''} ${b.time || ''}）`)
-  return ok({ bookingId, status: 'cancelled' })
+  return ok({ bookingId, status: 'shop_cancelled' })
 }
 
 /**
@@ -2617,6 +2761,201 @@ async function adminBookingDelete(payload, user) {
   return ok({ bookingId, deleted: true })
 }
 
+/**
+ * 预约开始（管理后台，2026-12-30）：门店已确认 → 进行中，同时生成一笔订单。
+ *   - 预约单转为订单：写入 orders（status=in_progress，source=booking），booking 记录 orderId
+ *   - 订单金额先按预约时的项目金额记下发；完成时按实际服务项目再结算
+ */
+async function adminBookingStart(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { bookingId } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  const b = res.data
+  if (b.status === 'serving') return fail(400, '该预约已开始服务')
+  if (b.status === 'done') return fail(400, '该预约已完成')
+  if (b.status !== 'pending' && b.status !== 'confirmed') {
+    return fail(400, '该预约已取消，不能开始服务')
+  }
+
+  const t = now()
+  const orderId = makeNo('JJ')
+  const items = Array.isArray(b.items) ? b.items : []
+  const amount = round2(Number(b.amount || 0))
+  const order = {
+    _id: orderId,
+    _openid: b._openid,
+    userId: b.userId,
+    serviceId: b.serviceId || (items[0] && items[0].serviceId) || '',
+    serviceName: b.serviceName || '预约服务',
+    items,
+    price: amount,
+    totalPrice: amount,
+    amount,
+    qty: items.reduce((s, x) => s + (Number(x.qty) || 1), 0) || 1,
+    bayId: b.bayId || '',
+    bayName: b.bayName || '门店安排',
+    carNo: b.carNo || '',
+    payMethod: 'balance',
+    status: 'in_progress',
+    source: 'booking',
+    bookingId,
+    bookingNo: b.no || bookingNoOf(b),
+    createdAt: t,
+    startedAt: t,
+    finishedAt: null,
+    photos: [],
+    paidByCash: 0,
+    balanceUsed: 0,
+    giftUsed: 0,
+  }
+  await db.collection(C.ORDERS).add({ data: order })
+  await db.collection(C.BOOKINGS).doc(bookingId).update({
+    data: {
+      status: 'serving',
+      orderId,
+      startedAt: t,
+      startedBy: user._id || '',
+      confirmedAt: b.confirmedAt || t,
+    },
+  })
+  await audit(user, 'booking.start', `预约开始服务 ${bookingId}（${b.date || ''} ${b.time || ''}）→ 订单 ${orderId}`)
+  return ok({ bookingId, status: 'serving', orderId, order })
+}
+
+/**
+ * 预约完成（管理后台，2026-12-30）：店员在后台补录本次实际做的服务项目，收款后完成。
+ *   payload: {
+ *     bookingId,
+ *     items: [{ serviceId, qty }]   // 本次实际服务项目（可不传，默认用预约时的项目）
+ *     cashAmount: 用户现场二维码支付的实付金额（可空，0 表示全额走余额）
+ *   }
+ * 收款规则：有余额优先扣余额（储值 → 赠送），余额不足的部分由用户现场扫码支付（cashAmount 为实付金额）。
+ *   - 实付金额 >= 待支付部分才允许完成
+ *   - 订单记录 paidByCash（现场实付）、balanceUsed / giftUsed、totalPrice
+ */
+async function adminBookingFinish(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { bookingId, items: rawItems, cashAmount } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  const b = res.data
+  if (b.status === 'done') return fail(400, '该预约已完成')
+  if (b.status !== 'serving') return fail(400, '请先点「开始」开始服务，再点完成')
+
+  // 本次实际服务项目（不传则用预约时选的项目）
+  const raw = Array.isArray(rawItems) && rawItems.length ? rawItems : (b.items || [])
+  if (!raw.length) return fail(400, '请添加本次服务项目')
+  const list = []
+  for (const it of raw) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+    if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
+    list.push({
+      serviceId: id,
+      name: svc.data.name,
+      price: Number(svc.data.price) || 0,
+      duration: Number(svc.data.duration) || 0,
+      qty,
+    })
+  }
+  const amount = round2(list.reduce((sum, x) => sum + x.price * x.qty, 0))
+  const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
+  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
+
+  const t = now()
+  const orderId = b.orderId || ''
+  let order = null
+  if (orderId) {
+    const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
+    order = or && or.data ? or.data : null
+  }
+  // 之前已经扣过的部分（预约开始前没扣，这里按订单记录的已扣余额）
+  const paidPrincipal = order ? round2(Number(order.balanceUsed || 0)) : 0
+  const paidGift = order ? round2(Number(order.giftUsed || 0)) : 0
+  const balancePaid = round2(paidPrincipal + paidGift)
+  const needPay = Math.max(0, round2(amount - balancePaid))
+
+  // 余额优先：查用户当前余额
+  const uRes = await db.collection(C.USERS).doc(b.userId).get().catch(() => null)
+  const u = uRes && uRes.data ? uRes.data : null
+  const balance = round2(Math.max(0, Number((u && u.balance) || 0)))
+  const gift = round2(Math.max(0, Number((u && u.giftBalance) || 0)))
+  const useBalance = Math.min(needPay, round2(balance + gift))
+  const useGift = round2(Math.min(gift, useBalance))
+  const usePrincipal = round2(useBalance - useGift)
+  const remainAfterBalance = round2(needPay - useBalance)
+  const cash = round2(Math.max(0, Number(cashAmount) || 0))
+  if (remainAfterBalance > 0 && cash + 0.001 < remainAfterBalance) {
+    return fail(402, `余额不足，还需现场收取 ¥${remainAfterBalance.toFixed(2)}`)
+  }
+  const cashActual = round2(cash > remainAfterBalance ? remainAfterBalance : cash)
+
+  // 扣余额
+  if (useBalance > 0) {
+    await db.collection(C.USERS).doc(b.userId).update({
+      data: { balance: _.inc(-usePrincipal), giftBalance: _.inc(-useGift) },
+    }).catch(() => {})
+    await db.collection(C.BALANCE_LOGS).add({
+      data: {
+        _openid: b._openid, userId: b.userId, type: 'consume',
+        amount: -useBalance, bonus: useGift, title: `预约服务 · ${serviceName}`,
+        orderId, bookingId, time: t,
+      },
+    }).catch(() => {})
+  }
+
+  const totalPaid = round2(useBalance + cashActual)
+  const orderPatch = {
+    serviceName,
+    items: list,
+    price: amount,
+    totalPrice: amount,
+    amount,
+    qty: list.reduce((s, x) => s + x.qty, 0) || 1,
+    duration,
+    balanceUsed: round2(paidPrincipal + usePrincipal),
+    giftUsed: round2(paidGift + useGift),
+    paidByCash: cashActual,
+    settled: totalPaid,
+    settleAt: t,
+    settledBy: user._id || '',
+    settledByName: user.nickName || '',
+    status: 'done',
+    finishedAt: t,
+  }
+  if (orderId) {
+    await db.collection(C.ORDERS).doc(orderId).update({ data: orderPatch })
+  }
+
+  await db.collection(C.BOOKINGS).doc(bookingId).update({
+    data: {
+      status: 'done',
+      serviceName,
+      items: list,
+      amount,
+      duration,
+      cashPaid: cashActual,
+      balancePaid: useBalance,
+      totalPaid,
+      finishedAt: t,
+      finishedBy: user._id || '',
+    },
+  })
+  await audit(user, 'booking.finish', `预约完成 ${bookingId}（${serviceName} ¥${amount.toFixed(2)}，余额 ¥${useBalance.toFixed(2)} + 现场实付 ¥${cashActual.toFixed(2)}）`)
+  return ok({
+    bookingId, status: 'done', serviceName, amount,
+    balancePaid: useBalance, cashPaid: cashActual, totalPaid,
+    needPay: remainAfterBalance,
+  })
+}
+
 async function adminSummary(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
@@ -2624,18 +2963,20 @@ async function adminSummary(payload, user) {
   const t0 = startOfDay()
   const from = startOfDay(-6)
 
-  const [orderRes, bayRes, queueRes, userRes, bookingRes] = await Promise.all([
+  const [orderRes, bayRes, queueRes, userRes, bookingRes, reminderRes] = await Promise.all([
     db.collection(C.ORDERS).where({ createdAt: _.gte(from) }).limit(1000).get(),
     db.collection(C.BAYS).limit(50).get(),
     db.collection(C.QUEUE).where({ status: _.in(['waiting', 'called', 'serving']) }).limit(200).get(),
     db.collection(C.USERS).limit(1000).get(),
     db.collection(C.BOOKINGS).where({ status: _.in(['pending', 'confirmed']) }).limit(500).get().catch(() => ({ data: [] })),
+    db.collection(C.WASH_REMINDERS).where({ status: 'pending' }).limit(200).get().catch(() => ({ data: [] })),
   ])
 
   const orders = orderRes.data || []
   const bays = bayRes.data || []
   const queue = queueRes.data || []
   const users = userRes.data || []
+  const reminders = reminderRes.data || []
 
   const todayAll = orders.filter((o) => o.createdAt >= t0)
   const todayValid = todayAll.filter((o) => o.status !== 'cancelled')
@@ -2703,6 +3044,10 @@ async function adminSummary(payload, user) {
       pending: (bookingRes.data || []).filter((b) => b.status === 'pending').length,
       total: (bookingRes.data || []).length,
       today: (bookingRes.data || []).filter((b) => b.date === dayKey(t0)).length,
+    },
+    // 洗车超时提醒（2026-12-30）：自助洗车 >3 小时未结束，待员工确认（管理端九宫格角标）
+    reminders: {
+      pending: reminders.length,
     },
     trend,
     recent,
@@ -3026,6 +3371,182 @@ async function adminQueueFinish(payload, user) {
   }
   await audit(user, 'queue.finish', `${q.data.no} 完成服务`)
   return ok({ queueId, status: 'done' })
+}
+
+/* ---------- 自助洗车超时提醒（2026-12-30） ---------- */
+
+/**
+ * 自助洗车超时提醒（2026-12-30 店主需求）：
+ *   每 3 小时扫描一次：自助计时单（gateBilling=true 且 status=in_progress）开始超过 3 小时仍未结束
+ *   → 写一条 wash_reminders（待门店后台确认）。管理端「洗车提醒」模块（在审计中心前）列出，
+ *   由洗车员工看监控确认后点「继续」/「释放工位」。
+ *   预约单 / 人工服务单（source=booking 或非 gateBilling）不参与提醒。
+ *
+ * 存储：
+ *   wash_reminders: { _id, orderId, bayId, bayName, userId, userIdName, carNo, startedAt, hours,
+ *                     status: 'pending'|'continue'|'released', confirmedAt, confirmedBy, ... }
+ */
+const WASH_TIMEOUT_MS = 3 * 60 * 60 * 1000
+
+async function scanWashTimeoutReminders() {
+  const t = now()
+  const threshold = t - WASH_TIMEOUT_MS
+  const r = await db
+    .collection(C.ORDERS)
+    .where({ status: 'in_progress', gateBilling: true })
+    .limit(500)
+    .get()
+    .catch(() => ({ data: [] }))
+  const cond = (r && r.data) || []
+  const overdue = cond.filter((o) => {
+    const st = Number(o.startedAt || o.billingStartAt || 0)
+    return st > 0 && st <= threshold
+  })
+  if (!overdue.length) return { created: 0 }
+
+  // 已有待确认提醒的订单不重复建
+  const existR = await db
+    .collection(C.WASH_REMINDERS)
+    .where({ status: 'pending' })
+    .limit(500)
+    .get()
+    .catch(() => ({ data: [] }))
+  const existing = new Set(((existR && existR.data) || []).map((x) => x.orderId))
+
+  let created = 0
+  const usersR = await db.collection(C.USERS).limit(1000).get().catch(() => ({ data: [] }))
+  const umap = {}
+  ;((usersR && usersR.data) || []).forEach((u) => { umap[u._id] = u })
+
+  for (const o of overdue) {
+    if (existing.has(o._id)) continue
+    const u = umap[o.userId] || {}
+    const hours = Math.floor((t - Number(o.startedAt || 0)) / 3600000)
+    await db.collection(C.WASH_REMINDERS).add({
+      data: {
+        _openid: o._openid || '',
+        orderId: o._id,
+        bayId: o.bayId || '',
+        bayName: o.bayName || '',
+        userId: o.userId || '',
+        nickName: u.nickName || '',
+        phone: u.phone || '',
+        carNo: o.carNo || '',
+        serviceName: o.serviceName || '自助洗车',
+        startedAt: Number(o.startedAt || 0),
+        hours,
+        status: 'pending',
+        createdAt: t,
+      },
+    }).catch(() => {})
+    created++
+  }
+  return { created, total: overdue.length }
+}
+
+/** 管理端：洗车提醒列表（默认待确认 + 最近的已确认，供「洗车提醒」模块） */
+async function adminWashReminders(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const status = (payload && payload.status) || 'pending'
+  let q = db.collection(C.WASH_REMINDERS)
+  if (status && status !== 'all') q = q.where({ status: String(status) })
+  const res = await q.orderBy('createdAt', 'desc').limit(200).get().catch(() => ({ data: [] }))
+  const rows = (res && res.data) || []
+  const nowT = now()
+  return ok({
+    list: rows.map((x) => ({
+      id: x._id,
+      orderId: x.orderId || '',
+      bayId: x.bayId || '',
+      bayName: x.bayName || '',
+      userId: x.userId || '',
+      nickName: x.nickName || '',
+      phone: x.phone || '',
+      carNo: x.carNo || '',
+      serviceName: x.serviceName || '自助洗车',
+      startedAt: x.startedAt || 0,
+      startedText: formatTimeText(x.startedAt || 0),
+      hours: x.hours != null ? x.hours : Math.floor(Math.max(0, nowT - Number(x.startedAt || 0)) / 3600000),
+      status: x.status || 'pending',
+      statusText:
+        x.status === 'released' ? '已释放工位' : x.status === 'continue' ? '已确认继续' : x.status === 'pending' ? '待确认' : '已处理',
+      createdAt: x.createdAt || 0,
+      createdText: formatTimeText(x.createdAt || 0),
+      confirmedAt: x.confirmedAt || 0,
+      confirmedText: x.confirmedAt ? formatTimeText(x.confirmedAt) : '',
+      confirmedByName: x.confirmedByName || '',
+    })),
+    total: rows.length,
+  })
+}
+
+/**
+ * 管理端：处理洗车超时提醒
+ *   action: 'continue'（继续使用，保留工位和计时）/ 'release'（释放工位）
+ *   员工点确认后提醒变为已处理；released 时调用 gateFinish 逻辑把工位释放掉
+ */
+async function adminWashReminderHandle(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { reminderId, action } = payload || {}
+  if (!reminderId) return fail(400, '缺少提醒参数')
+  const res = await db.collection(C.WASH_REMINDERS).doc(reminderId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '提醒不存在')
+  const r = res.data
+  if (r.status && r.status !== 'pending') return fail(400, '该提醒已处理过')
+  const t = now()
+  const act = action === 'release' ? 'release' : 'continue'
+
+  if (act === 'release') {
+    // 释放工位：结束该自助洗车单（按当前费用结算，余额不足记欠费 → 订单 unpaid 待支付/继续走同样规则）
+    const bay = r.bayId ? await db.collection(C.BAYS).doc(r.bayId).get().catch(() => null) : null
+    if (bay && bay.data && bay.data.status === 'busy') {
+      await db.collection(C.BAYS).doc(r.bayId).update({
+        data: { status: 'idle', occupiedBy: null, orderId: null, startedAt: null, lastOpenAt: t, lastOpenBy: user._id },
+      })
+    }
+    if (r.orderId) {
+      const or = await db.collection(C.ORDERS).doc(r.orderId).get().catch(() => null)
+      const order = or && or.data
+      if (order && order.status === 'in_progress') {
+        const usedSeconds = Math.max(0, Math.floor((t - Number(order.startedAt || t)) / 1000))
+        const overtimeFee = calcGateOvertimeFee(usedSeconds)
+        const extrasAmount = round2(Number(order.extrasAmount || 0))
+        const startFee = Number(order.startFee != null ? order.startFee : GATE_BILLING.startFee)
+        const totalPrice = round2(startFee + overtimeFee + extrasAmount)
+        const settle = round2(overtimeFee + extrasAmount)
+        let paid = { ok: true, usePrincipal: 0, useGift: 0, debt: 0 }
+        if (settle > 0) {
+          paid = await chargeGateBalance(order.userId, order._openid || '', settle, {
+            allowNegative: true, title: '自助洗车 · 门店释放工位结算', orderId: r.orderId,
+          })
+        }
+        // 结算后的未清欠费 = 本次结算未付部分（同 gateFinish：不重复累加旧 debt）
+        const newDebt = round2(paid.ok ? paid.debt : Number(order.debt || 0))
+        await db.collection(C.ORDERS).doc(r.orderId).update({
+          data: {
+            status: newDebt > 0 ? 'unpaid' : 'done', finishedAt: t, usedSeconds, timeFee: overtimeFee,
+            totalPrice, price: totalPrice,
+            balanceUsed: round2(Number(order.balanceUsed || 0) + (paid.ok ? paid.usePrincipal : 0)),
+            giftUsed: round2(Number(order.giftUsed || 0) + (paid.ok ? paid.useGift : 0)),
+            debt: newDebt, releaseByAdmin: true,
+          },
+        })
+      }
+    }
+  }
+
+  await db.collection(C.WASH_REMINDERS).doc(reminderId).update({
+    data: {
+      status: act === 'release' ? 'released' : 'continue',
+      confirmedAt: t,
+      confirmedBy: user._id || '',
+      confirmedByName: user.nickName || user.phone || '员工',
+    },
+  })
+  await audit(user, 'wash.reminder.' + act, `洗车超时提醒：${r.bayName || r.bayId || ''} 订单 ${r.orderId || ''} → ${act === 'release' ? '释放工位' : '确认继续'}`)
+  return ok({ reminderId, action: act })
 }
 
 /* ---------- 订单 ---------- */
@@ -3497,7 +4018,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261229.6', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261230.1', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
@@ -3512,6 +4033,8 @@ const ROUTES = {
   'order.addItem': auth(orderAddItem),
   'order.finish': auth(orderFinish),
   'order.cancel': auth(orderCancel),
+  // 待支付订单补缴（欠费订单：余额优先扣 + 现场二维码实付，2026-12-30）
+  'order.payDebt': auth(orderPayDebt),
   'door.open': auth(doorOpen),
   'gate.scan': auth(gateScan),
   // gate.open：统一开门/洗车入口（payload.mode: 空|'reopen'=开门 / 'addon'=追加服务 / 'finish'=结束洗车）；扫码(source=scan)与点工位(source=click)共用
@@ -3551,6 +4074,9 @@ const ROUTES = {
   'admin.bay.release': auth(adminBayRelease),
   // 门店手动开门：仅下发门禁指令，不计费、不占工位（店主/店员在工位管理操作）
   'admin.bay.open': auth(adminBayOpen),
+  // 洗车超时提醒（2026-12-30）：管理端「洗车提醒」模块（置于审计中心前）
+  'admin.wash.reminders': auth(adminWashReminders),
+  'admin.wash.reminder.handle': auth(adminWashReminderHandle),
   'admin.queue': auth(adminQueue),
   'admin.queue.call': auth(adminQueueCall),
   'admin.queue.skip': auth(adminQueueSkip),
@@ -3560,6 +4086,8 @@ const ROUTES = {
   'admin.bookings': auth(adminBookings),
   'admin.booking.confirm': auth(adminBookingConfirm),
   'admin.booking.cancel': auth(adminBookingCancel),
+  'admin.booking.start': auth(adminBookingStart),
+  'admin.booking.finish': auth(adminBookingFinish),
   'admin.recharge.plans': auth(adminRechargePlans),
   'admin.recharge.plans.save': auth(adminRechargePlansSave),
   'admin.booking.delete': auth(adminBookingDelete),
@@ -3599,6 +4127,17 @@ exports.main = async (event = {}) => {
       if (parsed && typeof parsed === 'object') event = parsed
     } catch (e) {
       return fail(400, '请求体不是合法 JSON')
+    }
+  }
+  // 定时触发器（2026-12-30）：每 3 小时扫描自助洗车超时未结束的单 → 写 wash_reminders 供管理端确认
+  //   cloudfunctions/api/config.json 的 triggers 配置了定时器，触发时 event={ Type:'Timer', TriggerName:'washTimeout' }
+  if (!event.action && (event.Type === 'Timer' || event.TriggerName === 'washTimeout' || event.type === 'timer')) {
+    try {
+      const r = await scanWashTimeoutReminders()
+      return { code: 0, data: r }
+    } catch (e) {
+      console.error('[timer] washTimeout 扫描异常', e)
+      return fail(500, '超时提醒扫描失败')
     }
   }
   const { action, payload } = event

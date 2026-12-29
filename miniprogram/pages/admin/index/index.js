@@ -21,6 +21,7 @@ Page({
     bays: { total: 0, idle: 0, busy: 0, disabled: 0, idlePercent: 0, busyPercent: 0, hint: '' },
     queue: { waiting: 0, called: 0, serving: 0, hint: '' },
     bookings: { pending: 0, total: 0, today: 0 },
+    reminders: { pending: 0 },
     members: { total: 0, balanceTotal: '0.00' },
     trend: [],
     weekTotal: '0.00',
@@ -50,7 +51,7 @@ Page({
     try {
       const r = await db.apiVersion()
       const v = (r && r.version) || '未知'
-      if (v !== '20261229.6') {
+      if (v !== '20261230.1') {
         util.showDeployGuide(null, v)
       }
     } catch (e) {
@@ -97,6 +98,7 @@ Page({
       const b = summary.bays || {}
       const q = summary.queue || {}
       const bk = summary.bookings || {}
+      const rm = summary.reminders || {}
       const m = summary.members || {}
 
       const trend = (summary.trend || []).map((x) => ({
@@ -135,6 +137,9 @@ Page({
           pending: bk.pending || 0,
           total: bk.total || 0,
           today: bk.today || 0,
+        },
+        reminders: {
+          pending: rm.pending || 0,
         },
         members: {
           total: m.total || 0,

@@ -255,112 +255,133 @@ assertEqual(store.getGift(500), 80, '恢复默认档位后充 500 送 80')
 console.log('\n【9】预约与排队')
 // 预约现在要求绑定手机号：先不给手机号 → 应被拒绝
 expectThrow(
-  () => store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_manual_basic', date: '明天', time: '10:00' }),
+  () => store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_manual_basic', date: '2027-01-05', time: '10:00' }),
   'PHONE_REQUIRED',
   '未绑定手机号不能预约'
 )
 store.upsertUser({ id: 'u_demo_001', phone: '13800001111' })
+expectThrow(
+  () => store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_manual_basic', date: '2027-01-05', time: '10:00' }),
+  'PARAM',
+  '非固定时段（10:00）被拒（只允许 08:00 / 12:00 / 16:00）'
+)
 const booking = store.createBooking({
   userId: 'u_demo_001',
   serviceId: 'svc_manual_basic',
   date: '2027-01-05',
-  time: '10:00',
+  time: '08:00',
   carNo: '苏A·TEST1',
 })
 assert(!!booking.id, '预约创建成功')
 assert(/^YY[0-9A-Z]{11}$/.test(booking.no), '预约号 13 位短号（YY + 11 位，与订单号等长）', { no: booking.no })
 assertEqual(booking.no.length, 13, '预约号长度 = 13（与订单号 JJ… 一致）')
 assert(/^JJ[0-9A-Z]{11}$/.test('JJ' + booking.no.slice(2)), '预约号换 JJ 前缀即为等长订单号格式')
-assertEqual(booking.status, 'pending', '新建预约状态为「待确认」（需员工在管理端点确认）')
+assertEqual(booking.status, 'pending', '新建预约状态为「门店待确认」')
+assertEqual(booking.timeLabel, '08:00-12:00', '时段显示为 08:00-12:00')
 assertEqual(store.getBookings('u_demo_001').length, 2, '预约列表 2 条（含演示数据）')
 
-// 管理端预约列表：待确认文案 + 员工确认后 → confirmed（管理端待确认计数 -1）
+// 管理端预约列表：六态文案 + 员工确认后 → confirmed
 const abList0 = store.adminBookings({ keyword: '13800001111' })
-assertEqual(abList0.list[0].statusText, '待确认', '管理端预约列表状态文案为「待确认」')
+assertEqual(abList0.list[0].statusText, '门店待确认', '管理端预约列表状态文案为「门店待确认」')
 const abPending = store.adminBookings({ status: 'pending' })
-assertEqual(abPending.total, 1, '「待确认」筛选命中新预约')
+assertEqual(abPending.total, 1, '「门店待确认」筛选命中新预约')
 const bkConfirmed = store.adminBookingConfirm(booking.id)
 assertEqual(bkConfirmed.status, 'confirmed', '店员确认预约后状态变 confirmed')
-assertEqual(store.adminBookings({ status: 'pending' }).total, 0, '确认后「待确认」数量 -1')
+assertEqual(store.adminBookings({ status: 'pending' }).total, 0, '确认后「门店待确认」数量 -1')
 assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'confirmed', '用户端我的预约显示已确认')
 expectThrow(() => store.adminBookingConfirm(booking.id), 'BOOKING_STATUS_INVALID', '重复确认预约被拒绝')
 expectThrow(() => store.adminBookingConfirm('bk_not_exist'), 'BOOKING_NOT_FOUND', '确认不存在的预约返回 BOOKING_NOT_FOUND')
 
-store.cancelBooking(booking.id)
+// 六态流转：开始服务 → 进行中 + 生成订单；完成后 → 已完成 + 余额优先扣 + 现场实付
+const startRes = store.adminBookingStart(booking.id)
+assertEqual(startRes.status, 'serving', '「开始」后预约状态变进行中（serving）')
+assert(!!startRes.orderId, '「开始」同时生成一笔订单', { orderId: startRes.orderId })
+assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'serving', '用户端我的预约显示进行中')
+expectThrow(() => store.adminBookingStart(booking.id), 'BOOKING_STATUS_INVALID', '重复「开始」被拒')
+
+// 完成服务：补录项目 + 现场实付
+const finishRes = store.adminBookingFinish({ bookingId: booking.id, cashAmount: 999 })
+assertEqual(finishRes.status, 'done', '「完成」后预约状态变已完成（done）')
+assertEqual(finishRes.bookingId, booking.id, '完成接口返回预约号')
+assertEqual(store.getBookings('u_demo_001').find((b) => b.id === booking.id).status, 'done', '用户端我的预约显示已完成')
+expectThrow(() => store.adminBookingFinish({ bookingId: booking.id }), 'BOOKING_STATUS_INVALID', '已完成预约不能再次完成')
+
+// 预约取消：用户取消 → cancelled；门店取消 → shop_cancelled
+const bkForUserCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '12:00' })
+store.cancelBooking(bkForUserCancel.id)
 assertEqual(
-  store.getBookings('u_demo_001').find((b) => b.id === booking.id).status,
+  store.getBookings('u_demo_001').find((b) => b.id === bkForUserCancel.id).status,
   'cancelled',
-  '预约取消成功'
+  '用户取消预约 → cancelled（已取消）'
 )
-
-// 管理后台预约列表 + 删除预约（清理无手机号旧预约）
-const abList = store.adminBookings({ keyword: '13800001111' })
-assert(abList.total >= 1 && abList.list[0].phone === '13800001111', 'adminBookings 返回手机号')
-const delRes = store.adminBookingDelete(booking.id)
-assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
-expectThrow(() => store.adminBookingDelete(booking.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
-
-// 门店取消预约（2026-12-29）：门店取消后用户端「我的预约」显示已取消
-const bkForAdminCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '15:00' })
+const bkForAdminCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '16:00' })
 const acRes = store.adminBookingCancel(bkForAdminCancel.id)
-assertEqual(acRes.status, 'cancelled', 'adminBookingCancel 门店取消预约成功')
+assertEqual(acRes.status, 'shop_cancelled', 'adminBookingCancel 门店取消预约 → shop_cancelled（门店已取消）')
 assertEqual(
   store.getBookings('u_demo_001').find((b) => b.id === bkForAdminCancel.id).status,
-  'cancelled',
-  '门店取消后用户端预约状态为 cancelled（前端显示已取消）'
+  'shop_cancelled',
+  '门店取消后用户端预约状态为 shop_cancelled（前端显示门店已取消）'
 )
 expectThrow(() => store.adminBookingCancel(bkForAdminCancel.id), 'BOOKING_STATUS_INVALID', '重复取消预约被拒')
 expectThrow(() => store.adminBookingCancel('bk_not_exist'), 'BOOKING_NOT_FOUND', '取消不存在的预约返回 BOOKING_NOT_FOUND')
 
-// —— 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），取消释放 ——
+// —— 固定三时段 + 门店确认后占用（置灰），取消后释放（2026-12-30）——
 const capDate = '2027-01-06'
 ;['u_cap1', 'u_cap2', 'u_cap3', 'u_cap4', 'u_cap5'].forEach((id, i) =>
   store.upsertUser({ id, phone: `1380000222${i + 1}` })
 )
 const capBook = (uid, time) =>
   store.createBooking({ userId: uid, serviceId: 'svc_self', date: capDate, time })
-capBook('u_cap1', '08:30') // 8:30 一单
-capBook('u_cap2', '09:00') // 9:00 两单
-capBook('u_cap3', '09:00')
-capBook('u_cap1', '09:30') // 9:30 一单
-expectThrow(() => capBook('u_cap4', '09:00'), 'SLOT_FULL', '9:00 窗口内已满 3 单（8:30 + 9:00×2 + 9:30）不可约')
-expectThrow(() => capBook('u_cap4', '09:30'), 'SLOT_FULL', '9:30 窗口内已有 3 单不可约')
-expectThrow(() => capBook('u_cap4', '08:30'), 'SLOT_FULL', '8:30 窗口与 9:00×2 重叠已满不可约')
-const bk10a = capBook('u_cap4', '10:00')
-assert(!!bk10a.id, '10:00 只与 9:30 重叠 1 单，可约')
-const bk10b = capBook('u_cap2', '10:00')
-assert(!!bk10b.id, '10:00 还有第 2 个名额')
-expectThrow(() => capBook('u_cap5', '10:00'), 'SLOT_FULL', '10:00 第 3 单后满员')
-expectThrow(() => capBook('u_cap3', '09:00'), 'BOOKING_DUP', '同一用户同一时段重复预约被拒')
 
-const slotsCap = store.bookingSlots(capDate)
-const slotAt = (t) => slotsCap.slots.find((x) => x.time === t)
-assertEqual(slotsCap.capacity, 3, 'bookingSlots 容量 = 3（3 个工位）')
-assertEqual(slotAt('09:00').full, true, 'bookingSlots：9:00 已满（置灰）')
-assertEqual(slotAt('09:30').full, true, 'bookingSlots：9:30 已满（置灰）')
-assertEqual(slotAt('10:00').full, true, 'bookingSlots：10:00 已满')
-assertEqual(slotAt('10:30').remain, 1, '10:30 只与 10:00 两单重叠，还剩 1 个名额')
-assertEqual(slotAt('11:00').remain, 3, '11:00 不受影响可约 3 单')
-assertEqual(slotAt('08:00').remain, 2, '8:00 只与 8:30 重叠 1 单，还剩 2 个名额')
+// 同一用户同一时段不能重复约；别人可以提交（待确认不占名额）
+const c1 = capBook('u_cap1', '08:00')
+expectThrow(() => capBook('u_cap1', '08:00'), 'BOOKING_DUP', '同一用户同一时段重复预约被拒')
+const c2 = capBook('u_cap2', '08:00')
+assert(!!c2.id, '门店未确认前，别人也可以提交该时段预约（待确认不占名额）')
 
-// 取消释放名额：9:00 窗口内原本 8:30 + 9:00×2 + 9:30 共占 4 单（满 3 后即不可约）
-const b9 = store.getBookings('u_cap2').find((b) => b.date === capDate && b.time === '09:00')
-store.cancelBooking(b9.id)
-assertEqual(
-  store.bookingSlots(capDate).slots.find((x) => x.time === '09:00').full,
-  true,
-  '只取消一个 9:00：窗口内仍有 8:30 + 9:00 + 9:30 = 3 单，仍满'
-)
-const b830 = store.getBookings('u_cap1').find((b) => b.date === capDate && b.time === '08:30')
-store.cancelBooking(b830.id)
-assertEqual(
-  store.bookingSlots(capDate).slots.find((x) => x.time === '09:00').full,
-  false,
-  '再取消 8:30：9:00 窗口只剩 2 单，恢复可约'
-)
-const bk9 = capBook('u_cap5', '09:00')
-assert(!!bk9.id, '取消释放名额后可再预约 9:00')
-expectThrow(() => capBook('u_cap4', '09:00'), 'SLOT_FULL', '释放的名额被占用后 9:00 再次满员')
+// 门店确认 c1 后该时段不可再约（置灰）
+store.adminBookingConfirm(c1.id)
+const slotsCap0 = store.bookingSlots(capDate)
+const slotAt0 = (t) => slotsCap0.slots.find((x) => x.time === t)
+assertEqual(slotsCap0.capacity, 1, 'bookingSlots 容量 = 1（同一时段只认一单）')
+assertEqual(slotsCap0.slots.length, 3, 'bookingSlots 只返回 3 个固定时段')
+assertEqual(slotAt0('08:00').full, true, 'bookingSlots：08:00 已被门店确认占用（置灰）')
+assertEqual(slotAt0('08:00').label, '08:00-12:00', '时段文案 08:00-12:00')
+assertEqual(slotAt0('12:00').full, false, 'bookingSlots：12:00 可约')
+expectThrow(() => capBook('u_cap3', '08:00'), 'SLOT_FULL', '门店已确认的时段不可再约')
+
+// 取消后释放：c1 用户取消 → 门店已取消？c1 是 confirmed，用户取消 → cancelled，释放
+store.cancelBooking(c1.id)
+assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '08:00').full, false, '用户取消后时段恢复可约')
+const c3 = capBook('u_cap3', '08:00')
+assert(!!c3.id, '释放后可再预约 08:00')
+
+// 门店取消 shop_cancelled 后也释放
+store.adminBookingCancel(c3.id)
+assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '08:00').full, false, '门店取消后时段也可约')
+
+// 进行中 / 已完成也占用
+const c4 = capBook('u_cap4', '12:00')
+store.adminBookingConfirm(c4.id)
+store.adminBookingStart(c4.id)
+assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '12:00').full, true, '进行中的预约也占用该时段')
+store.upsertUser({ id: 'u_cap4', phone: '13800002224', balance: 100 })
+store.adminBookingFinish({ bookingId: c4.id, cashAmount: 0 })
+assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '12:00').full, true, '已完成的预约也占用该时段')
+
+// 旧 30 分钟刻度（08:30）归属 08:00 时段
+const c5 = capBook('u_cap5', '16:00')
+assert(!!c5.id, '16:00 可约')
+
+// 删除预约（清理无手机号旧预约）
+const delRes = store.adminBookingDelete(c4.id)
+assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
+expectThrow(() => store.adminBookingDelete(c4.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
+
+// 门店取消预约（2026-12-29）：门店取消后用户端「我的预约」显示已取消
+const bkForAdminCancel2 = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-07', time: '12:00' })
+const acRes2 = store.adminBookingCancel(bkForAdminCancel2.id)
+assertEqual(acRes2.status, 'shop_cancelled', 'adminBookingCancel 门店取消预约成功')
 
 store.upsertUser({ id: 'u_q1' })
 const q = store.takeQueueNumber('u_q1')
@@ -776,7 +797,7 @@ store.reset()
   assertEqual(gateLogs.filter((l) => l.mode === 'addon').length, 2, '追加服务写 doorLogs mode=addon')
   assertEqual(gateLogs.filter((l) => l.mode === 'finish').length, 1, '结束写 doorLogs mode=finish（含 extrasAmount/totalPrice）')
 
-  // 9) 余额不足扣超时费：扣成欠费；欠费未补不能再次开门
+  // 9) 余额不足扣超时费：扣成欠费 → 订单变按待支付（unpaid）；未补缴不能扫码开门（2026-12-30）
   store.upsertUser({ id: 'u_debt', nickName: '欠费用户', balance: 5, giftBalance: 0 })
   const dg = store.gateOpen({ userId: 'u_debt', bayId: 'bay_1', source: 'click' })
   assertEqual(store.getBalance('u_debt'), 0, '刚好扣完起步价 5 → 0')
@@ -784,13 +805,44 @@ store.reset()
   const dfin = store.gateFinish({ userId: 'u_debt', bayId: 'bay_1' })
   assertEqual(dfin.timeFee, 2.5, '超出 5 分钟 → 2.5 元')
   assertEqual(store.getBalance('u_debt'), -2.5, '余额不足 → 扣成欠费 -2.5')
-  assertEqual(store.getOrder(dg.orderId).debt, 2.5, '订单记录欠费 2.5')
+  assertEqual(dfin.debt, 2.5, 'gateFinish 返回欠费 2.5')
+  const debtOrder = store.getOrder(dg.orderId)
+  assertEqual(debtOrder.debt, 2.5, '订单记录欠费 2.5')
+  assertEqual(debtOrder.status, 'unpaid', '余额不足：订单转待支付 unpaid（不直接 done）')
   s = store.gateScan({ userId: 'u_debt', bayId: 'bay_1' })
-  assertEqual(s.reason, 'balance', '欠费未补：不能开门')
-  assertEqual(s.needRecharge, 7.5, '还需充值 = 欠费 2.5 + 起步价 5 = 7.5')
+  assertEqual(s.canOpen, false, '待支付订单未补缴：不能扫码开门')
+  assertEqual(s.reason, 'unpaid_order', 'reason=unpaid_order（优先于 other_bay/balance）')
+  assert(!!s.unpaid && s.unpaid.orderId === dg.orderId, 'gateScan 返回待支付订单摘要')
+  assertEqual(s.unpaid.debt, 2.5, '待支付部分 = 2.5')
+  assertEqual(s.unpaid.balancePaid, 5, '已扣除部分 = 起步价 5')
+  expectThrow(
+    () => store.gateOpen({ userId: 'u_debt', bayId: 'bay_1', source: 'scan' }),
+    'UNPAID_ORDER',
+    '待支付订单未补缴：gateOpen 被拒（UNPAID_ORDER）'
+  )
+  expectThrow(
+    () => store.orderPayDebt({ userId: 'u_debt', orderId: 'JJ_NOT_EXIST', cashAmount: 10 }),
+    'ORDER_NOT_FOUND',
+    '补缴不存在的订单被拒'
+  )
+  expectThrow(
+    () => store.orderPayDebt({ userId: 'u_debt', orderId: dg.orderId, cashAmount: 1 }),
+    'PAY_REQUIRED',
+    '补缴现场实付不足被拒（余额 0，欠 2.5）'
+  )
+  const payDebt = store.orderPayDebt({ userId: 'u_debt', orderId: dg.orderId, cashAmount: 2.5 })
+  assertEqual(payDebt.status, 'done', '现场扫码补缴后订单 → done')
+  assertEqual(payDebt.paid.cashPaid, 2.5, '补缴现场实付 2.5')
+  assertEqual(payDebt.paid.balancePaid, 0, '余额不足部分未动余额（余额为负）')
+  assertEqual(store.getOrder(dg.orderId).debt, 0, '补缴后订单欠费清零')
+  expectThrow(
+    () => store.orderPayDebt({ userId: 'u_debt', orderId: dg.orderId, cashAmount: 2.5 }),
+    'ORDER_NOT_UNPAID',
+    '已补缴订单不能重复补缴'
+  )
   store.recharge({ userId: 'u_debt', amount: 7.5 })
   s = store.gateScan({ userId: 'u_debt', bayId: 'bay_1' })
-  assertEqual(s.canOpen, true, '充值补足后可再开')
+  assertEqual(s.canOpen, true, '补缴 + 充值补足后可再开')
 
   // 10) 扣款顺序：先储值余额（本金），不足再赠送余额
   store.upsertUser({ id: 'u_gift2', nickName: '赠金用户', balance: 3, giftBalance: 10 })
@@ -835,12 +887,12 @@ store.reset()
   expectThrow(() => store.gateCheckout({ userId: 'u_ck', bayId: 'bay_3' }), 'NO_ACTIVE', '结束后 gateCheckout 被拒')
 
 console.log('\n【12】多服务项目预约与金额合计（左分类 + 右加号）')
-store.upsertUser({ id: 'u_demo_001', phone: '13800001111' })
+store.upsertUser({ id: 'u_multi', phone: '13800001112' })
 const multi = store.createBooking({
-  userId: 'u_demo_001',
+  userId: 'u_multi',
   items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
-  date: '2026-12-31',
-  time: '11:00',
+  date: '2027-02-01',
+  time: '08:00',
   carNo: '苏A12345',
 })
 const pSelf = store.getServices().find((x) => x.id === 'svc_self')
@@ -850,7 +902,7 @@ assertEqual(multi.amount, Math.round((pSelf.price * 2 + pManual.price) * 100) / 
 assertEqual(multi.duration, pSelf.duration * 2 + pManual.duration, '合计时长 = 各项时长 × 数量之和')
 assert(/×2/.test(multi.serviceName) && /\+/.test(multi.serviceName), 'serviceName 拼接多项并标出数量')
 assertEqual(multi.status, 'pending', '提交后为待门店确认')
-expectThrow(() => store.createBooking({ userId: 'u_demo_001', items: [], date: '2026-12-31', time: '12:00' }), 'PARAM', '未添加服务项目被拒')
+expectThrow(() => store.createBooking({ userId: 'u_multi', items: [], date: '2027-02-01', time: '12:00' }), 'PARAM', '未添加服务项目被拒')
 
 console.log('\n【13】服务说明图文块（店主编辑 + 客户详情）')
 const rich = store.saveService({

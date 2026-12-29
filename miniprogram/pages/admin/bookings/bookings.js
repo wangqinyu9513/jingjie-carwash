@@ -6,14 +6,23 @@ const TABS = [
   { label: '全部', value: 'all' },
   { label: '待确认', value: 'pending' },
   { label: '已确认', value: 'confirmed' },
+  { label: '进行中', value: 'serving' },
+  { label: '已完成', value: 'done' },
   { label: '已取消', value: 'cancelled' },
 ]
 
-/** 预约状态 → 文案 / 标签样式（2026-12-28：新增 pending 待确认，员工确认后才是已确认） */
+/**
+ * 预约状态 → 文案 / 标签样式（2026-12-30 六态）：
+ *   pending 门店待确认 / confirmed 门店已确认 / shop_cancelled 门店已取消
+ *   cancelled 已取消（用户自己取消）/ serving 进行中 / done 已完成
+ */
 const STATUS_MAP = {
-  pending: { text: '待确认', cls: 'warn' },
-  confirmed: { text: '已确认', cls: 'ok' },
+  pending: { text: '门店待确认', cls: 'warn' },
+  confirmed: { text: '门店已确认', cls: 'ok' },
+  shop_cancelled: { text: '门店已取消', cls: 'muted' },
   cancelled: { text: '已取消', cls: 'muted' },
+  serving: { text: '进行中', cls: 'ok' },
+  done: { text: '已完成', cls: 'muted' },
 }
 
 Page({
@@ -25,6 +34,8 @@ Page({
     keyword: '',
     list: [],
     total: 0,
+    // 完成服务弹层（点「完成」后赋值）
+    finish: null,
   },
 
   async onLoad() {
@@ -52,8 +63,11 @@ Page({
           no: b.no || util.bookingNo(b),
           date: util.bookingDateKey(b) || '',
           time: b.time || '',
+          timeLabel: b.timeLabel || util.bookingSlotLabel(b.time),
           serviceName: b.serviceName || '',
           amountText: util.money(b.amount || 0),
+          cashText: util.money(b.cashPaid || 0),
+          balanceText: util.money(b.balancePaid || 0),
           carNo: b.carNo || '',
           remark: b.remark || '',
           phone: b.phone || '',
@@ -105,7 +119,7 @@ Page({
     this.confirming = true
     try {
       await db.adminBookingConfirm(id)
-      util.toast('已确认，用户端显示已确认')
+      util.toast('已确认，用户端显示「门店已确认」')
       this.load()
     } catch (err) {
       if (err && err.isOutdatedCloud) {
@@ -118,6 +132,116 @@ Page({
     }
   },
 
+  /** 开始服务（员工/店主）：门店已确认 → 进行中，同时生成一笔订单 */
+  async onStart(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id || this.starting) return
+    const yes = await util.confirm('开始服务后会生成一笔订单，预约状态变为「进行中」。确定开始吗？', '开始服务')
+    if (!yes) return
+    this.starting = true
+    try {
+      await db.adminBookingStart(id)
+      util.toast('已开始服务，已生成订单')
+      this.load()
+    } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.start')
+        return
+      }
+      util.toast((err && err.message) || '开始失败')
+    } finally {
+      this.starting = false
+    }
+  },
+
+  /** 完成服务（员工/店主）：点开补录本次服务项目 + 现场实付金额 */
+  onFinish(e) {
+    const id = e.currentTarget.dataset.id
+    const item = this.data.list.find((x) => x.id === id)
+    if (!item) return
+    this.setData({ finish: this.buildFinishForm(item) })
+  },
+
+  buildFinishForm(item) {
+    const items = Array.isArray(item.items) && item.items.length
+      ? item.items.map((x) => ({
+          serviceId: x.serviceId || '',
+          name: x.name || '',
+          price: Number(x.price) || 0,
+          qty: Number(x.qty) || 1,
+        }))
+      : [{ serviceId: '', name: item.serviceName || '', price: 0, qty: 1 }]
+    const total = items.reduce((s, x) => s + x.price * x.qty, 0)
+    return {
+      id: item.id,
+      serviceName: item.serviceName || '',
+      items,
+      amount: Math.round(total * 100) / 100,
+      amountText: util.money(total),
+      cash: '',
+      balance: util.money(0),
+      need: util.money(total),
+    }
+  },
+
+  onFinishCash(e) {
+    const raw = e.detail.value
+    const cash = Number(raw) || 0
+    const f = this.data.finish
+    if (!f) return
+    this.setData({ 'finish.cash': raw, 'finish.cashNum': cash })
+  },
+
+  onFinishField(e) {
+    const { index, field } = e.currentTarget.dataset
+    const v = e.detail.value
+    const finish = this.data.finish
+    if (!finish) return
+    finish.items[index][field] = field === 'qty' ? Number(v) || 1 : v
+    const total = finish.items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0)
+    this.setData({
+      finish: Object.assign({}, finish, {
+        amount: Math.round(total * 100) / 100,
+        amountText: util.money(total),
+        need: util.money(total),
+      }),
+    })
+  },
+
+  closeFinish() {
+    this.setData({ finish: null })
+  },
+
+  /** 弹层内空点击：阻止冒泡关闭 */
+  noop() {},
+
+  async onFinishSubmit() {
+    const f = this.data.finish
+    if (!f || !f.id || this.finishing) return
+    this.finishing = true
+    try {
+      const items = f.items
+        .filter((x) => x.serviceId)
+        .map((x) => ({ serviceId: x.serviceId, qty: Number(x.qty) || 1 }))
+      const r = await db.adminBookingFinish({
+        bookingId: f.id,
+        items: items.length ? items : undefined,
+        cashAmount: Number(f.cash) || 0,
+      })
+      util.toast(`已完成，余额 ¥${util.money(r.balancePaid || 0)} · 现场实付 ¥${util.money(r.cashPaid || 0)}`)
+      this.setData({ finish: null })
+      this.load()
+    } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.finish')
+        return
+      }
+      util.toast((err && err.message) || '完成失败')
+    } finally {
+      this.finishing = false
+    }
+  },
+
   /** 取消预约（员工/店主）：pending/confirmed → cancelled，用户端「我的预约」同步显示「已取消」 */
   async onCancel(e) {
     const id = e.currentTarget.dataset.id
@@ -127,7 +251,7 @@ Page({
     this.cancelling = true
     try {
       await db.adminBookingCancel(id)
-      util.toast('已取消，用户端显示已取消')
+      util.toast('门店已取消，用户端显示「门店已取消」')
       this.load()
     } catch (err) {
       if (err && err.isOutdatedCloud) {

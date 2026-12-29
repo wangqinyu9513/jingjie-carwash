@@ -325,6 +325,16 @@ Page({
     try {
       const s = await db.gateScan(userId, bayId)
       if (!s.canOpen) {
+        // 待支付订单（欠费未补缴）：提示并跳转该订单补缴，未完成订单不可扫码开门（2026-12-30）
+        if (s.reason === 'unpaid_order') {
+          const u = s.unpaid || {}
+          const go = await util.confirm(
+            `你有一笔未完成订单待支付 ¥${Number(u.debt || 0).toFixed(2)}（已扣 ¥${Number(u.balancePaid || 0).toFixed(2)}），补缴后才能再次开门。要现在去补缴吗？`,
+            '有未完成订单待支付'
+          )
+          if (go && u.orderId) wx.navigateTo({ url: `/pages/detail/detail?id=${u.orderId}` })
+          return
+        }
         // 已有别的工位/订单占用中（一个账号同一时间只能开一个门）
         const canEndHere = s.reason === 'other_bay'
         const msg =
@@ -370,6 +380,12 @@ Page({
         wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
       } catch (err) {
         wx.hideLoading()
+        // 待支付订单（云端 gate.open 409 带 data.orderId）：直接引导去补缴
+        if (err && err.code === 'UNPAID_ORDER' && err.unpaid && err.unpaid.orderId) {
+          const go = await util.confirm((err.message || '有未完成订单待支付') + '，要现在去补缴吗？', '有未完成订单待支付')
+          if (go) wx.navigateTo({ url: `/pages/detail/detail?id=${err.unpaid.orderId}` })
+          return
+        }
         util.toast((err && err.message) || '开门失败，请稍后重试')
         this.refresh()
         return

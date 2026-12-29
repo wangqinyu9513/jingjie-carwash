@@ -87,6 +87,8 @@ Page({
         const timer = hasTimer(o)
         const live = isLive(o)
         const sec = timer ? Math.max(0, Math.floor((Date.now() - o.startedAt) / 1000)) : 0
+        const total = Number(o.totalPrice != null ? o.totalPrice : o.price || 0)
+        const balancePaid = Number(o.balanceUsed || 0) + Number(o.giftUsed || 0)
         return {
           ...o,
           statusLabel: s.label,
@@ -95,20 +97,39 @@ Page({
           priceText: util.money(live ? liveFee(o, sec) : o.price),
           liveText: timer ? fmtElapsed(sec) : '',
           timeText: util.formatDateTime(o.createdAt),
+          // 待支付（欠费）订单：待支付部分 / 已扣除部分（2026-12-30）
+          debtText: util.money(o.status === 'unpaid' ? (Number(o.debt || 0) || Math.max(0, total - balancePaid)) : 0),
+          balancePaidText: util.money(balancePaid),
         }
       })
       // 预约状态与洗车订单同构映射：待门店确认=warn / 已确认=ok / 已取消=gray
       // 时间显示具体日期（MM-DD HH:mm，与订单卡一致）；预约号 13 位短号（与订单号等长）
+      const BOOKING_LABEL = {
+        pending: '门店待确认',
+        confirmed: '门店已确认',
+        shop_cancelled: '门店已取消',
+        cancelled: '已取消',
+        serving: '进行中',
+        done: '已完成',
+      }
+      const BOOKING_TAG = {
+        pending: 'warn',
+        confirmed: 'ok',
+        shop_cancelled: 'gray',
+        cancelled: 'gray',
+        serving: 'warn',
+        done: 'ok',
+      }
       const mappedBookings = (bookings || []).map((b) => {
-        const pending = b.status === 'pending'
-        const cancelled = b.status === 'cancelled'
+        const st = b.status || 'pending'
+        const cancelled = st === 'cancelled' || st === 'shop_cancelled'
         return {
           ...b,
           noText: util.bookingNo(b),
           timeText: util.bookingTimeText(b),
-          // 2026-12-29：客户侧明确写「待门店确认」，门店确认后变「已确认」、门店取消后变「已取消」
-          statusLabel: cancelled ? '已取消' : pending ? '待门店确认' : '已确认',
-          statusTag: cancelled ? 'gray' : pending ? 'warn' : 'ok',
+          statusLabel: BOOKING_LABEL[st] || '门店待确认',
+          statusTag: BOOKING_TAG[st] || 'warn',
+          canCancelBooking: st === 'pending' || st === 'confirmed',
           priceText: util.money(b.amount || 0),
         }
       })

@@ -104,3 +104,36 @@
   padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
 }
 .bk-card__cancel:active { opacity: .8; }
+
+/* 预约开始 / 完成（2026-12-30） */
+.bk-card__start {
+  color: #2F4C38; background: #E2F2EB; border: 1rpx solid #B9DACB; font-size: 24rpx; font-weight: 600;
+  padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
+}
+.bk-card__finish {
+  color: #B4661F; background: #FDEBD3; border: 1rpx solid #F3C79C; font-size: 24rpx; font-weight: 600;
+  padding: 8rpx 24rpx; border-radius: 999rpx; margin-right: 10rpx;
+}
+.bk-card__ops { flex-wrap: wrap; row-gap: 10rpx; justify-content: flex-end; }
+
+/* 完成服务收款弹层 */
+.f-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: rgba(31,42,34,.45); z-index: 90; display: flex; align-items: flex-end; }
+.f-sheet { width: 100%; height: 78vh; background: #F5F6F3; border-radius: 32rpx 32rpx 0 0; display: flex; flex-direction: column; overflow: hidden; }
+.f-sheet__head { display: flex; align-items: center; justify-content: space-between; padding: 28rpx 32rpx 16rpx; }
+.f-sheet__title { font-size: 32rpx; font-weight: 700; color: #1F2A22; }
+.f-sheet__close { font-size: 40rpx; color: #98A49C; padding: 0 8rpx; }
+.f-sheet__body { flex: 1 1 auto; min-height: 0; padding: 0 32rpx 20rpx; box-sizing: border-box; overflow-y: auto; }
+.f-sheet__tip { color: #98A49C; line-height: 1.6; margin-bottom: 16rpx; }
+.f-item { background: #FFFFFF; border-radius: 20rpx; padding: 18rpx 22rpx; margin-bottom: 14rpx; }
+.f-item__name { font-size: 28rpx; font-weight: 600; color: #1F2A22; margin-bottom: 12rpx; }
+.f-item__row { display: flex; align-items: center; gap: 12rpx; }
+.f-item__label { font-size: 24rpx; color: #5F6C63; }
+.f-input { flex: 1; height: 64rpx; background: #F5F6F3; border-radius: 12rpx; padding: 0 16rpx; font-size: 26rpx; color: #1F2A22; }
+.f-input--sm { flex: 0 0 140rpx; height: 56rpx; }
+.f-sum { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0 8rpx; font-size: 28rpx; color: #1F2A22; }
+.f-sum__value { font-weight: 700; font-size: 34rpx; color: #B4661F; }
+.f-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 12rpx 0; }
+.f-row__label { font-size: 26rpx; color: #1F2A22; flex-shrink: 0; }
+.f-row__value { font-size: 24rpx; color: #5F6C63; }
+.f-sheet__foot { display: flex; gap: 16rpx; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom)); background: #FFFFFF; }
+.f-sheet__btn { flex: 1; }

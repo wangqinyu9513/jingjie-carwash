@@ -105,6 +105,11 @@
       <view class="grid__icon grid__icon--brand">店</view>
       <view class="grid__text">门店信息</view>
     </view>
+    <view class="grid__item" data-url="/pages/admin/reminders/reminders" bindtap="go">
+      <view class="grid__icon grid__icon--accent">时</view>
+      <view class="grid__text">洗车提醒</view>
+      <view class="grid__badge" wx:if="{{reminders.pending > 0}}">{{reminders.pending}}</view>
+    </view>
     <view class="grid__item" data-url="/pages/admin/audit/audit" bindtap="go">
       <view class="grid__icon grid__icon--purple">审</view>
       <view class="grid__text">审计中心</view>

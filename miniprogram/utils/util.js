@@ -136,6 +136,27 @@ function nextDays(count) {
   return arr
 }
 
+/** 预约固定三时段（2026-12-30）：08:00-12:00 / 12:00-16:00 / 16:00-20:00 */
+const BOOKING_SLOTS = [
+  { time: '08:00', label: '08:00-12:00' },
+  { time: '12:00', label: '12:00-16:00' },
+  { time: '16:00', label: '16:00-20:00' },
+]
+
+/** 某个预约时间的时段文案（兼容旧数据 08:30 → 08:00-12:00） */
+function bookingSlotLabel(time) {
+  const t = String(time || '')
+  const hit = BOOKING_SLOTS.find((x) => x.time === t)
+  if (hit) return hit.label
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t)
+  if (!m) return t
+  const a = Number(m[1]) * 60 + Number(m[2])
+  if (a < 12 * 60) return '08:00-12:00'
+  if (a < 16 * 60) return '12:00-16:00'
+  if (a < 20 * 60) return '16:00-20:00'
+  return t
+}
+
 /** 营业时段：08:00 - 21:00，每 30 分钟一档 */
 function timeSlots() {
   const arr = []
@@ -197,13 +218,13 @@ const DEPLOY_STEPS = [
 
 function showDeployGuide(detail, version) {
   const head = version
-    ? `线上云函数 api 版本为 ${version}，需要 20261229.6。`
+    ? `线上云函数 api 版本为 ${version}，需要 20261230.1。`
     : detail
       ? `线上云函数缺少 ${detail}。`
       : '线上云函数 api 版本过旧。'
   wx.showModal({
     title: '请重新部署云函数 api',
-    content: `${head}最新版本 20261229.6 已包含工位开门、充值档位、门店保存、预约取消、服务图文说明等接口。\n\n请在电脑微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，等上传成功后重新编译小程序。`,
+    content: `${head}最新版本 20261230.1 已包含工位开门、充值档位、门店保存、预约取消、服务图文说明等接口。\n\n请在电脑微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，等上传成功后重新编译小程序。`,
     confirmText: '复制步骤',
     cancelText: '知道了',
     success(res) {
@@ -236,6 +257,8 @@ module.exports = {
   confirm,
   throttle,
   nextDays,
+  BOOKING_SLOTS,
+  bookingSlotLabel,
   timeSlots,
   bookingDateKey,
   bookingTimeText,

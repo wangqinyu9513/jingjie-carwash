@@ -98,3 +98,10 @@
   height: 76rpx;
   line-height: 76rpx;
 }
+
+/* 待支付（欠费）订单补缴卡（2026-12-30） */
+.debt-card { border: 2rpx solid #F3C79C; background: #FFF9F1; }
+.debt-pay { margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx dashed #EAD7BE; }
+.debt-pay__row { display: flex; align-items: center; gap: 12rpx; margin-top: 14rpx; }
+.debt-pay__input { flex: 1; height: 64rpx; background: #FFFFFF; border-radius: 12rpx; padding: 0 16rpx; font-size: 26rpx; color: #1F2A22; }
+.debt-pay__btn { flex-shrink: 0; padding: 8rpx 22rpx; border-radius: 999rpx; background: rgba(121, 147, 61, 0.08); color: #79933D; font-size: 24rpx; }

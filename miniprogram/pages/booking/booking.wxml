@@ -92,9 +92,9 @@
             data-value="{{item.time}}"
             data-full="{{item.full}}"
             bindtap="onTime"
-          >{{item.time}}</view>
+          >{{item.label || item.time}}</view>
         </view>
-        <view class="t-tiny slot-tip">灰色时段已约满（同一小时最多 3 单 = 3 个工位）；有人取消预约后自动恢复可约</view>
+        <view class="t-tiny slot-tip">灰色时段已被门店确认占用；门店取消或用户取消后自动恢复可约</view>
 
         <view class="section-head">
           <text class="section-title">选择车牌</text>

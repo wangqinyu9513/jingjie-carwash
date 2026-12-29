@@ -59,6 +59,16 @@
         <text class="t-tiny">单号 {{item.id}}</text>
       </view>
 
+      <view class="order__actions" wx:if="{{item.status === 'unpaid'}}">
+        <!-- 待支付（欠费）订单：未补缴前不可扫码开门（2026-12-30） -->
+        <view class="order__live">
+          <text class="order__live-text">待支付 ¥{{item.debtText}}（已扣 ¥{{item.balancePaidText}}）</text>
+        </view>
+        <view class="order__actions-right">
+          <view class="btn-primary btn-sm" catchtap="goOrderDetail" data-id="{{item.id}}">去补缴</view>
+        </view>
+      </view>
+
       <view class="order__actions" wx:if="{{item.status === 'paid' || item.status === 'in_progress'}}">
         <!-- 进行中：左下角实时计时，且不提供取消（取消按钮只给待开始订单） -->
         <view class="order__live" wx:if="{{item.status === 'in_progress' && item.liveText}}">
@@ -113,10 +123,10 @@
       <view class="row row--between order__meta" wx:if="{{item.remark}}">
         <text class="t-muted">备注：{{item.remark}}</text>
       </view>
-      <view class="order__actions" wx:if="{{item.status === 'pending' || item.status === 'confirmed' || item.status === 'cancelled'}}">
+      <view class="order__actions" wx:if="{{item.status === 'pending' || item.status === 'confirmed' || item.status === 'cancelled' || item.status === 'shop_cancelled'}}">
         <view class="order__actions-right">
-          <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.status !== 'cancelled'}}">取消预约</view>
-          <view class="btn-primary btn-sm" catchtap="goBooking" wx:if="{{item.status === 'cancelled'}}">再约一次</view>
+          <view class="btn-ghost btn-sm" catchtap="onCancelBooking" data-id="{{item.id}}" wx:if="{{item.canCancelBooking}}">取消预约</view>
+          <view class="btn-primary btn-sm" catchtap="goBooking" wx:if="{{item.status === 'cancelled' || item.status === 'shop_cancelled'}}">再约一次</view>
         </view>
       </view>
     </view>
