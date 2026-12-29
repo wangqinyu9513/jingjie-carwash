@@ -1723,17 +1723,34 @@ const BOOKING_STATUS_TEXT = {
   done: '已完成',
 }
 
-/** 预约管理（管理后台，本地版）：预约列表 + 手机号 */
+/**
+ * 预约管理（管理后台，本地版）：预约列表 + 手机号 + 各状态计数
+ * 2026-12-30：
+ *   - counts 与六个 Tab 一一对应；已取消 = 用户取消 cancelled + 门店取消 shop_cancelled
+ *   - counts.active = 待确认 + 已确认 + 进行中（待处理总数）
+ */
 function adminBookings(p) {
   const db = read()
   const users = db.users || {}
   const status = p && p.status
   const date = p && p.date
   const kw = String((p && p.keyword) || '').trim().toLowerCase()
-  let rows = (db.bookings || [])
-    .slice()
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  if (status) rows = rows.filter((b) => b.status === status)
+  const all = (db.bookings || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+  const isCancelled = (b) => b.status === 'cancelled' || b.status === 'shop_cancelled'
+  const counts = {
+    pending: all.filter((b) => b.status === 'pending').length,
+    confirmed: all.filter((b) => b.status === 'confirmed').length,
+    serving: all.filter((b) => b.status === 'serving').length,
+    done: all.filter((b) => b.status === 'done').length,
+    cancelled: all.filter(isCancelled).length,
+  }
+  counts.active = counts.pending + counts.confirmed + counts.serving
+
+  let rows = all
+  if (status && status !== 'all') {
+    if (status === 'cancelled') rows = rows.filter(isCancelled)
+    else rows = rows.filter((b) => b.status === status)
+  }
   if (date) rows = rows.filter((b) => b.date === date)
   rows = rows.map((b) => {
     const u = users[b.userId] || {}
@@ -1754,7 +1771,7 @@ function adminBookings(p) {
       [r.phone, r.nickName, r.carNo, r.serviceName, r.remark].some((v) => String(v || '').toLowerCase().indexOf(kw) >= 0)
     )
   }
-  return clone({ list: rows, total: rows.length })
+  return clone({ list: rows, total: rows.length, counts })
 }
 
 /** 确认预约（管理后台，本地版）：pending → confirmed，用户端「我的预约」才会显示已确认 */
@@ -2257,13 +2274,21 @@ function adminSummary() {
       total: users.length,
       balanceTotal: Math.round(users.reduce((s, u) => s + Number(u.balance || 0), 0) * 100) / 100,
     },
-    bookings: {
-      // 待确认（员工在预约管理点「确认」后 -1，用户端才变成「已确认」）
-      pending: (db.bookings || []).filter((b) => b.status === 'pending').length,
-      // 待服务 = 待确认 + 已确认（未取消的都算）
-      total: (db.bookings || []).filter((b) => b.status === 'pending' || b.status === 'confirmed').length,
-      today: (db.bookings || []).filter((b) => (b.status === 'pending' || b.status === 'confirmed') && b.date === dayKeyToday()).length,
-    },
+    bookings: (function () {
+      const list = db.bookings || []
+      const pending = list.filter((b) => b.status === 'pending').length
+      const confirmed = list.filter((b) => b.status === 'confirmed').length
+      const serving = list.filter((b) => b.status === 'serving').length
+      return {
+        // 待处理总数 = 待确认 + 已确认 + 进行中（确认后角标不会立刻清零，要走完整流程）
+        pending,
+        confirmed,
+        serving,
+        active: pending + confirmed + serving,
+        total: pending + confirmed + serving,
+        today: list.filter((b) => (b.status === 'pending' || b.status === 'confirmed' || b.status === 'serving') && b.date === dayKeyToday()).length,
+      }
+    })(),
     // 洗车超时提醒（2026-12-30）：自助洗车 >3 小时未结束，待员工确认
     reminders: {
       pending: (db.washReminders || []).filter((x) => x.status === 'pending').length,
@@ -2275,6 +2300,78 @@ function adminSummary() {
       .slice(0, 6)
       .map((o) => decorateOrder(db, o)),
   }
+}
+
+/** 营业额查询允许的最长区间：1 年（366 天，含闰年） */
+const REVENUE_MAX_DAYS = 366
+
+/**
+ * 营业额查询 + 导出数据（管理后台，本地版，2026-12-30 新增）
+ *   payload: { start, end } 'YYYY-MM-DD'（北京时间自然日），默认近 30 天，最长 366 天
+ *   口径与「今日营业额」一致：取消单不计入营业额；净营业额 = 营业额 − 已退款金额
+ */
+function adminRevenue(p) {
+  const db = read()
+  const today = dayKeyToday()
+  const end = String((p && p.end) || '').trim() || today
+  const start = String((p && p.start) || '').trim() || dayKeyToday(now() - 29 * 86400000)
+  const s = util.dayStart(start)
+  const e0 = util.dayStart(end)
+  if (!s || !e0 || dayKeyToday(s) !== start || dayKeyToday(e0) !== end) fail('DATE_INVALID', '日期格式不正确，请使用 YYYY-MM-DD')
+  if (s > e0) fail('DATE_INVALID', '开始日期不能晚于结束日期')
+  const days = Math.round((e0 - s) / 86400000) + 1
+  if (days > REVENUE_MAX_DAYS) fail('DATE_RANGE_TOO_LONG', '查询区间最长 1 年（366 天），请缩短日期范围')
+  const to = e0 + 86400000 - 1
+
+  const all = (db.orders || []).filter((o) => {
+    const t = o.createdAt || 0
+    return t >= s && t <= to
+  })
+  const valid = all.filter((o) => o.status !== 'cancelled')
+  const refunded = valid.filter((o) => o.refunded)
+  const revenue = round2(sumAmount(valid))
+  const refundAmount = round2(refunded.reduce((sum, o) => sum + Number(o.refundAmount || 0), 0))
+  const orderCount = valid.length
+  const users = db.users || {}
+  const list = valid
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((o) => {
+      const u = users[o.userId] || {}
+      return {
+        id: o.id || o._id,
+        serviceName: o.serviceName || '洗车服务',
+        carNo: o.carNo || '',
+        nickName: u.nickName || o.nickName || '车主',
+        phone: u.phone || o.phone || '',
+        payMethod: o.payMethod || 'balance',
+        status: o.status || '',
+        statusText: o.status === 'done' ? '已完成' : o.status === 'in_progress' ? '洗车中' : o.status === 'unpaid' ? '待支付' : o.status === 'paid' ? '待开始' : (o.status || ''),
+        price: round2(Number(o.price || 0)),
+        refunded: !!o.refunded,
+        refundAmount: round2(Number(o.refundAmount || 0)),
+        createdAt: o.createdAt || 0,
+        finishedAt: o.finishedAt || 0,
+      }
+    })
+
+  return clone({
+    start,
+    end,
+    days,
+    total: list.length,
+    truncated: false,
+    summary: {
+      orderCount,
+      revenue,
+      refundCount: refunded.length,
+      refundAmount,
+      netRevenue: round2(revenue - refundAmount),
+      avgTicket: orderCount ? round2(revenue / orderCount) : 0,
+      cancelledCount: all.length - valid.length,
+    },
+    list,
+  })
 }
 
 /** 给订单补上展示字段，避免页面各自拼装 */
@@ -3137,6 +3234,7 @@ module.exports = {
   startQueueService,
   finishQueueService,
   adminOrders,
+  adminRevenue,
   adminWashReminders,
   adminWashReminderHandle,
   scanWashReminders,

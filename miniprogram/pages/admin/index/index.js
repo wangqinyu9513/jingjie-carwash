@@ -20,7 +20,7 @@ Page({
     },
     bays: { total: 0, idle: 0, busy: 0, disabled: 0, idlePercent: 0, busyPercent: 0, hint: '' },
     queue: { waiting: 0, called: 0, serving: 0, hint: '' },
-    bookings: { pending: 0, total: 0, today: 0 },
+    bookings: { pending: 0, confirmed: 0, serving: 0, active: 0, total: 0, today: 0 },
     reminders: { pending: 0 },
     members: { total: 0, balanceTotal: '0.00' },
     trend: [],
@@ -51,7 +51,7 @@ Page({
     try {
       const r = await db.apiVersion()
       const v = (r && r.version) || '未知'
-      if (v !== '20261230.2') {
+      if (v !== '20261230.3') {
         util.showDeployGuide(null, v)
       }
     } catch (e) {
@@ -135,6 +135,10 @@ Page({
         },
         bookings: {
           pending: bk.pending || 0,
+          confirmed: bk.confirmed || 0,
+          serving: bk.serving || 0,
+          // 待处理总数 = 待确认 + 已确认 + 进行中（确认后角标不会立刻清零，要走完整流程）
+          active: bk.active !== undefined ? bk.active : (bk.pending || 0) + (bk.confirmed || 0) + (bk.serving || 0),
           total: bk.total || 0,
           today: bk.today || 0,
         },

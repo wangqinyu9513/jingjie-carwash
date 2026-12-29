@@ -14,7 +14,7 @@
     <view class="search__clear" wx:if="{{keyword}}" bindtap="onClear">×</view>
   </view>
 
-  <!-- 状态筛选 -->
+  <!-- 状态筛选（待确认 / 已确认 / 进行中 带数量角标；已完成 / 已取消不标） -->
   <view class="tabs">
     <view
       class="tab {{status === item.value ? 'is-active' : ''}}"
@@ -22,13 +22,16 @@
       wx:key="value"
       data-value="{{item.value}}"
       bindtap="onTab"
-    >{{item.label}}</view>
+    >
+      <text>{{item.label}}</text>
+      <text class="tab__count" wx:if="{{item.showCount}}">{{item.count}}</text>
+    </view>
   </view>
 
-  <!-- 汇总 -->
+  <!-- 汇总：待处理总数 = 待确认 + 已确认 + 进行中 -->
   <view class="sum">
-    <text>共 {{total}} 条预约</text>
-    <text class="sum__hint">到店预约 · 含用户手机号</text>
+    <text>待处理共 {{counts.active}} 条</text>
+    <text class="sum__hint">待确认 {{counts.pending}} · 已确认 {{counts.confirmed}} · 进行中 {{counts.serving}}</text>
   </view>
 
   <!-- 预约列表 -->

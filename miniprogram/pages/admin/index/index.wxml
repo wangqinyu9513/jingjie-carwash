@@ -65,7 +65,7 @@
         <text class="live__strong">{{bookings.today}}</text>
         <text class="live__weak">今日到店</text>
       </view>
-      <view class="live__hint">待确认预约 {{bookings.pending}} 条 · 待服务共 {{bookings.total}} 条</view>
+      <view class="live__hint">待确认 {{bookings.pending}} · 已确认 {{bookings.confirmed}} · 进行中 {{bookings.serving}}</view>
     </view>
   </view>
 
@@ -74,7 +74,7 @@
     <view class="grid__item" data-url="/pages/admin/bookings/bookings" bindtap="go">
       <view class="grid__icon grid__icon--brand">约</view>
       <view class="grid__text">预约管理</view>
-      <view class="grid__badge" wx:if="{{bookings.pending > 0}}">{{bookings.pending}}</view>
+      <view class="grid__badge" wx:if="{{bookings.active > 0}}">{{bookings.active}}</view>
     </view>
     <view class="grid__item" data-url="/pages/admin/bays/bays" bindtap="go">
       <view class="grid__icon grid__icon--ok">位</view>
@@ -109,6 +109,10 @@
       <view class="grid__icon grid__icon--accent">时</view>
       <view class="grid__text">洗车提醒</view>
       <view class="grid__badge" wx:if="{{reminders.pending > 0}}">{{reminders.pending}}</view>
+    </view>
+    <view class="grid__item" data-url="/pages/admin/revenue/revenue" bindtap="go">
+      <view class="grid__icon grid__icon--ok">营</view>
+      <view class="grid__text">营业额查询</view>
     </view>
     <view class="grid__item" data-url="/pages/admin/audit/audit" bindtap="go">
       <view class="grid__icon grid__icon--purple">审</view>

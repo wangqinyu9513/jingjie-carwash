@@ -674,6 +674,14 @@ async function adminOrders(p) {
   return store.adminOrders(p || {})
 }
 
+/** 营业额查询：按日期区间（YYYY-MM-DD）统计营业额与订单明细，最长 1 年 */
+async function adminRevenue(p) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.revenue', payload: p || {} })
+  }
+  return store.adminRevenue(p || {})
+}
+
 /** 预约管理（含手机号）：status / date / keyword 可选 */
 async function adminBookings(p) {
   if (isCloud()) {
@@ -891,6 +899,7 @@ module.exports = {
   finishQueueService,
   adminOrders,
   adminBookings,
+  adminRevenue,
   adminBookingConfirm,
   adminBookingCancel,
   adminBookingStart,

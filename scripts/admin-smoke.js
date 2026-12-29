@@ -200,6 +200,15 @@ async function run() {
     check(p.data.ready === true, '店主进入预约管理页可渲染')
     check(Array.isArray(p.data.list) && p.data.tabs.length === 6, '预约页 6 个状态 Tab（含进行中/已完成）')
     check(p.data.list.every((b) => typeof b.category === 'string'), '列表每项带预约分类 category')
+    check(
+      p.data.tabs.filter((t) => t.showCount).map((t) => t.value).join(',') === 'pending,confirmed,serving',
+      '待确认 / 已确认 / 进行中 三个 Tab 显示数量角标，已完成 / 已取消不标'
+    )
+    check(
+      p.data.total === p.data.counts.active &&
+        p.data.counts.active === p.data.counts.pending + p.data.counts.confirmed + p.data.counts.serving,
+      '顶部总数 = 待确认 + 已确认 + 进行中（三者之和）'
+    )
     // 完成弹层：catalog 按分类展示该分类全部服务，预约项目默认已选
     const store = require(path.resolve(__dirname, '../miniprogram/utils/store.js'))
     const db0 = store.read()
@@ -230,6 +239,33 @@ async function run() {
     db1.orders = (db1.orders || []).filter((o) => o.bookingId !== bk.id)
     db1.bookings = (db1.bookings || []).filter((x) => x.id !== bk.id)
     store.write(db1)
+  }
+
+  console.log('\n【3.3】营业额查询 pages/admin/revenue')
+  {
+    const p = loadPage('revenue/revenue.js')
+    await p.onLoad()
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.ready === true, '店主进入营业额查询页可渲染')
+    check(p.data.days === 30, '默认查询近 30 天')
+    check(Array.isArray(p.data.preview) && p.data.preview.length > 0, '默认区间返回订单明细预览')
+    check(typeof p.data.summary.revenueText === 'string' && p.data.summary.revenueText !== '', '汇总带营业额（两位小数文本）')
+    check(p.data.total >= p.data.preview.length, '预览条数不超过总单数')
+    // 区间校验：最长 1 年、开始不晚于结束
+    p.setData({ start: '2025-01-01', end: '2026-12-31' })
+    check(!!p.checkRange(p.data.start, p.data.end), '超过 1 年（366 天）被校验拦截')
+    p.setData({ start: '2026-12-30', end: '2026-12-01' })
+    check(!!p.checkRange(p.data.start, p.data.end), '开始日期晚于结束日期被校验拦截')
+    // 预设：近 7 天
+    p.onPreset({ currentTarget: { dataset: { key: '7d' } } })
+    await new Promise((r) => setTimeout(r, 30))
+    check(p.data.preset === '7d' && p.data.end === p.data.today && p.data.start < p.data.end, '近 7 天预设自动带出起止日期并查询')
+    check(p.data.days === 7, '近 7 天区间天数 = 7')
+    // CSV 导出内容：营业总额 + 订单明细表头
+    const csv = p.buildCsv()
+    check(csv.indexOf('\ufeff') === 0 && csv.indexOf('营业总额（元）') >= 0, '导出 CSV 以 UTF-8 BOM 开头并含营业总额')
+    check(csv.indexOf('订单号,下单时间,完成时间,服务项目') >= 0, '导出 CSV 含订单明细表头')
+    check(csv.indexOf('统计区间') >= 0 && csv.indexOf(p.data.start + ' ~ ' + p.data.end) >= 0, '导出 CSV 带上查询区间')
   }
 
   console.log('\n【4】订单核销 pages/admin/orders')

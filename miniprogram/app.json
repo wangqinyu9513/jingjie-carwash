@@ -75,6 +75,7 @@
         "orders/orders",
         "members/members",
         "audit/audit",
+        "revenue/revenue",
         "notices/notices",
         "bookings/bookings",
         "reminders/reminders",

@@ -1,0 +1,99 @@
+<view class="page-wrap" wx:if="{{ready}}">
+
+  <!-- 日期区间查询 -->
+  <view class="card rev-filter">
+    <view class="rev-range">
+      <picker class="rev-range__col" mode="date" value="{{start}}" end="{{today}}" bindchange="onStartChange">
+        <view class="rev-date">
+          <text class="rev-date__label">开始日期</text>
+          <text class="rev-date__value">{{start}}</text>
+        </view>
+      </picker>
+      <text class="rev-tilde">至</text>
+      <picker class="rev-range__col" mode="date" value="{{end}}" start="{{start}}" end="{{today}}" bindchange="onEndChange">
+        <view class="rev-date">
+          <text class="rev-date__label">结束日期</text>
+          <text class="rev-date__value">{{end}}</text>
+        </view>
+      </picker>
+    </view>
+    <view class="rev-presets">
+      <view
+        class="rev-preset {{preset === item.key ? 'is-active' : ''}}"
+        wx:for="{{presets}}"
+        wx:key="key"
+        data-key="{{item.key}}"
+        bindtap="onPreset"
+      >{{item.label}}</view>
+    </view>
+    <view class="rev-tip">最长支持 1 年（366 天）区间查询；取消单不计入营业额，净营业额 = 营业额 − 已退款。</view>
+    <view class="rev-actions">
+      <view class="btn-ghost rev-btn {{exporting ? 'is-disabled' : ''}}" bindtap="onExport">{{exporting ? '导出中…' : '导出 CSV'}}</view>
+      <view class="btn-primary rev-btn {{loading ? 'is-disabled' : ''}}" bindtap="onQuery">{{loading ? '查询中…' : '查询'}}</view>
+    </view>
+  </view>
+
+  <!-- 营业额汇总 -->
+  <view class="hero">
+    <view class="hero__label">{{start}} ~ {{end}} 营业额（{{days}} 天）</view>
+    <view class="hero__value"><text class="hero__symbol">¥</text>{{summary.revenueText}}</view>
+    <view class="hero__sub">{{summary.orderCount}} 单有效 · 客单价 ¥{{summary.avgTicketText}}</view>
+  </view>
+
+  <view class="metrics">
+    <view class="metric">
+      <view class="metric__num">{{summary.orderCount}}</view>
+      <view class="metric__label">有效订单</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--warn">{{summary.refundCount}}</view>
+      <view class="metric__label">退款笔数</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--ok">{{summary.netRevenueText}}</view>
+      <view class="metric__label">净营业额</view>
+    </view>
+    <view class="metric">
+      <view class="metric__num metric__num--muted">{{summary.cancelledCount}}</view>
+      <view class="metric__label">已取消</view>
+    </view>
+  </view>
+
+  <view class="card rev-refund" wx:if="{{summary.refundCount > 0}}">
+    <text>已退款合计</text>
+    <text class="rev-refund__value">¥{{summary.refundAmountText}}</text>
+  </view>
+
+  <!-- 订单明细 -->
+  <view class="section-head">
+    <text class="section-title">订单明细</text>
+    <text class="section-more">共 {{total}} 单</text>
+  </view>
+
+  <view class="card rev-item" wx:for="{{preview}}" wx:key="id">
+    <view class="row row--between">
+      <text class="rev-item__name">{{item.serviceName}}</text>
+      <text class="rev-item__amt">¥{{item.priceText}}</text>
+    </view>
+    <view class="rev-item__meta">{{item.timeText}} · {{item.carNo || '未填车牌'}} · {{item.nickName}}</view>
+    <view class="rev-item__meta">
+      <text>{{item.id}} · {{item.payText}}</text>
+      <text class="rev-item__refund" wx:if="{{item.refunded}}"> · 已退款 ¥{{item.refundText}}</text>
+    </view>
+  </view>
+
+  <view class="card empty" wx:if="{{preview.length === 0}}">
+    <text class="empty__icon">📊</text>
+    <view>该区间暂无订单</view>
+    <view class="t-tiny mt16">换一个日期范围再查询试试</view>
+  </view>
+
+  <view class="rev-more" wx:if="{{total > preview.length}}">
+    <text>仅预览前 {{preview.length}} 单，点「导出 CSV」可获取全部 {{total}} 单</text>
+  </view>
+
+</view>
+
+<view class="page-wrap" wx:else>
+  <view class="loading">正在校验权限…</view>
+</view>

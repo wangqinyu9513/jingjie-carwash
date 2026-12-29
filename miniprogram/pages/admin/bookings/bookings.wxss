@@ -38,6 +38,22 @@
 .tab.is-active {
   background: #FDEBD3; color: #B4661F; border-color: #F3C79C; font-weight: 600;
 }
+.tab__count {
+  display: inline-block;
+  min-width: 30rpx;
+  margin-left: 8rpx;
+  padding: 0 8rpx;
+  height: 32rpx;
+  line-height: 32rpx;
+  text-align: center;
+  border-radius: 16rpx;
+  background: rgba(180, 102, 31, 0.12);
+  color: #B4661F;
+  font-size: 21rpx;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+.tab.is-active .tab__count { background: #B4661F; color: #FFFFFF; }
 
 .sum {
   display: flex; justify-content: space-between; align-items: center;

@@ -12,6 +12,13 @@ const TABS = [
 ]
 
 /**
+ * 哪些 Tab 需要显示数量角标（2026-12-30）：
+ *   待确认 / 已确认 / 进行中 都要标数量（流程没走完的单），已完成 / 已取消 不标。
+ *   顶部「待处理总数」= 三者之和。
+ */
+const COUNT_TABS = ['pending', 'confirmed', 'serving']
+
+/**
  * 预约状态 → 文案 / 标签样式（2026-12-30 六态）：
  *   pending 门店待确认 / confirmed 门店已确认 / shop_cancelled 门店已取消
  *   cancelled 已取消（用户自己取消）/ serving 进行中 / done 已完成
@@ -34,6 +41,8 @@ Page({
     keyword: '',
     list: [],
     total: 0,
+    // 六态计数：pending / confirmed / serving / done / cancelled / active（待处理 = 前三者之和）
+    counts: { pending: 0, confirmed: 0, serving: 0, done: 0, cancelled: 0, active: 0 },
     // 完成服务弹层（点「完成」后赋值）
     finish: null,
   },
@@ -56,6 +65,17 @@ Page({
         keyword: this.data.keyword,
       })
       this.loadedOnce = true
+      const counts = res.counts || {}
+      const active =
+        Number(counts.active) ||
+        (Number(counts.pending) || 0) + (Number(counts.confirmed) || 0) + (Number(counts.serving) || 0)
+      // Tab 数量角标：只有 待确认 / 已确认 / 进行中 显示
+      const tabs = TABS.map((t) =>
+        Object.assign({}, t, {
+          showCount: COUNT_TABS.indexOf(t.value) >= 0,
+          count: Number(counts[t.value]) || 0,
+        })
+      )
       const list = (res.list || []).map((b) => {
         const sm = STATUS_MAP[b.status] || STATUS_MAP.pending
         return {
@@ -83,7 +103,7 @@ Page({
           createdText: util.formatDateTime(b.createdAt),
         }
       })
-      this.setData({ list, total: res.total || list.length })
+      this.setData({ list, tabs, counts, total: active })
     } catch (e) {
       util.toast(e.message || '加载失败')
     }

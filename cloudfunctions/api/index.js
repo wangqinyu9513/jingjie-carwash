@@ -2731,22 +2731,39 @@ async function staffWhoAmI(payload, user) {
 }
 
 /**
- * 预约管理（管理后台）：预约列表 + 用户手机号
- * 支持按状态（confirmed / cancelled）、日期（YYYY-MM-DD）、关键字（手机号 / 姓名 / 车牌）筛选
+ * 预约管理（管理后台）：预约列表 + 用户手机号 + 各状态计数
+ * 支持按状态（pending / confirmed / serving / done / cancelled）、日期（YYYY-MM-DD）、关键字（手机号 / 姓名 / 车牌）筛选
+ *
+ * 2026-12-30 调整：
+ *   - 返回 counts：六个 Tab 各自的数量（待确认 / 已确认 / 进行中 / 已完成 / 已取消）
+ *   - counts.active = 待确认 + 已确认 + 进行中（「待处理总数」，只算未走完流程的单）
+ *   - 「已取消」同时包含用户取消 cancelled 与门店取消 shop_cancelled
  */
 async function adminBookings(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
   const { status, date, keyword } = payload || {}
 
-  const where = {}
-  if (status) where.status = String(status)
-  if (date) where.date = String(date)
+  // 一次取全部预约（门店预约量级小），计数与筛选都在内存里做，保证 Tab 数量与列表口径一致
+  const res = await db.collection(C.BOOKINGS).orderBy('createdAt', 'desc').limit(1000).get().catch(() => ({ data: [] }))
+  const all = res.data || []
 
-  let q = db.collection(C.BOOKINGS)
-  if (Object.keys(where).length) q = q.where(where)
-  const res = await q.orderBy('createdAt', 'desc').limit(200).get().catch(() => ({ data: [] }))
-  const list = res.data || []
+  const counts = {
+    pending: all.filter((b) => b.status === 'pending').length,
+    confirmed: all.filter((b) => b.status === 'confirmed').length,
+    serving: all.filter((b) => b.status === 'serving').length,
+    done: all.filter((b) => b.status === 'done').length,
+    cancelled: all.filter((b) => b.status === 'cancelled' || b.status === 'shop_cancelled').length,
+  }
+  // 待处理总数 = 待确认 + 已确认 + 进行中（管理端顶部/角标只看这个数）
+  counts.active = counts.pending + counts.confirmed + counts.serving
+
+  let list = all
+  if (status && status !== 'all') {
+    if (status === 'cancelled') list = list.filter((b) => b.status === 'cancelled' || b.status === 'shop_cancelled')
+    else list = list.filter((b) => b.status === String(status))
+  }
+  if (date) list = list.filter((b) => b.date === String(date))
 
   // 手机号：优先预约时存的 phone，老数据回查 users
   const needUsers = list.some((b) => !b.phone)
@@ -2778,7 +2795,116 @@ async function adminBookings(payload, user) {
     )
   }
 
-  return ok({ list: rows, total: rows.length })
+  return ok({ list: rows, total: rows.length, counts })
+}
+
+/** 营业额查询允许的最长区间：1 年（366 天，含闰年） */
+const REVENUE_MAX_DAYS = 366
+
+/**
+ * 营业额查询 + 导出数据（管理后台，2026-12-30 新增）
+ *   payload: { start, end }  'YYYY-MM-DD'（北京时间自然日），默认近 30 天，最长 366 天
+ *   返回：区间内订单明细（含用户/手机号）+ 汇总（营业额、退款、净营业额、有效订单数、客单价）
+ *   口径与首页「今日营业额」一致：取消单不计入营业额；净营业额 = 营业额 − 已退款金额
+ *   导出由小程序端把 list 拼成 CSV 后转发/打开
+ */
+async function adminRevenue(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const today = dayKey(now())
+  const end = String((payload && payload.end) || '').trim() || today
+  const start = String((payload && payload.start) || '').trim() || dayKey(now() - 29 * 86400000)
+  const s = dayStart(start)
+  const e0 = dayStart(end)
+  // 严格校验：格式正确且是真实存在的日期（如 2026-02-30 会被 Date 归一化成 3 月，这里拦住）
+  if (!s || !e0 || dayKey(s) !== start || dayKey(e0) !== end) return fail(400, '日期格式不正确，请使用 YYYY-MM-DD')
+  if (s > e0) return fail(400, '开始日期不能晚于结束日期')
+  const days = Math.round((e0 - s) / 86400000) + 1
+  if (days > REVENUE_MAX_DAYS) return fail(400, '查询区间最长 1 年（366 天），请缩短日期范围')
+  const to = e0 + 86400000 - 1
+
+  // 分页拉取区间内订单（每页 1000，最多 20 页 = 2 万条）
+  const PAGE = 1000
+  const MAX_PAGES = 20
+  let all = []
+  let truncated = false
+  let stop = false
+  for (let page = 0; page < MAX_PAGES && !stop; page++) {
+    const res = await db.collection(C.ORDERS)
+      .where({ createdAt: _.gte(s) })
+      .orderBy('createdAt', 'asc')
+      .skip(page * PAGE)
+      .limit(PAGE)
+      .get()
+      .catch(() => ({ data: [] }))
+    const rows = res.data || []
+    for (let i = 0; i < rows.length; i++) {
+      const o = rows[i]
+      if ((o.createdAt || 0) > to) { stop = true; break }
+      all.push(o)
+    }
+    if (rows.length < PAGE) break
+    if (page === MAX_PAGES - 1) truncated = true
+  }
+
+  const valid = all.filter((o) => o.status !== 'cancelled')
+  const refunded = valid.filter((o) => o.refunded)
+  const revenue = round2(sumPrice(valid))
+  const refundAmount = round2(refunded.reduce((sum, o) => sum + Number(o.refundAmount || 0), 0))
+  const orderCount = valid.length
+
+  // 用户信息（昵称 / 手机号）
+  const ids = []
+  valid.forEach((o) => {
+    if (o.userId && ids.indexOf(o.userId) < 0) ids.push(o.userId)
+  })
+  let umap = {}
+  const capped = ids.slice(0, 1000)
+  if (capped.length) {
+    const ur = await db.collection(C.USERS).where({ _id: _.in(capped) }).limit(1000).get().catch(() => ({ data: [] }))
+    ;(ur.data || []).forEach((u) => { umap[u._id] = u })
+  }
+
+  const list = valid
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((o) => {
+      const u = umap[o.userId] || {}
+      return {
+        id: o._id,
+        serviceName: o.serviceName || '洗车服务',
+        carNo: o.carNo || '',
+        nickName: u.nickName || o.nickName || '车主',
+        phone: u.phone || o.phone || '',
+        payMethod: o.payMethod || 'balance',
+        status: o.status || '',
+        statusText: o.status === 'done' ? '已完成' : o.status === 'in_progress' ? '洗车中' : o.status === 'unpaid' ? '待支付' : o.status === 'paid' ? '待开始' : (o.status || ''),
+        price: round2(Number(o.price || 0)),
+        refunded: !!o.refunded,
+        refundAmount: round2(Number(o.refundAmount || 0)),
+        createdAt: o.createdAt || 0,
+        finishedAt: o.finishedAt || 0,
+      }
+    })
+
+  return ok({
+    start,
+    end,
+    days,
+    total: list.length,
+    truncated,
+    summary: {
+      orderCount,
+      revenue,
+      refundCount: refunded.length,
+      refundAmount,
+      netRevenue: round2(revenue - refundAmount),
+      avgTicket: orderCount ? round2(revenue / orderCount) : 0,
+      cancelledCount: all.length - valid.length,
+    },
+    list,
+  })
 }
 
 /**
@@ -3048,7 +3174,7 @@ async function adminSummary(payload, user) {
     db.collection(C.BAYS).limit(50).get(),
     db.collection(C.QUEUE).where({ status: _.in(['waiting', 'called', 'serving']) }).limit(200).get(),
     db.collection(C.USERS).limit(1000).get(),
-    db.collection(C.BOOKINGS).where({ status: _.in(['pending', 'confirmed']) }).limit(500).get().catch(() => ({ data: [] })),
+    db.collection(C.BOOKINGS).where({ status: _.in(['pending', 'confirmed', 'serving']) }).limit(500).get().catch(() => ({ data: [] })),
     db.collection(C.WASH_REMINDERS).where({ status: 'pending' }).limit(200).get().catch(() => ({ data: [] })),
   ])
 
@@ -3120,8 +3246,15 @@ async function adminSummary(payload, user) {
       giftTotal: Math.round(users.reduce((s, u) => s + Number(u.giftBalance || 0), 0) * 100) / 100,
     },
     bookings: {
-      // 待确认数量（员工在预约管理点「确认」后 -1，用户端才变「已确认」）
+      // 待确认（员工点「确认」后 pending → confirmed，但待处理总数不会立刻清零，要走完「确认→开始→完成」）
       pending: (bookingRes.data || []).filter((b) => b.status === 'pending').length,
+      confirmed: (bookingRes.data || []).filter((b) => b.status === 'confirmed').length,
+      serving: (bookingRes.data || []).filter((b) => b.status === 'serving').length,
+      // 待处理总数 = 待确认 + 已确认 + 进行中（管理端角标与「待服务共 N 条」都用这个）
+      active:
+        (bookingRes.data || []).filter((b) => b.status === 'pending').length +
+        (bookingRes.data || []).filter((b) => b.status === 'confirmed').length +
+        (bookingRes.data || []).filter((b) => b.status === 'serving').length,
       total: (bookingRes.data || []).length,
       today: (bookingRes.data || []).filter((b) => b.date === dayKey(t0)).length,
     },
@@ -4098,7 +4231,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.2', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261230.3', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
@@ -4163,6 +4296,8 @@ const ROUTES = {
   'admin.queue.start': auth(adminQueueStart),
   'admin.queue.finish': auth(adminQueueFinish),
   'admin.orders': auth(adminOrders),
+  // 营业额查询 + 导出（2026-12-30）：按日期区间统计营业额与订单明细，最长 1 年
+  'admin.revenue': auth(adminRevenue),
   'admin.bookings': auth(adminBookings),
   'admin.booking.confirm': auth(adminBookingConfirm),
   'admin.booking.cancel': auth(adminBookingCancel),

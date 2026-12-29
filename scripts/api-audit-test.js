@@ -1455,7 +1455,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.2' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261230.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1509,6 +1509,67 @@ async function main() {
   const finishAudit = auditRows().filter((r) => r.action === 'order.finish')
   assert(finishAudit.length >= 1, '店员代完成写审计 order.finish', finishAudit.length)
   currentOpenid = 'oid_user'
+
+  section('【23】营业额查询 admin.revenue + 预约状态计数 counts（2026-12-30）')
+  seed()
+  currentOpenid = 'oid_user'
+  const revDeny = await api.main({ action: 'admin.revenue', payload: {} })
+  assert(revDeny.code === 403, '普通用户不能查营业额（403）', revDeny.code)
+  currentOpenid = 'oid_staff'
+  const rev0 = await api.main({ action: 'admin.revenue', payload: {} })
+  assert(rev0.code === 0 && rev0.data.days === 30 && rev0.data.summary.orderCount === 1 && rev0.data.summary.revenue === 12, 'admin.revenue 默认近 30 天：1 单 12 元', JSON.stringify(rev0.data && rev0.data.summary))
+  const todayK = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+  const revToday = await api.main({ action: 'admin.revenue', payload: { start: todayK, end: todayK } })
+  assert(revToday.code === 0 && revToday.data.days === 1 && revToday.data.summary.orderCount === 1 && revToday.data.list.length === 1, '按单日查询：days=1、返回 1 单明细', JSON.stringify(revToday.data && { days: revToday.data.days, n: revToday.data.list && revToday.data.list.length }))
+  const kOff = (delta) => new Date(Date.now() + 8 * 3600000 + delta * 86400000).toISOString().slice(0, 10)
+  coll('orders').set('o_old', { _id: 'o_old', userId: 'u_user', serviceName: '人工普洗', price: 50, status: 'done', payMethod: 'balance', createdAt: Date.now() - 40 * 86400000 })
+  coll('orders').set('o_ref', { _id: 'o_ref', userId: 'u_user', serviceName: '自助精洗', price: 30, status: 'done', payMethod: 'balance', refunded: true, refundAmount: 30, createdAt: Date.now() - 10 * 86400000 })
+  coll('orders').set('o_cancel', { _id: 'o_cancel', userId: 'u_user', serviceName: '自助精洗', price: 99, status: 'cancelled', payMethod: 'balance', createdAt: Date.now() - 12 * 3600000 })
+  const rev60 = await api.main({ action: 'admin.revenue', payload: { start: kOff(-59), end: todayK } })
+  const s60 = (rev60.data && rev60.data.summary) || {}
+  assert(rev60.code === 0 && s60.orderCount === 3 && s60.revenue === 92 && s60.refundCount === 1 && s60.refundAmount === 30 && s60.netRevenue === 62 && s60.avgTicket === 30.67 && s60.cancelledCount === 1, '60 天汇总：有效 3 单 92 元、退款 30、净额 62、客单 30.67、取消 1', JSON.stringify(s60))
+  assert(rev60.data.list.length === 3 && rev60.data.list.every((o) => o.nickName && o.serviceName && typeof o.price === 'number'), '明细带用户昵称/服务名/金额', JSON.stringify(rev60.data.list && rev60.data.list[0]))
+  assert(!rev60.data.list.some((o) => o.id === 'o_cancel'), '取消单不出现在明细与营业额里')
+  const revLong = await api.main({ action: 'admin.revenue', payload: { start: '2025-01-01', end: '2026-12-31' } })
+  assert(revLong.code === 400 && /1 年/.test(revLong.message || ''), '区间超过 1 年（366 天）被拒（400）', revLong.code + ' ' + revLong.message)
+  const revRev = await api.main({ action: 'admin.revenue', payload: { start: todayK, end: '2026-01-01' } })
+  assert(revRev.code === 400 && /不能晚于/.test(revRev.message || ''), '开始日期晚于结束日期被拒（400）', revRev.code + ' ' + revRev.message)
+  const revBad = await api.main({ action: 'admin.revenue', payload: { start: '2026-02-30', end: todayK } })
+  assert(revBad.code === 400, '不存在的日期（2026-02-30）被拒（400）', revBad.code)
+
+  // 预约状态计数：确认后待处理总数不变（不能第一步就清零），开始/完成逐步流转
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  currentOpenid = 'oid_user'
+  const bkCnt = await api.main({ action: 'booking.create', payload: { items: [{ serviceId: 'svc_self', qty: 1 }], date: '2027-06-01', time: '08:00' } })
+  assert(bkCnt.code === 0, '创建计数测试预约成功', JSON.stringify(bkCnt))
+  currentOpenid = 'oid_staff'
+  const cnt0 = await api.main({ action: 'admin.bookings', payload: {} })
+  assert(cnt0.code === 0 && cnt0.data.counts.pending === 1 && cnt0.data.counts.confirmed === 0 && cnt0.data.counts.serving === 0 && cnt0.data.counts.active === 1, '预约计数：待确认 1、active 1', JSON.stringify(cnt0.data && cnt0.data.counts))
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bkCnt.data._id } })
+  const cnt1 = await api.main({ action: 'admin.bookings', payload: {} })
+  assert(cnt1.data.counts.pending === 0 && cnt1.data.counts.confirmed === 1 && cnt1.data.counts.active === 1, '确认后：待确认 0、已确认 1，待处理总数仍为 1', JSON.stringify(cnt1.data && cnt1.data.counts))
+  await api.main({ action: 'admin.booking.start', payload: { bookingId: bkCnt.data._id } })
+  const cnt2 = await api.main({ action: 'admin.bookings', payload: {} })
+  assert(cnt2.data.counts.confirmed === 0 && cnt2.data.counts.serving === 1 && cnt2.data.counts.active === 1, '开始后：进行中 1，待处理总数仍为 1', JSON.stringify(cnt2.data && cnt2.data.counts))
+  const sm2 = await api.main({ action: 'admin.summary', payload: {} })
+  assert(sm2.code === 0 && sm2.data.bookings.active === 1 && sm2.data.bookings.serving === 1, 'admin.summary.bookings：active=1、serving=1（首页角标不再在确认时清零）', JSON.stringify(sm2.data && sm2.data.bookings))
+  // 另一条预约门店取消 → 计入已取消计数，不占待处理总数
+  coll('users').set('u_other', { _id: 'u_other', _openid: 'oid_other', nickName: '其他用户', role: '', phone: '13800002222', balance: 0, createdAt: Date.now() })
+  currentOpenid = 'oid_other'
+  const bk2 = await api.main({ action: 'booking.create', payload: { items: [{ serviceId: 'svc_self', qty: 1 }], date: '2027-06-02', time: '08:00' } })
+  assert(bk2.code === 0, '另一用户创建预约成功（用于取消计数）', JSON.stringify(bk2))
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bk2.data._id } })
+  const cnt3 = await api.main({ action: 'admin.bookings', payload: {} })
+  assert(cnt3.data.counts.cancelled === 1 && cnt3.data.counts.active === 1, '门店取消 1 条：cancelled=1 且不计入 active', JSON.stringify(cnt3.data && cnt3.data.counts))
+  const cancelTab = await api.main({ action: 'admin.bookings', payload: { status: 'cancelled' } })
+  assert(cancelTab.data.total === 1 && cancelTab.data.list[0].status === 'shop_cancelled', '「已取消」筛选包含门店取消 shop_cancelled')
+  // 完成预约 → 进行中 -1、已完成 +1、active 归 0
+  currentOpenid = 'oid_owner'
+  const finBk = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bkCnt.data._id, items: [{ serviceId: 'svc_self', qty: 1 }], cashAmount: 0 } })
+  assert(finBk.code === 0 && finBk.data.status === 'done', '预约完成成功（余额扣 12）', JSON.stringify(finBk))
+  const cnt4 = await api.main({ action: 'admin.bookings', payload: {} })
+  assert(cnt4.data.counts.serving === 0 && cnt4.data.counts.done === 1 && cnt4.data.counts.active === 0, '完成后：进行中 0、已完成 1、待处理总数 0', JSON.stringify(cnt4.data && cnt4.data.counts))
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

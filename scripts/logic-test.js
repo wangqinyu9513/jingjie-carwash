@@ -957,6 +957,71 @@ assertEqual(store.getServices().find((x) => x.id === rich.id).descBlocks.length,
   store.reset()
 }
 
+console.log('\n【14】营业额查询 + 预约状态计数（2026-12-30）')
+store.reset()
+// 预约计数：待确认/已确认/进行中各自计数，active = 三者之和；已取消含门店取消
+{
+  const dbu = store.read()
+  dbu.users.u_demo_001.phone = '13800001111'
+  store.write(dbu)
+  const b0 = store.adminBookings({})
+  assertEqual(b0.counts.confirmed, 1, '演示数据 1 条已确认预约')
+  assertEqual(b0.counts.pending, 0, '演示数据无待确认预约')
+  assertEqual(b0.counts.active, b0.counts.pending + b0.counts.confirmed + b0.counts.serving, '待处理总数 = 待确认 + 已确认 + 进行中')
+  const nb = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-05-01', time: '08:00' })
+  const b1 = store.adminBookings({})
+  assertEqual(b1.counts.pending, 1, '新建预约后待确认 +1')
+  assertEqual(b1.counts.active, 2, '待处理总数变为 2')
+  store.adminBookingConfirm(nb.id)
+  const b2 = store.adminBookings({})
+  assertEqual(b2.counts.pending, 0, '确认后待确认 -1')
+  assertEqual(b2.counts.confirmed, 2, '确认后已确认 +1')
+  assertEqual(b2.counts.active, 2, '确认后待处理总数不变（不会在第一步就清零）')
+  store.adminBookingStart(nb.id)
+  const b3 = store.adminBookings({})
+  assertEqual(b3.counts.confirmed, 1, '开始后已确认 -1')
+  assertEqual(b3.counts.serving, 1, '开始后进行中 +1')
+  assertEqual(b3.counts.active, 2, '开始后待处理总数仍为 2')
+  const nb2 = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-05-02', time: '08:00' })
+  store.adminBookingCancel(nb2.id)
+  const b4 = store.adminBookings({})
+  assertEqual(b4.counts.cancelled, 1, '门店取消计入已取消计数')
+  assertEqual(b4.counts.pending, 0, '门店取消后待确认为 0')
+  assertEqual(b4.counts.active, 2, '取消单不计入待处理总数')
+  const c1 = store.adminBookings({ status: 'cancelled' })
+  assertEqual(c1.total, 1, '已取消筛选能查到 shop_cancelled 预约')
+  const s1 = store.adminSummary()
+  assertEqual(s1.bookings.active, 2, 'adminSummary.bookings.active = 待确认 + 已确认 + 进行中')
+  assertEqual(s1.bookings.serving, 1, 'adminSummary.bookings.serving 单独计数')
+}
+
+// 营业额查询：默认近 30 天（先重置，避免上面预约开始生成的订单影响口径）
+store.reset()
+{
+  const r0 = store.adminRevenue({})
+  assertEqual(r0.days, 30, '默认查询近 30 天')
+  assertEqual(r0.summary.orderCount, 3, '演示数据 3 笔有效订单')
+  assertEqual(r0.summary.revenue, 140, '营业额 = 12 + 39 + 89 = 140')
+  assertEqual(r0.summary.avgTicket, 46.67, '客单价 140 / 3 = 46.67')
+  assertEqual(r0.summary.netRevenue, 140, '未退款时净营业额 = 营业额')
+  assertEqual(r0.list.length, 3, '明细返回 3 单')
+  expectThrow(() => store.adminRevenue({ start: '2025-01-01', end: '2026-12-31' }), 'DATE_RANGE_TOO_LONG', '超过 1 年（366 天）被拒')
+  expectThrow(() => store.adminRevenue({ start: '2026-12-30', end: '2026-12-01' }), 'DATE_INVALID', '开始日期晚于结束日期被拒')
+  expectThrow(() => store.adminRevenue({ start: '2026/12/01', end: '2026-12-30' }), 'DATE_INVALID', '日期格式错误被拒')
+  // 退款：净营业额扣减退款金额
+  const dbR = store.read()
+  const rf = dbR.orders.find((o) => o.id === 'JJDEMO0002')
+  rf.refunded = true
+  rf.refundAmount = 39
+  store.write(dbR)
+  const r1 = store.adminRevenue({})
+  assertEqual(r1.summary.revenue, 140, '退款不改营业总额（毛额）')
+  assertEqual(r1.summary.refundCount, 1, '退款笔数 1')
+  assertEqual(r1.summary.refundAmount, 39, '退款金额 39')
+  assertEqual(r1.summary.netRevenue, 101, '净营业额 = 140 - 39 = 101')
+}
+store.reset()
+
 /* ------------------ 5. 汇总 ------------------ */
 console.log('\n' + '='.repeat(52))
 console.log(`通过 ${pass} 项，失败 ${fail} 项`)
