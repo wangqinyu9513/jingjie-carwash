@@ -1,4 +1,4 @@
-<view class="home page-wrap page-wrap--tabbar">
+<view class="home page-wrap page-wrap--tabbar" style="{{pageH ? 'height:' + pageH + 'px;' : ''}}">
 
   <!-- ============ hero：绿色渐变头图 + 定位 + 插画 + 滚动公告 ============ -->
   <view class="hv">

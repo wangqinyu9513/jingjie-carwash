@@ -1468,8 +1468,28 @@ function bookingSlots(date) {
 
 function createBooking(p) {
   const db = read()
-  const service = db.services.find((s) => s.id === p.serviceId && s.status === 'on' && !s.deleted)
-  if (!service) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
+  // 2026-12-29 晚：支持一次预约多个服务项目（左分类 + 右加号选购），兼容旧版单 serviceId
+  const rawItems = Array.isArray(p.items) && p.items.length
+    ? p.items
+    : (p.serviceId ? [{ serviceId: p.serviceId, qty: 1 }] : [])
+  if (!rawItems.length) fail('PARAM', '请先添加预约服务项目')
+  const list = []
+  for (const it of rawItems) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = db.services.find((s) => s.id === id && s.status === 'on' && !s.deleted)
+    if (!svc) fail('SERVICE_NOT_FOUND', '服务项目不存在或已下架')
+    list.push({
+      serviceId: svc.id,
+      name: svc.name,
+      price: Number(svc.price) || 0,
+      duration: Number(svc.duration) || 0,
+      qty,
+    })
+  }
+  const amount = Math.round(list.reduce((sum, x) => sum + x.price * x.qty, 0) * 100) / 100
+  const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
+  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
   const u = db.users[p.userId] || {}
   if (!String(u.phone || '').trim()) fail('PHONE_REQUIRED', '预约需要先绑定手机号')
   // 到店日期必须存具体日期（YYYY-MM-DD）：不再存「今天/明天/周X」文案（2026-12-28）
@@ -1493,8 +1513,11 @@ function createBooking(p) {
     // 预约号：13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长，可直接把前缀换成 JJ 当订单号用
     no: makeNo('YY'),
     userId: p.userId,
-    serviceId: service.id,
-    serviceName: service.name,
+    serviceId: list[0].serviceId,
+    serviceName,
+    items: list,
+    amount,
+    duration,
     bayId: p.bayId || '',
     bayName: p.bayName || '门店安排',
     date: p.date,
@@ -1690,21 +1713,17 @@ const DEFAULT_RECHARGE_PLANS = [
   { amount: 2000, gift: 500 },
 ]
 
-/** 规整充值档位：金额 10~5000、赠送 0~本金、金额不可重复、最多 9 档；返回 null = 有非法项 */
+/** 规整充值档位（全部由店主自定义，仅防非法数值）：充值金额 > 0、赠送金额 >= 0 */
 function sanitizeRechargePlans(list) {
-  if (!Array.isArray(list) || !list.length) return null
+  if (!Array.isArray(list) || !list.length || list.length > 200) return null
   const out = []
-  const seen = {}
   for (const raw of list) {
     const amount = Math.round(Number(raw && raw.amount) * 100) / 100
     const gift = Math.round(Number(raw && raw.gift) * 100) / 100
-    if (!Number.isFinite(amount) || amount < 10 || amount > 5000) return null
-    if (!Number.isFinite(gift) || gift < 0 || gift > amount) return null
-    if (seen[amount]) return null
-    seen[amount] = 1
+    if (!Number.isFinite(amount) || amount <= 0) return null
+    if (!Number.isFinite(gift) || gift < 0) return null
     out.push({ amount, gift })
   }
-  if (out.length > 9) return null
   return out.sort((a, b) => a.amount - b.amount)
 }
 
@@ -1737,9 +1756,8 @@ function adminRechargePlans() {
 /** 门店管理端：保存充值档位（本地演示版，仅校验后写入本机数据） */
 function saveRechargePlans(plans) {
   if (!Array.isArray(plans) || !plans.length) fail('PLANS_INVALID', '至少设置 1 个充值档位')
-  if (plans.length > 9) fail('PLANS_INVALID', '最多设置 9 个充值档位')
   const clean = sanitizeRechargePlans(plans)
-  if (!clean) fail('PLANS_INVALID', '金额需在 10~5000 元之间、赠送不超过本金、金额不能重复')
+  if (!clean) fail('PLANS_INVALID', '充值金额需大于 0，赠送金额不能为负数')
   const db = read()
   if (!db.shop) db.shop = {}
   db.shop.rechargePlans = clean

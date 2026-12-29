@@ -57,7 +57,8 @@
 }
 .bk-tag--ok { background: rgba(121, 147, 61, 0.10); color: #79933D; }
 .bk-tag--muted { background: #FFFFFF; color: #98A49C; }
-.bk-card__service { font-size: 26rpx; color: #5F6C63; margin-top: 12rpx; }
+.bk-card__service { font-size: 26rpx; color: #5F6C63; margin-top: 12rpx; align-items: baseline; }
+.bk-card__amount { flex-shrink: 0; margin-left: 16rpx; font-size: 28rpx; font-weight: 700; color: #B4661F; }
 .bk-card__row {
   display: flex;
   align-items: center;

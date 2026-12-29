@@ -2,12 +2,27 @@ const db = require('../../utils/db')
 const auth = require('../../utils/auth')
 const util = require('../../utils/util')
 
+const CATEGORIES = [
+  { key: 'car', label: '汽车服务' },
+  { key: 'moto', label: '摩托车服务' },
+  { key: 'other', label: '其他服务' },
+]
+
 Page({
   data: {
+    categories: CATEGORIES,
+    activeCat: 'car',
+    activeLabel: '汽车服务',
     services: [],
-    // 预约项目按车型分组：[{ key:'car', label:'汽车', items:[…] }, { key:'moto', label:'摩托车', items:[…] }]
-    serviceGroups: [],
-    serviceId: '',
+    items: [],
+    cart: {},
+    catBadges: { car: 0, moto: 0, other: 0 },
+    selected: [],
+    totalText: '0.00',
+    totalQty: 0,
+
+    // 时间选择弹层（点「确认预约」后弹出，点「完成」才提交）
+    showTime: false,
     days: [],
     dateValue: '',
     slots: [],
@@ -20,30 +35,133 @@ Page({
     submitting: false,
   },
 
-  onLoad(options) {
-    this.presetServiceId = options.serviceId || ''
+  onLoad() {
     const days = util.nextDays(7)
-    this.setData({
-      days,
-      dateValue: days[0].value,
-      timeValue: '',
-    })
+    this.setData({ days, dateValue: days[0].value, timeValue: '' })
     this.loadSlots(days[0].value)
     this.load()
   },
 
   onShow() {
-    // 从「我的」绑定车牌后返回本页：重新拉一次车牌；时段余量也刷新（有人取消/新增预约后要更新置灰）
+    // 从「我的」绑定车牌后返回本页：重新拉一次车牌；时段余量也刷新
     if (this.inited) {
       this.loadPlates()
       this.loadSlots(this.data.dateValue)
     }
   },
 
+  /** 分类归并：管理端已支持 汽车服务 / 摩托车服务 / 其他服务 */
+  categoryOf(s) {
+    const raw = String(s && (s.category || s.categoryName || '')).toLowerCase()
+    const text = String((s && s.name) || '')
+    if (raw === 'moto' || raw === 'motorcycle' || /摩托|机车/.test(text)) return 'moto'
+    if (raw === 'other' || raw === '其他' || s.category === 'addon') return 'other'
+    return 'car'
+  },
+
+  async load() {
+    const userId = auth.userId() || 'u_demo_001'
+    try {
+      const [catalog, profile] = await Promise.all([db.getCatalog(), db.getProfile(userId)])
+      const services = (catalog.services || []).filter((s) => s.status !== 'off' && !s.deleted)
+      const plates = (profile && profile.plates) || []
+      this.setData({
+        services,
+        plates,
+        phone: (profile && profile.phone) || '',
+        carNo: (profile && profile.carNo) || plates[0] || '',
+      }, () => {
+        this.inited = true
+        this.refreshCatalog()
+        this.refreshSubmitState()
+      })
+    } catch (e) {
+      util.toast(e.message || '加载失败')
+    }
+  },
+
+  async loadPlates() {
+    try {
+      const userId = auth.userId() || 'u_demo_001'
+      const profile = await db.getProfile(userId)
+      const plates = (profile && profile.plates) || []
+      const current = this.data.carNo
+      const carNo = current && plates.indexOf(current) >= 0
+        ? current
+        : (profile && profile.carNo) || plates[0] || ''
+      const phone = (profile && profile.phone) || ''
+      this.setData({ plates, carNo, phone }, () => this.refreshSubmitState())
+    } catch (e) {
+      // 车牌加载失败不打断预约页其余内容
+    }
+  },
+
+  /** 按当前分类刷新右侧服务项目 */
+  refreshCatalog() {
+    const { services, activeCat } = this.data
+    const items = services.filter((s) => this.categoryOf(s) === activeCat)
+    const label = (CATEGORIES.find((c) => c.key === activeCat) || CATEGORIES[0]).label
+    this.setData({ items, activeLabel: label })
+  },
+
+  /** 切换左侧分类 */
+  onCat(e) {
+    const key = e.currentTarget.dataset.key
+    if (key === this.data.activeCat) return
+    this.setData({ activeCat: key }, () => this.refreshCatalog())
+  },
+
+  /** 加号添加服务 */
+  onPlus(e) {
+    const id = e.currentTarget.dataset.id
+    const cart = Object.assign({}, this.data.cart)
+    cart[id] = Math.min(20, (Number(cart[id]) || 0) + 1)
+    this.setData({ cart }, () => this.refreshCart())
+  },
+
+  /** 减号减少服务 */
+  onMinus(e) {
+    const id = e.currentTarget.dataset.id
+    const cart = Object.assign({}, this.data.cart)
+    const n = (Number(cart[id]) || 0) - 1
+    if (n > 0) cart[id] = n
+    else delete cart[id]
+    this.setData({ cart }, () => this.refreshCart())
+  },
+
+  /** 从 cart 计算已选清单、合计金额、分类角标 */
+  refreshCart() {
+    const { services, cart } = this.data
+    const selected = []
+    const catBadges = { car: 0, moto: 0, other: 0 }
+    let total = 0
+    let totalQty = 0
+    services.forEach((s) => {
+      const qty = Number(cart[s.id]) || 0
+      if (qty <= 0) return
+      const price = Number(s.price) || 0
+      total += price * qty
+      totalQty += qty
+      catBadges[this.categoryOf(s)] += qty
+      selected.push({
+        id: s.id,
+        name: s.name,
+        price,
+        qty,
+        subtotalText: util.money(price * qty),
+      })
+    })
+    this.setData({
+      selected,
+      catBadges,
+      totalQty,
+      totalText: util.money(total),
+    }, () => this.refreshSubmitState())
+  },
+
   /**
-   * 拉取某日期各时段的可约情况（2026-12-28 起与云端 booking.slots 一致）：
+   * 拉取某日期各时段的可约情况（与云端 booking.slots 一致）：
    *   每个预约占「开始后 1 小时」窗口，窗口内最多 3 单（= 3 个工位）；满了的时段置灰不可选
-   *   拉取失败时降级为全部可选，不阻塞预约页其它内容
    */
   async loadSlots(dateValue) {
     const base = util.timeSlots()
@@ -69,73 +187,27 @@ Page({
     this.setData({ slots, timeValue }, () => this.refreshSubmitState())
   },
 
-  async loadPlates() {
-    try {
-      const userId = auth.userId() || 'u_demo_001'
-      const profile = await db.getProfile(userId)
-      const plates = (profile && profile.plates) || []
-      const current = this.data.carNo
-      const carNo = current && plates.indexOf(current) >= 0
-        ? current
-        : (profile && profile.carNo) || plates[0] || ''
-      // 手机号也要刷新：从登录页绑定手机号返回本页时 phone 不能还是旧值（否则以为没绑、又拦不住）
-      const phone = (profile && profile.phone) || ''
-      this.setData({ plates, carNo, phone }, () => this.refreshSubmitState())
-    } catch (e) {
-      // 车牌加载失败不打断预约页其余内容
-    }
-  },
-
-  async load() {
-    const userId = auth.userId() || 'u_demo_001'
-    try {
-      const [catalog, profile] = await Promise.all([db.getCatalog(), db.getProfile(userId)])
-      const services = catalog.services || []
-      const plates = (profile && profile.plates) || []
-      const preselected = services.find((s) => s.id === this.presetServiceId)
-      // 按车型分组（某组没有项目就不显示，例如门店还没上架摩托车项目）
-      const serviceGroups = [
-        { key: 'car', label: '汽车', items: services.filter((s) => this.categoryOf(s) === 'car') },
-        { key: 'moto', label: '摩托车', items: services.filter((s) => this.categoryOf(s) === 'moto') },
-      ].filter((g) => g.items.length)
-      const firstId = serviceGroups.length ? serviceGroups[0].items[0].id : ''
-      this.setData(
-        {
-          services,
-          serviceGroups,
-          plates,
-          phone: (profile && profile.phone) || '',
-          serviceId: preselected ? preselected.id : firstId,
-          carNo: (profile && profile.carNo) || plates[0] || '',
-        },
-        () => {
-          this.inited = true
-          this.refreshSubmitState()
-        }
-      )
-    } catch (e) {
-      util.toast(e.message || '加载失败')
-    }
-  },
-
   refreshSubmitState() {
-    const { serviceId, dateValue, timeValue, carNo, submitting } = this.data
+    const { totalQty, dateValue, timeValue, carNo, submitting } = this.data
     this.setData({
-      canSubmit: !!serviceId && !!dateValue && !!timeValue && carNo.length >= 5 && !submitting,
+      canSubmit: totalQty > 0 && !!dateValue && !!timeValue && carNo.length >= 5 && !submitting,
     })
   },
 
-  /** 分类归并（与服务页一致）：摩托车相关 → moto；其余（含旧数据的 self/manual/addon）→ 汽车 */
-  categoryOf(s) {
-    const raw = String(s && (s.category || s.categoryName || '')).toLowerCase()
-    const text = String((s && s.name) || '')
-    if (raw === 'moto' || raw === 'motorcycle' || /摩托|机车/.test(text)) return 'moto'
-    return 'car'
+  /** 底部「确认预约」：打开时间选择弹层（此时还不提交订单） */
+  onOpenTime() {
+    if (!this.data.totalQty) {
+      util.toast('请先添加服务项目')
+      return
+    }
+    this.setData({ showTime: true }, () => this.loadSlots(this.data.dateValue))
   },
 
-  onService(e) {
-    this.setData({ serviceId: e.currentTarget.dataset.id }, () => this.refreshSubmitState())
+  onCloseTime() {
+    this.setData({ showTime: false })
   },
+
+  noop() {},
 
   onDate(e) {
     const value = e.currentTarget.dataset.value
@@ -175,19 +247,19 @@ Page({
     if (yes) wx.navigateTo({ url: '/pages/login/login' })
   },
 
-  async onSubmit() {
+  /** 时间弹层点「完成」：此时才提交预约订单，店主端收到预约提示 */
+  async onConfirmBooking() {
     if (!this.data.plates.length) {
       util.toast('请先在「我的」绑定车牌')
       return
     }
     if (!this.data.canSubmit) {
-      util.toast('请选择项目、日期、时段和车牌')
+      util.toast('请选择服务项目、到店时段和车牌')
       return
     }
     const logged = await auth.requireLogin('预约需要先登录')
     if (!logged) return
 
-    // 预约需要手机号：门店需要能联系到用户
     if (!String(this.data.phone || '').trim()) {
       await this.goBindPhone()
       return
@@ -196,16 +268,15 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     this.setData({ submitting: true })
     try {
-      // 预约日期存具体日期（YYYY-MM-DD），不再存「今天 / 明天 / 周X」文案（2026-12-28）
       await db.createBooking({
         userId,
-        serviceId: this.data.serviceId,
+        items: this.data.selected.map((x) => ({ serviceId: x.id, qty: x.qty })),
         date: this.data.dateValue,
         time: this.data.timeValue,
         carNo: this.data.carNo,
         remark: this.data.remark,
       })
-
+      this.setData({ submitting: false, showTime: false })
       wx.showToast({ title: '预约成功', icon: 'success' })
       setTimeout(() => {
         const app = getApp()
@@ -219,7 +290,6 @@ Page({
         await this.goBindPhone()
         return
       }
-      // 时段刚被约满 / 重复预约：刷新一下时段置灰状态
       if (/约满|已有预约/.test(msg)) this.loadSlots(this.data.dateValue)
       util.toast(msg)
     }

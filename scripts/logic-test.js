@@ -230,9 +230,16 @@ assertEqual(store.getGift(300), 50, '自定义档位：充 300 送 50')
 assertEqual(store.getGift(800), 150, '自定义档位：充 800 送 150')
 assertEqual(store.getGift(100), 0, '低于最低档位不赠送')
 assert(store.adminRechargePlans().length === 2, 'adminRechargePlans 返回已保存档位')
-expectThrow(() => store.saveRechargePlans([{ amount: 5, gift: 0 }]), 'PLANS_INVALID', '低于 10 元的档位被拒')
-expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: 200 }]), 'PLANS_INVALID', '赠送超过本金的档位被拒')
-expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: 0 }, { amount: 100, gift: 10 }]), 'PLANS_INVALID', '金额重复的档位被拒')
+// 2026-12-29 晚：全部由店主自定义，不再限 10~5000、赠送不超本金、金额不可重复、最多 9 档
+const freePlans = store.saveRechargePlans([
+  { amount: 5, gift: 0 },
+  { amount: 100, gift: 200 },
+  { amount: 100, gift: 10 },
+  { amount: 8888, gift: 999 },
+])
+assert(freePlans.length === 4 && freePlans[0].amount === 5 && freePlans[3].amount === 8888, '自定义档位：小额、赠送超本金、金额重复、大额均允许')
+expectThrow(() => store.saveRechargePlans([{ amount: 0, gift: 0 }]), 'PLANS_INVALID', '充值金额为 0 被拒')
+expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: -1 }]), 'PLANS_INVALID', '赠送金额为负被拒')
 expectThrow(() => store.saveRechargePlans([]), 'PLANS_INVALID', '空档位被拒')
 // 恢复默认档位，避免影响后续「充 500 送 80」等用例
 store.saveRechargePlans([
@@ -826,6 +833,24 @@ store.reset()
   expectThrow(() => store.gateFinish({ userId: 'u_ck', bayId: 'bay_3', payMethod: 'wxpay' }), 'PAY_NOT_CONFIGURED', '本地演示微信支付不可用')
   store.gateFinish({ userId: 'u_ck', bayId: 'bay_3' })
   expectThrow(() => store.gateCheckout({ userId: 'u_ck', bayId: 'bay_3' }), 'NO_ACTIVE', '结束后 gateCheckout 被拒')
+
+console.log('\n【12】多服务项目预约与金额合计（左分类 + 右加号）')
+store.upsertUser({ id: 'u_demo_001', phone: '13800001111' })
+const multi = store.createBooking({
+  userId: 'u_demo_001',
+  items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
+  date: '2026-12-31',
+  time: '11:00',
+  carNo: '苏A12345',
+})
+const pSelf = store.getServices().find((x) => x.id === 'svc_self')
+const pManual = store.getServices().find((x) => x.id === 'svc_manual_basic')
+assertEqual(multi.items.length, 2, '支持一次预约多个服务项目')
+assertEqual(multi.amount, Math.round((pSelf.price * 2 + pManual.price) * 100) / 100, '合计金额 = 各项单价 × 数量之和')
+assertEqual(multi.duration, pSelf.duration * 2 + pManual.duration, '合计时长 = 各项时长 × 数量之和')
+assert(/×2/.test(multi.serviceName) && /\+/.test(multi.serviceName), 'serviceName 拼接多项并标出数量')
+assertEqual(multi.status, 'pending', '提交后为待门店确认')
+expectThrow(() => store.createBooking({ userId: 'u_demo_001', items: [], date: '2026-12-31', time: '12:00' }), 'PARAM', '未添加服务项目被拒')
 
   Date.now = realNow
   store.reset()

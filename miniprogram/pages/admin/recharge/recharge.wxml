@@ -1,7 +1,7 @@
 <view class="page-wrap" wx:if="{{ready}}">
 
   <view class="tip">
-    这里设置用户「储值充值」页的固定充值档位（充值金额 + 赠送金额）。用户端只能点选这里设置的档位，不能自定义金额；保存后立即生效。
+    这里设置用户「储值充值」页的固定充值档位（充值金额 + 赠送金额）。金额、赠送与档位数量全部由店主自定义，不设上限；用户端只能点选这里设置的档位，保存后立即生效。
   </view>
   <view class="tip tip--warn" wx:if="{{!canEdit}}">店员仅可查看充值档位，新增/修改/删除需店主（owner）</view>
 
@@ -9,7 +9,7 @@
   <view class="card rcard">
     <view class="rcard__head">
       <text class="rcard__title">充值档位</text>
-      <text class="rcard__count">{{plans.length}} / 9 档</text>
+      <text class="rcard__count">{{plans.length}} 档</text>
     </view>
 
     <view class="rrow" wx:for="{{plans}}" wx:key="key">
@@ -52,7 +52,7 @@
       <text>还没有充值档位，点下面「+ 添加档位」</text>
     </view>
 
-    <view class="radd" wx:if="{{canEdit && plans.length < 9}}" bindtap="onAdd">+ 添加档位</view>
+    <view class="radd" wx:if="{{canEdit}}" bindtap="onAdd">+ 添加档位</view>
   </view>
 
   <!-- 用户端效果预览 -->

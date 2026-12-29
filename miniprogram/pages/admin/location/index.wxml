@@ -1,0 +1,51 @@
+<view class="page-wrap loc-page">
+
+  <view class="tip">
+    在地图上直接点选门店所在位置，不需要手填经纬度；确认后自动回填门店地址和位置名称。
+  </view>
+
+  <view class="map-box">
+    <map
+      id="shopMap"
+      class="map"
+      latitude="{{latitude}}"
+      longitude="{{longitude}}"
+      scale="{{scale}}"
+      markers="{{markers}}"
+      bindtap="onMapTap"
+    ></map>
+    <view class="map__hint">点一下地图上的位置即可选中</view>
+  </view>
+
+  <view class="card loc-form">
+    <view class="row row--between loc-form__head">
+      <view class="loc-form__title">已选位置</view>
+      <view class="mini-btn mini-btn--primary" bindtap="onLocate">定位到当前位置</view>
+    </view>
+    <view class="field">
+      <text class="field__label">位置名称</text>
+      <input
+        class="field__input"
+        value="{{name}}"
+        placeholder="例如：净界自助洗车(城东店)"
+        maxlength="60"
+        bindinput="onName"
+      />
+    </view>
+    <view class="field" style="margin-bottom: 0">
+      <text class="field__label">门店详细地址</text>
+      <input
+        class="field__input"
+        value="{{address}}"
+        placeholder="例如：深圳市南山区科技园路 18 号"
+        maxlength="80"
+        bindinput="onAddress"
+      />
+    </view>
+  </view>
+
+  <view class="loc-save">
+    <view class="btn-primary loc-save__btn" bindtap="onConfirm">确认使用此位置</view>
+  </view>
+
+</view>

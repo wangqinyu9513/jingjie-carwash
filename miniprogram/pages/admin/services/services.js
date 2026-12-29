@@ -2,7 +2,7 @@ const db = require('../../../utils/db')
 const staff = require('../../../utils/staff')
 const util = require('../../../utils/util')
 
-const CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
+const CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', other: '其他服务', self: '汽车服务', manual: '汽车服务', addon: '其他服务' }
 
 Page({
   data: {
@@ -35,6 +35,7 @@ Page({
     categories: [
       { value: 'car', label: '汽车服务' },
       { value: 'moto', label: '摩托车服务' },
+      { value: 'other', label: '其他服务' },
     ],
   },
 

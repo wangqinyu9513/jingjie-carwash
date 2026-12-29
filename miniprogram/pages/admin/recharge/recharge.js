@@ -76,7 +76,7 @@ Page({
   },
 
   onAdd() {
-    if (!this.data.canEdit || this.data.plans.length >= 9) return
+    if (!this.data.canEdit) return
     const plans = this.data.plans.concat([{ key: nextKey(), amount: '', gift: '0' }])
     this.setData({ plans }, () => this.refreshPreview())
   },
@@ -96,26 +96,20 @@ Page({
       util.toast('至少设置 1 个充值档位')
       return
     }
-    // 先在本地把每档校验清楚，避免保存后才发现哪一档不对
+    // 金额与赠送全部由店主自定义：只校验充值金额 > 0、赠送金额 >= 0
     const plans = []
-    const seen = {}
     for (let i = 0; i < raw.length; i++) {
       const no = i + 1
       const amount = Math.round(Number(String(raw[i].amount || '').trim()) * 100) / 100
       const gift = Math.round(Number(String(raw[i].gift || '').trim() || 0) * 100) / 100
-      if (!Number.isFinite(amount) || amount < 10 || amount > 5000) {
-        util.toast(`第 ${no} 档：充值金额需在 10~5000 元之间`)
+      if (!Number.isFinite(amount) || amount <= 0) {
+        util.toast(`第 ${no} 档：请填写大于 0 的充值金额`)
         return
       }
-      if (!Number.isFinite(gift) || gift < 0 || gift > amount) {
-        util.toast(`第 ${no} 档：赠送金额需在 0~${amount} 元之间`)
+      if (!Number.isFinite(gift) || gift < 0) {
+        util.toast(`第 ${no} 档：赠送金额不能为负数`)
         return
       }
-      if (seen[amount]) {
-        util.toast(`第 ${no} 档：充值金额 ¥${amount} 与前面档位重复`)
-        return
-      }
-      seen[amount] = 1
       plans.push({ amount, gift })
     }
 

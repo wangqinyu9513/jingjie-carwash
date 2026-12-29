@@ -8,17 +8,25 @@
 .home {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* 真机一屏显示，不上下滑动：高度锁死为一屏，底部预留自定义 tabBar 152rpx */
+  height: 100vh;
+  min-height: 0;
   box-sizing: border-box;
   padding: 0 0 152rpx;
+  overflow: hidden;
 }
+/* 覆盖 app.wxss 的 .page-wrap--tabbar（200rpx + safe-area）：本页 tabBar 实测 152rpx，
+   真机上若全局规则生效会把内容多顶高 50+px，导致「必须上滑才能看全 / 收费说明被 tabBar 压住」 */
+.home.page-wrap--tabbar { padding-bottom: 152rpx; }
+/* 只压缩顶部 hero，其余块保持既定尺寸，不被 flex 挤压 */
+.notice-bar, .member, .grid, .bays-card, .fee-tip { flex-shrink: 0; }
 
-/* ================= 1. hero（2026-12-29 晚：加高 388 → 480rpx，并可随屏高拉伸填满空白） ================= */
+/* ================= 1. hero（2026-12-29 晚 8：作为唯一弹性块，空间不足时先压缩顶部图片） ================= */
 .hv {
   position: relative;
   flex: 1 1 auto;
-  height: 480rpx;
-  min-height: 440rpx;
+  height: 420rpx;
+  min-height: 0;
   overflow: hidden;
   background:
     radial-gradient(420rpx 320rpx at 78% 30%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
@@ -460,7 +468,7 @@
 
 /* ================= 7. 矮屏（如 375×667）压缩：保证首页一屏不滚动 ================= */
 @media (max-height: 720px) {
-  .hv { height: 358rpx; min-height: 358rpx; }
+  .hv { height: 340rpx; min-height: 0; }
   .hv__top { padding-top: 40rpx; }
   .hv__copy { margin-top: 14rpx; }
   .hv__copy-title { font-size: 40rpx; }

@@ -1259,15 +1259,18 @@ async function main() {
   const rpAdminGet = await api.main({ action: 'admin.recharge.plans', payload: {} })
   assert(rpAdminGet.code === 0 && rpAdminGet.data.plans.length === 3, '管理端读到新档位')
 
-  const rpLow = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 5, gift: 0 }] } })
-  assert(rpLow.code === 400, '充值金额低于 10 元被拒（400）', rpLow.code + ' ' + rpLow.message)
-  const rpGiftTooMuch = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 300 }] } })
-  assert(rpGiftTooMuch.code === 400, '赠送金额超过充值本金被拒（400）', rpGiftTooMuch.code + ' ' + rpGiftTooMuch.message)
-  const rpDup = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 0 }, { amount: 100, gift: 10 }] } })
-  assert(rpDup.code === 400 && /重复/.test(rpDup.message || ''), '档位金额重复被拒（400）', rpDup.code + ' ' + rpDup.message)
+  // 2026-12-29 晚：金额/赠送/档数全部由店主自定义，去掉所有区间与重复限制
+  const rpFree = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 5, gift: 0 }, { amount: 100, gift: 200 }, { amount: 100, gift: 10 }, { amount: 8888, gift: 999 }] } })
+  assert(rpFree.code === 0 && rpFree.data.plans.length === 4 && rpFree.data.plans[0].amount === 5 && rpFree.data.plans[3].amount === 8888, '自定义：小额、赠送超本金、重复金额、大额档位均允许', JSON.stringify(rpFree.data))
+  const rpZero = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 0, gift: 0 }] } })
+  assert(rpZero.code === 400, '充值金额为 0 被拒（400）', rpZero.code + ' ' + rpZero.message)
+  const rpNeg = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: -1 }] } })
+  assert(rpNeg.code === 400, '赠送金额为负被拒（400）', rpNeg.code + ' ' + rpNeg.message)
   const rpEmpty = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [] } })
   assert(rpEmpty.code === 400, '一个档位都不留被拒（400）', rpEmpty.code)
-  assert(coll('settings').get('recharge_plans').plans.length === 3, '被拒的非法档位不覆盖已保存配置')
+  // 恢复 3 档，避免影响后续用例
+  await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 20 }, { amount: 100, gift: 0 }, { amount: 500, gift: 88 }] } })
+  assert(coll('settings').get('recharge_plans').plans.length === 3, '非法档位不覆盖已保存配置')
 
   /* ========== 【20】门店手动开门（2026-12-29：工位管理「开门」按钮，店主/店员控制门禁，不计费） ========== */
   section('【20】门店手动开门：只下发门禁、不计费不占工位、用户不可调、停用不开、3 秒防连点')
@@ -1332,6 +1335,43 @@ async function main() {
   assert(mAudits.length === 2 && mAudits.some((r) => r.actorRole === 'staff') && mAudits.some((r) => r.actorRole === 'owner'), 'admin.bay.open 记入审计，店员/店主角色分别标记', JSON.stringify(mAudits.map((r) => r.actorRole)))
   const mOps = Array.from(coll('admin_logs').values()).filter((r) => r.action === 'bay.open')
   assert(mOps.length === 2 && mOps.some((r) => /1号工位/.test(r.detail) && /不计费/.test(r.detail)), 'admin_logs 记 bay.open（工位名 + 不计费 + 门号）', JSON.stringify(mOps.map((r) => r.detail)))
+
+  /* ========== 【21】云函数版本探针 + 多服务项目预约（2026-12-29 晚：左分类 + 右加号） ========== */
+  section('【21】sys.version 版本探针、admin.booking.cancel 路由、一次预约多服务并汇总金额')
+  seed()
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  const ver = await api.main({ action: 'sys.version', payload: {} })
+  assert(ver.code === 0 && ver.data.version === '20261229.5' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
+  assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
+  const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpSaveRoute.code === 403, 'admin.recharge.plans.save 路由存在（普通用户 403，而非未知接口）', rpSaveRoute.code + ' ' + rpSaveRoute.message)
+
+  const pSelf = coll('services').get('svc_self')
+  const pManual = coll('services').get('svc_manual_basic')
+  const multiBk = await api.main({
+    action: 'booking.create',
+    payload: {
+      items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
+      date: '2027-02-10',
+      time: '11:00',
+      carNo: '苏A12345',
+    },
+  })
+  const expectAmount = Math.round((Number(pSelf.price) * 2 + Number(pManual.price)) * 100) / 100
+  assert(multiBk.code === 0 && multiBk.data.items.length === 2 && multiBk.data.amount === expectAmount, '一次提交多个服务，按单价×数量汇总金额', JSON.stringify(multiBk.data && { amount: multiBk.data.amount, items: multiBk.data.items }))
+  assert(multiBk.data.duration === Number(pSelf.duration) * 2 + Number(pManual.duration), '汇总总时长')
+  assert(/×2/.test(multiBk.data.serviceName) && /\+/.test(multiBk.data.serviceName), 'serviceName 拼接多项并标数量', multiBk.data.serviceName)
+  assert(multiBk.data.status === 'pending', '提交后为待门店确认（店主端可见待确认提示）')
+  currentOpenid = 'oid_owner'
+  const adminBk = await api.main({ action: 'admin.bookings', payload: { status: 'pending' } })
+  assert(adminBk.code === 0 && adminBk.data.list.some((b) => b._id === multiBk.data._id), '店主端预约管理能查到该多服务预约单')
+  const bkCancel = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: multiBk.data._id } })
+  assert(bkCancel.code === 0 && bkCancel.data.status === 'cancelled', '店主取消该预约成功（云端接口已存在）', JSON.stringify(bkCancel))
+  currentOpenid = 'oid_user'
+  const bkEmpty = await api.main({ action: 'booking.create', payload: { items: [], date: '2027-02-10', time: '12:00' } })
+  assert(bkEmpty.code === 400, '未添加任何服务项目被拒（400）', bkEmpty.code + ' ' + bkEmpty.message)
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

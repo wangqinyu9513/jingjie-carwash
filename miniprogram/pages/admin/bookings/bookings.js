@@ -53,6 +53,7 @@ Page({
           date: util.bookingDateKey(b) || '',
           time: b.time || '',
           serviceName: b.serviceName || '',
+          amountText: util.money(b.amount || 0),
           carNo: b.carNo || '',
           remark: b.remark || '',
           phone: b.phone || '',

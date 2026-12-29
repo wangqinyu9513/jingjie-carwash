@@ -1666,17 +1666,38 @@ function bookingNoOf(b) {
 }
 
 async function bookingCreate(payload, user) {
-  const { serviceId, date, time, carNo, remark } = payload
-  if (!serviceId || !date || !time) return fail(400, '请选择项目与时间')
+  const { items, serviceId, date, time, carNo, remark } = payload
   // 到店日期必须存具体日期（YYYY-MM-DD），不再存「今天/明天/周X」文案（2026-12-28）
+  if (!date || !time) return fail(400, '请选择到店日期与时段')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return fail(400, '请选择到店日期')
   if (slotMinutes(time) < 0) return fail(400, '请选择到店时段')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
-  const svc = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
-  if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
-  if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
+  // 2026-12-29 晚：支持一次预约多个服务项目（左分类 + 右加号选购）
+  // 兼容旧版单 serviceId 调用
+  const rawItems = Array.isArray(items) && items.length
+    ? items
+    : (serviceId ? [{ serviceId, qty: 1 }] : [])
+  if (!rawItems.length) return fail(400, '请先添加预约服务项目')
+  const list = []
+  for (const it of rawItems) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+    if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
+    if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
+    list.push({
+      serviceId: id,
+      name: svc.data.name,
+      price: Number(svc.data.price) || 0,
+      duration: Number(svc.data.duration) || 0,
+      qty,
+    })
+  }
+  const amount = Math.round(list.reduce((sum, x) => sum + x.price * x.qty, 0) * 100) / 100
+  const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
+  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
 
   // 当天所有占用名额的预约（待确认 + 已确认；已取消释放）
   const dayRes = await db
@@ -1702,8 +1723,11 @@ async function bookingCreate(payload, user) {
     userId: user._id,
     // 预约号：13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长，可直接把前缀换成 JJ 当订单号用
     no: makeNo('YY'),
-    serviceId,
-    serviceName: svc.data.name,
+    serviceId: list[0].serviceId,
+    serviceName,
+    items: list,
+    amount,
+    duration,
     date,
     time,
     carNo: carNo || user.carNo || '',
@@ -1826,23 +1850,20 @@ const DEFAULT_RECHARGE_PLANS = [
 ]
 
 /**
- * 规整充值档位：金额 10~5000、赠送 0~本金、金额不可重复、最多 9 档
- * 返回 null = 有非法项（前端提示格式化，不做静默丢弃）
+ * 规整充值档位（2026-12-29 晚：取消所有金额区间/赠送上限/重复/档数限制，全部由店主自定义）
+ * 仅做基础数值校验：充值金额 > 0，赠送金额 >= 0（允许赠送大于本金、金额重复、任意档数）
+ * 返回 null = 有非法项
  */
 function sanitizeRechargePlans(list) {
-  if (!Array.isArray(list) || !list.length) return null
+  if (!Array.isArray(list) || !list.length || list.length > 200) return null
   const out = []
-  const seen = {}
   for (const raw of list) {
     const amount = Math.round(Number(raw && raw.amount) * 100) / 100
     const gift = Math.round(Number(raw && raw.gift) * 100) / 100
-    if (!Number.isFinite(amount) || amount < 10 || amount > 5000) return null
-    if (!Number.isFinite(gift) || gift < 0 || gift > amount) return null
-    if (seen[amount]) return null
-    seen[amount] = 1
+    if (!Number.isFinite(amount) || amount <= 0) return null
+    if (!Number.isFinite(gift) || gift < 0) return null
     out.push({ amount, gift })
   }
-  if (out.length > 9) return null
   return out.sort((a, b) => a.amount - b.amount)
 }
 
@@ -1882,9 +1903,8 @@ async function adminRechargePlansSave(payload, user) {
   if (deny) return deny
   const raw = payload && payload.plans
   if (!Array.isArray(raw) || !raw.length) return fail(400, '至少设置 1 个充值档位')
-  if (raw.length > 9) return fail(400, '最多设置 9 个充值档位')
   const plans = sanitizeRechargePlans(raw)
-  if (!plans) return fail(400, '金额需在 10~5000 元之间、赠送不超过本金、金额不能重复')
+  if (!plans) return fail(400, '充值金额需大于 0，赠送金额不能为负数')
   await db.collection(C.SETTINGS).doc('recharge_plans').set({
     data: { plans, updatedAt: now() },
   })
@@ -1900,8 +1920,7 @@ async function adminRechargePlansSave(payload, user) {
  */
 async function rechargeCreate(payload, user) {
   const amount = Number(payload.amount)
-  if (!amount || amount < 10) return fail(400, '单次充值最低 10 元')
-  if (amount > 5000) return fail(400, '单次充值上限 5000 元')
+  if (!Number.isFinite(amount) || amount <= 0) return fail(400, '充值金额需大于 0')
 
   // 赠送金额按「门店管理 → 充值管理」里配置的档位算（2026-12-29：不再写死在代码里）
   const plans = await getRechargePlans()
@@ -2060,7 +2079,7 @@ async function adminNoticeDelete(payload, user) {
 
 /* ------------------------------ 服务项目管理 ------------------------------ */
 
-const SERVICE_CATEGORIES = ['car', 'moto', 'self', 'manual', 'addon']
+const SERVICE_CATEGORIES = ['car', 'moto', 'other', 'self', 'manual', 'addon']
 const SERVICE_CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
 
 /** 管理端服务列表：包含已软删除的记录（数据不删，只是标记），前端目录会过滤 deleted */
@@ -3450,6 +3469,8 @@ async function memberAnalyticsReport(payload, user) {
 /* ------------------------------ 路由表 ------------------------------ */
 
 const ROUTES = {
+  // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
+  'sys.version': () => ok({ version: '20261229.5', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

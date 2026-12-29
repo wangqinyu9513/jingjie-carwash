@@ -75,7 +75,7 @@
 }
 .stag--self, .stag--manual, .stag--car { background: rgba(121, 147, 61, 0.10); color: #79933D; }
 .stag--moto { background: rgba(180, 106, 30, 0.16); color: #B46A1E; }
-.stag--addon { background: rgba(180, 106, 30, 0.16); color: #B46A1E; }
+.stag--addon, .stag--other { background: rgba(180, 106, 30, 0.16); color: #B46A1E; }
 .stag--off { background: rgba(31, 42, 34, 0.06); color: #5F6C63; }
 .stag--deleted { background: rgba(194, 64, 42, 0.12); color: #C2402A; }
 

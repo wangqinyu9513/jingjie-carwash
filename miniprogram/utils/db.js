@@ -79,11 +79,26 @@ async function call(name, data) {
   }
   const result = (res && res.result) || {}
   if (result.code !== 0) {
-    const err = new Error(result.message || '服务异常')
+    const rawMsg = result.message || '服务异常'
+    // 线上云函数未重新部署时会返回「未知接口：xxx」；把它翻译成可执行的动作提示
+    const msg = rawMsg.indexOf('未知接口') > -1
+      ? '云函数 api 版本过旧，请重新部署 api 后重试'
+      : rawMsg
+    const err = new Error(msg)
     err.code = result.code
+    err.rawMessage = rawMsg
+    if (rawMsg.indexOf('未知接口') > -1) {
+      console.warn('[db] 云函数缺少接口，需在开发者工具重新上传部署 cloudfunctions/api：', rawMsg)
+    }
     throw err
   }
   return withId(result.data)
+}
+
+/** 读取线上云函数版本（用于核对是否已部署最新 api） */
+async function apiVersion() {
+  if (!isCloud()) return { version: 'local', routes: 0 }
+  return call('api', { action: 'sys.version' })
 }
 
 /** 生成订单号：JJ + yyyyMMddHHmmss + 4 位随机 */
@@ -751,6 +766,7 @@ async function memberAnalytics(userId) {
 }
 
 module.exports = {
+  apiVersion,
   COLLECTIONS,
   isCloud,
   call,

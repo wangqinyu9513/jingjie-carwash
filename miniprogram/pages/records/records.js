@@ -109,6 +109,7 @@ Page({
           // 2026-12-29：客户侧明确写「待门店确认」，门店确认后变「已确认」、门店取消后变「已取消」
           statusLabel: cancelled ? '已取消' : pending ? '待门店确认' : '已确认',
           statusTag: cancelled ? 'gray' : pending ? 'warn' : 'ok',
+          priceText: util.money(b.amount || 0),
         }
       })
       const ongoing = mappedOrders.filter(

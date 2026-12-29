@@ -96,6 +96,7 @@
           <text class="tag tag--{{item.statusTag}}">{{item.statusLabel}}</text>
           <text class="t-title ml12">{{item.serviceName}}</text>
         </view>
+        <text class="order__price {{item.status === 'cancelled' ? 'is-off' : ''}}">¥{{item.priceText}}</text>
       </view>
       <view class="divider"></view>
       <view class="row row--between order__meta">

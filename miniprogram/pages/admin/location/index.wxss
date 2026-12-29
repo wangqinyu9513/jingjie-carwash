@@ -1,0 +1,31 @@
+.loc-page { padding-bottom: 48rpx; }
+
+.map-box {
+  position: relative;
+  margin: 16rpx 0 24rpx;
+  border-radius: 24rpx;
+  overflow: hidden;
+  background: #E2F2EB;
+  box-shadow: 0 6rpx 20rpx rgba(40, 60, 50, 0.06);
+}
+.map { width: 100%; height: 560rpx; display: block; }
+.map__hint {
+  position: absolute;
+  left: 50%;
+  bottom: 24rpx;
+  transform: translateX(-50%);
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: rgba(31, 42, 34, 0.78);
+  color: #FFFFFF;
+  font-size: 22rpx;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.loc-form__head { margin-bottom: 20rpx; }
+.loc-form__title { font-size: 28rpx; font-weight: 700; color: #1F2A22; }
+.loc-form .field { margin-bottom: 20rpx; }
+
+.loc-save { margin-top: 28rpx; }
+.loc-save__btn { width: 100%; }

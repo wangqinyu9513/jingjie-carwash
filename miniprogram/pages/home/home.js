@@ -14,6 +14,7 @@ Page({
     isLoggedIn: false,
     isOwner: false,
     refreshing: false,
+    pageH: 0,
 
     // 首页头部（hero / 会员卡）
     heroKicker: '洗了一整年车',
@@ -31,7 +32,19 @@ Page({
   },
 
   onLoad() {
+    this.syncWindowHeight()
     this.loadStatic()
+  },
+
+  onResize() {
+    this.syncWindowHeight()
+  },
+
+  /** 用真实窗口高度锁住一屏：避免 100vh 与自定义 tabBar 实际高度不一致造成上下滑动 */
+  syncWindowHeight() {
+    const info = (wx.getWindowInfo && wx.getWindowInfo()) || wx.getSystemInfoSync()
+    const h = info && info.windowHeight
+    if (h > 0) this.setData({ pageH: Math.floor(h) })
   },
 
   onShow() {

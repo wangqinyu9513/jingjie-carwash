@@ -69,39 +69,54 @@ Page({
     this.setData({ [`form.${field}`]: e.detail.value })
   },
 
-  /** 门店位置：直接调地图选点（不用手填经纬度），选中后自动回填地址 */
+  /** 门店位置：优先调微信地图选点；若接口未开通/权限受限，自动改用内置地图选点页（无需手填经纬度） */
   onChooseLocation() {
     if (!this.data.canEdit) return
+    const openFallback = () => {
+      const f = this.data.form
+      const q = [
+        'lat=' + encodeURIComponent(f.latitude || ''),
+        'lng=' + encodeURIComponent(f.longitude || ''),
+        'name=' + encodeURIComponent(f.locationName || ''),
+        'address=' + encodeURIComponent(f.address || ''),
+      ].join('&')
+      wx.navigateTo({ url: '/pages/admin/location/index?' + q })
+    }
+    if (typeof wx.chooseLocation !== 'function') {
+      openFallback()
+      return
+    }
     wx.chooseLocation({
       success: (res) => {
         const lat = Number(res.latitude)
         const lng = Number(res.longitude)
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
-        this.setData({
-          form: Object.assign({}, this.data.form, {
-            latitude: String(lat),
-            longitude: String(lng),
-            locationName: res.name || '',
-            address: res.address || this.data.form.address || '',
-          }),
+        this.setShopLocation({
+          latitude: lat,
+          longitude: lng,
+          locationName: res.name || '',
+          address: res.address || this.data.form.address || '',
         })
       },
       fail: (err) => {
         const msg = (err && err.errMsg) || ''
-        if (msg.indexOf('cancel') > -1) return // 用户取消，不提示
-        if (msg.indexOf('auth') > -1 || msg.indexOf('deny') > -1 || msg.indexOf('permission') > -1) {
-          wx.showModal({
-            title: '需要位置权限',
-            content: '请在设置里允许使用「位置信息」，再回来选择门店位置',
-            confirmText: '去设置',
-            success: (r) => {
-              if (r.confirm) wx.openSetting({})
-            },
-          })
-          return
-        }
-        util.toast('地图选点失败，请重试')
+        if (msg.indexOf('cancel') > -1 && msg.indexOf('privacy') < 0) return // 用户主动取消
+        // 接口未开通、隐私协议未声明、拒绝授权等，统一落到内置地图选点页
+        openFallback()
       },
+    })
+  },
+
+  /** 内置地图选点页回填（点一下地图即可，不用手填经纬度） */
+  setShopLocation(info) {
+    const f = this.data.form
+    this.setData({
+      form: Object.assign({}, f, {
+        latitude: info.latitude === undefined || info.latitude === null ? '' : String(info.latitude),
+        longitude: info.longitude === undefined || info.longitude === null ? '' : String(info.longitude),
+        locationName: info.locationName || '',
+        address: info.address || f.address || '',
+      }),
     })
   },
 
@@ -130,7 +145,8 @@ Page({
       })
       util.toast('已保存，首页门店卡已更新')
     } catch (e) {
-      util.toast(e.message || '保存失败')
+      const msg = (e && e.message) || '保存失败'
+      util.toast(msg === '服务异常，请稍后重试' ? '云函数 api 版本过旧，请重新部署 api 后重试' : msg)
     } finally {
       this.setData({ submitting: false })
     }

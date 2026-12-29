@@ -74,7 +74,7 @@ Page({
       payText: util.money(pay),
       giftText: util.money(gift),
       totalText: util.money(pay + gift),
-      canSubmit: pay >= 10 && !this.data.submitting,
+      canSubmit: pay > 0 && !this.data.submitting,
     })
   },
 

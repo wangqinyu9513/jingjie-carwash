@@ -79,7 +79,8 @@
         "bookings/bookings",
         "services/services",
         "recharge/recharge",
-        "shop/shop"
+        "shop/shop",
+        "location/index"
       ]
     }
   ],
