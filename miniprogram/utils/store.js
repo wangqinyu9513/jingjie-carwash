@@ -1989,6 +1989,42 @@ function releaseBay(bayId, reason) {
   return clone(bay2)
 }
 
+/**
+ * 门店手动开门（本地模式，与云端 admin.bay.open 同构）：
+ *   只记一次开门记录，不计费、不建订单、不改工位状态/占用、不动计时。
+ *   停用工位不能开；同一工位 3 秒内重复点按视为误触。
+ */
+function adminBayOpen(bayId) {
+  const db = read()
+  const bay = db.bays.find((b) => b.id === bayId)
+  if (!bay) fail('BAY_NOT_FOUND', '工位不存在')
+  if (bay.status === 'disabled') fail('BAY_DISABLED', '该工位已停用，请先恢复启用再开门')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  const last = Number(bay.lastManualOpenAt) || 0
+  if (last && t - last < 3000) fail('TOO_FAST', '开门指令刚下发，请 3 秒后再试')
+
+  bay.lastManualOpenAt = t
+  const reqId = makeNo('GM')
+  db.doorLogs.unshift({
+    id: 'd' + t,
+    type: 'gate',
+    mode: 'manual',
+    source: 'admin',
+    userId: 'staff',
+    bayId: bay.id,
+    gateId,
+    reqId,
+    ok: true,
+    timeFee: 0,
+    time: t,
+  })
+  logAdmin(db, 'bay.open', `${bay.name} 手动开门（不计费，门号 ${gateId}）`)
+  write(db)
+  return clone({ bayId: bay.id, bayName: bay.name, gateId, reqId, opened: true, manual: true })
+}
+
 /* ---------- 排号叫号 ---------- */
 
 /** 队列全量视图：等待 / 已叫号 / 服务中 */
@@ -2602,6 +2638,7 @@ module.exports = {
   adminBays,
   toggleBay,
   releaseBay,
+  adminBayOpen,
   adminQueue,
   callQueue,
   skipQueue,

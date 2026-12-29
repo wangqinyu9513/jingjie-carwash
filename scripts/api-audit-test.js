@@ -1269,6 +1269,70 @@ async function main() {
   assert(rpEmpty.code === 400, '一个档位都不留被拒（400）', rpEmpty.code)
   assert(coll('settings').get('recharge_plans').plans.length === 3, '被拒的非法档位不覆盖已保存配置')
 
+  /* ========== 【20】门店手动开门（2026-12-29：工位管理「开门」按钮，店主/店员控制门禁，不计费） ========== */
+  section('【20】门店手动开门：只下发门禁、不计费不占工位、用户不可调、停用不开、3 秒防连点')
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'busy', sort: 2, gateId: '2', occupiedBy: 'u_user', orderId: 'o_gate_busy', startedAt: Date.now() - 60000 })
+  coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'disabled', sort: 3, gateId: '3' })
+  coll('orders').set('o_gate_busy', { _id: 'o_gate_busy', no: 'JJ900', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', serviceName: '自助洗车', price: 5, status: 'in_progress', gateBilling: true, bayId: 'bay_2', createdAt: Date.now() - 60000 })
+  const uBalBeforeOpen = JSON.parse(JSON.stringify(coll('users').get('u_user')))
+  const mOrderCountBefore = coll('orders').size
+  const mLogsBefore = coll('door_logs').size
+  gateCalls = []
+
+  currentOpenid = 'oid_user'
+  const mOpenDenied = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenDenied.code === 403, '普通用户不能调用门店手动开门（403）', mOpenDenied.code)
+  assert(gateCalls.length === 0, '被拒时不向门禁发指令')
+
+  currentOpenid = 'oid_staff'
+  const mOpenIdle = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenIdle.code === 0 && mOpenIdle.data.opened === true && mOpenIdle.data.manual === true && mOpenIdle.data.gateId === '1', '空闲工位手动开门成功，按 gateId 下发', JSON.stringify(mOpenIdle))
+  assert(gateCalls.length === 1 && /\/api\/door\/open$/.test(gateCalls[0].url), '走门禁桥接 /api/door/open', gateCalls.length)
+  const mBody = JSON.parse(gateCalls[0].opts.body)
+  assert(mBody.gate === '1' && mBody.action === 'open' && mBody.source === 'admin' && !!mBody.reqId, '下发 payload：gate=1 / source=admin / 带 reqId', gateCalls[0].opts.body)
+  const b1After = coll('bays').get('bay_1')
+  assert(b1After.status === 'idle' && !b1After.occupiedBy && !b1After.orderId, '手动开门不占工位、不建订单')
+  assert(coll('orders').size === mOrderCountBefore, '不产生新订单')
+  const uAfterOpen = coll('users').get('u_user')
+  assert(uAfterOpen.balance === uBalBeforeOpen.balance && uAfterOpen.giftBalance === uBalBeforeOpen.giftBalance, '不计费：不动任何人余额', JSON.stringify([uAfterOpen.balance, uAfterOpen.giftBalance]))
+  assert(coll('door_logs').size === mLogsBefore + 1, '写 1 条 door_logs')
+  const mLogs = Array.from(coll('door_logs').values()).filter((x) => x.mode === 'manual')
+  assert(mLogs.length === 1 && mLogs[0].ok === true && mLogs[0].source === 'admin' && mLogs[0].gateId === '1' && mLogs[0].timeFee === 0, 'door_logs：mode=manual / source=admin / timeFee=0', JSON.stringify(mLogs[0]))
+
+  // 使用中的工位也能开门，且不动计时与占用
+  const b2Before = JSON.parse(JSON.stringify(coll('bays').get('bay_2')))
+  currentOpenid = 'oid_owner'
+  const mOpenBusy = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_2' } })
+  assert(mOpenBusy.code === 0 && mOpenBusy.data.opened === true, '使用中的工位店主也能手动开门', JSON.stringify(mOpenBusy))
+  const b2After = coll('bays').get('bay_2')
+  assert(b2After.status === 'busy' && b2After.startedAt === b2Before.startedAt && b2After.occupiedBy === b2Before.occupiedBy && b2After.orderId === b2Before.orderId, '开门不改工位状态/占用，不动 startedAt（计时照旧）')
+
+  // 3 秒防连点
+  currentOpenid = 'oid_owner'
+  const mOpenFast = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenFast.code === 429, '3 秒内同工位重复点开门被拦（429）', mOpenFast.code + ' ' + mOpenFast.message)
+
+  // 停用的工位不能开门
+  const mOpenDisabled = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_3' } })
+  assert(mOpenDisabled.code === 400 && /停用/.test(mOpenDisabled.message || ''), '已停用的工位不能开门（400）', mOpenDisabled.code + ' ' + mOpenDisabled.message)
+
+  // 桥接失败：502、不写 lastManualOpenAt、记失败日志
+  gateFetchFail = true
+  coll('bays').set('bay_4', { _id: 'bay_4', name: '4号工位', status: 'idle', gateId: '4' })
+  const mOpenFail = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_4' } })
+  assert(mOpenFail.code === 502, '门禁下发失败返回 502', mOpenFail.code)
+  assert(!coll('bays').get('bay_4').lastManualOpenAt, '下发失败不写 lastManualOpenAt（可立即重试）')
+  const mFailLogs = Array.from(coll('door_logs').values()).filter((x) => x.mode === 'manual' && x.ok === false)
+  assert(mFailLogs.length === 1 && mFailLogs[0].bayId === 'bay_4', '失败也写 door_logs（ok=false）', mFailLogs.length)
+  gateFetchFail = false
+
+  // 审计：接口调用记 audit_logs（按角色），业务留痕记 admin_logs（带工位与门号）
+  const mAudits = auditRows().filter((r) => r.action === 'admin.bay.open' && r.ok === true)
+  assert(mAudits.length === 2 && mAudits.some((r) => r.actorRole === 'staff') && mAudits.some((r) => r.actorRole === 'owner'), 'admin.bay.open 记入审计，店员/店主角色分别标记', JSON.stringify(mAudits.map((r) => r.actorRole)))
+  const mOps = Array.from(coll('admin_logs').values()).filter((r) => r.action === 'bay.open')
+  assert(mOps.length === 2 && mOps.some((r) => /1号工位/.test(r.detail) && /不计费/.test(r.detail)), 'admin_logs 记 bay.open（工位名 + 不计费 + 门号）', JSON.stringify(mOps.map((r) => r.detail)))
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

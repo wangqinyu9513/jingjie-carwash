@@ -2767,6 +2767,69 @@ async function adminBayRelease(payload, user) {
   return ok({ bayId, released: true })
 }
 
+/**
+ * 门店手动开门（2026-12-29 晚）
+ *   给店主在「工位管理」里直接控制门禁用：只下发一次开门指令，
+ *   - 不计费、不建订单、不改工位状态/占用、不重置计时（洗车中的工位照常计时）
+ *   - 停用工位不允许开门（与用户端一致）
+ *   - 同一工位 3 秒内重复点击视为误触，直接拦掉（避免连发 MQTT）
+ *   写 door_logs（mode=manual, source=admin）+ 审计 bay.open，事后可查。
+ */
+async function adminBayOpen(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const bayId = payload && payload.bayId
+  if (!bayId) return fail(400, '缺少工位参数')
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  if (bay.status === 'disabled') return fail(400, '该工位已停用，请先恢复启用再开门')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  const lastManual = Number(bay.lastManualOpenAt) || 0
+  if (lastManual && t - lastManual < 3000) return fail(429, '开门指令刚下发，请 3 秒后再试')
+
+  const reqId = makeNo('GM')
+  const bridge = await postGateBridge('/api/door/open', {
+    gate: gateId,
+    bayId,
+    action: 'open',
+    reqId,
+    source: 'admin',
+    userId: user._id,
+  })
+  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+
+  if (!opened) {
+    const errMsg = (bridge && bridge.msg) || '下发失败'
+    await db
+      .collection(C.DOOR_LOGS)
+      .add({
+        data: {
+          _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
+          userId: user._id, bayId, gateId, reqId, ok: false, error: errMsg, time: t,
+        },
+      })
+      .catch(() => {})
+    return fail(502, '开门指令发送失败，请稍后重试')
+  }
+
+  await db.collection(C.BAYS).doc(bayId).update({ data: { lastManualOpenAt: t, lastManualOpenBy: user._id } })
+  await db
+    .collection(C.DOOR_LOGS)
+    .add({
+      data: {
+        _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
+        userId: user._id, bayId, gateId, reqId, ok: true, timeFee: 0,
+        topic: (bridge && bridge.topic) || '', time: t,
+      },
+    })
+  await audit(user, 'bay.open', `${bay.name} 手动开门（不计费，门号 ${gateId}）`)
+  return ok({ bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true })
+}
+
 /* ---------- 排号 ---------- */
 
 async function adminQueue(payload, user) {
@@ -3438,6 +3501,8 @@ const ROUTES = {
   'admin.bays': auth(adminBays),
   'admin.bay.toggle': auth(adminBayToggle),
   'admin.bay.release': auth(adminBayRelease),
+  // 门店手动开门：仅下发门禁指令，不计费、不占工位（店主/店员在工位管理操作）
+  'admin.bay.open': auth(adminBayOpen),
   'admin.queue': auth(adminQueue),
   'admin.queue.call': auth(adminQueueCall),
   'admin.queue.skip': auth(adminQueueSkip),

@@ -558,6 +558,14 @@ async function releaseBay(bayId, reason) {
   return store.releaseBay(bayId, reason)
 }
 
+/** 门店手动开门（不计费、不占工位，只下发一次门禁开门指令） */
+async function adminOpenBay(bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bay.open', payload: { bayId } })
+  }
+  return store.adminBayOpen(bayId)
+}
+
 /** 排队看板：等待 / 已叫号 / 服务中 + 空闲工位 */
 async function adminQueue() {
   if (isCloud()) {
@@ -794,6 +802,7 @@ module.exports = {
   adminBays,
   toggleBay,
   releaseBay,
+  adminOpenBay,
   adminQueue,
   callQueue,
   skipQueue,

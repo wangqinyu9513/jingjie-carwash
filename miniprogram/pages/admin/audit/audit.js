@@ -21,6 +21,7 @@ const ACTION_LABEL = {
   'message.read': '标记消息已读',
   'admin.bay.toggle': '启用/停用工位',
   'admin.bay.release': '强制释放工位',
+  'admin.bay.open': '手动开门（不计费）',
   'admin.queue.call': '叫号',
   'admin.queue.skip': '过号',
   'admin.queue.start': '开始服务',
