@@ -2096,6 +2096,25 @@ async function adminServiceList(payload, user) {
   })
 }
 
+/** 服务说明图文块白名单：最多 30 块，文本 ≤500 字/块，图片仅允许云存储或 HTTPS */
+function sanitizeDescBlocks(list) {
+  if (!Array.isArray(list)) return null
+  const out = []
+  for (const b of list.slice(0, 30)) {
+    if (!b || typeof b !== 'object') continue
+    if (b.type === 'text') {
+      const text = String(b.text || '').trim().slice(0, 500)
+      if (text) out.push({ type: 'text', text })
+    } else if (b.type === 'image') {
+      const url = String(b.url || '').trim()
+      if (url.length <= 500 && /^(cloud:\/\/|https:\/\/)/.test(url)) {
+        out.push({ type: 'image', url })
+      }
+    }
+  }
+  return out
+}
+
 /** 新增 / 编辑服务：自动生成稳定唯一 _id；价格与计费口径均由服务端落库 */
 async function adminServiceSave(payload, user) {
   const deny = denyOwner(user)
@@ -2111,7 +2130,12 @@ async function adminServiceSave(payload, user) {
   const unit = String(payload.unit || '').trim().slice(0, 20) || '次'
   const duration = Math.round(Number(payload.duration) || 0)
   if (!Number.isFinite(duration) || duration < 0 || duration > 1440) return fail(400, '时长需在 0~1440 分钟之间')
-  const desc = String(payload.desc || '').trim().slice(0, 200)
+  // 服务说明支持图文块（文字 + 图片），同时生成 desc 摘要兼容旧字段
+  const descBlocks = sanitizeDescBlocks(payload.descBlocks)
+  const descFromBlocks = descBlocks
+    ? descBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').slice(0, 200)
+    : ''
+  const desc = descFromBlocks || String(payload.desc || '').trim().slice(0, 200)
   const category = SERVICE_CATEGORIES.indexOf(payload.category) > -1 ? payload.category : 'car'
   const status = payload.status === 'off' ? 'off' : 'on'
   const sort = Number.isFinite(Number(payload.sort)) ? Math.min(Math.max(Math.round(Number(payload.sort)), 0), 999) : 0
@@ -2133,11 +2157,14 @@ async function adminServiceSave(payload, user) {
     features, tags, status, sort,
     updatedAt: t,
   }
+  if (descBlocks !== null) data.descBlocks = descBlocks
 
   if (id) {
     if (!/^[0-9A-Za-z_-]{4,64}$/.test(id)) return fail(400, '服务 id 格式不正确')
     const old = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
     if (!old || !old.data) return fail(404, '服务项目不存在')
+    // 未传 descBlocks 的操作（如仅上下架）保留原有图文说明
+    if (descBlocks === null && Array.isArray(old.data.descBlocks)) data.descBlocks = old.data.descBlocks
     // 已软删除的服务编辑时保持删除标记，需通过恢复操作重新上架
     await db.collection(C.SERVICES).doc(id).update({ data })
     await audit(user, 'service.save', `修改服务「${name}」(${id} · ¥${price2} · ${SERVICE_CATEGORY_TEXT[category]})`)
@@ -3470,7 +3497,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261229.5', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261229.6', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

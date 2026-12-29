@@ -19,7 +19,10 @@
       <view class="bk-items__title">{{activeLabel}}</view>
       <view class="bk-item" wx:for="{{items}}" wx:key="id">
         <view class="bk-item__info">
-          <view class="bk-item__name">{{item.name}}</view>
+          <view class="bk-item__head">
+            <view class="bk-item__name">{{item.name}}</view>
+            <view class="bk-detail-btn" data-id="{{item.id}}" bindtap="onDetail">详情</view>
+          </view>
           <view class="bk-item__meta">{{item.duration}} 分钟 · ¥{{item.price}}</view>
         </view>
         <view class="bk-stepper" wx:if="{{cart[item.id] > 0}}">
@@ -49,7 +52,7 @@
   </view>
 
   <!-- 时间选择弹层：确认预约后弹出，选好时间 + 车牌点「完成」才提交订单 -->
-  <view class="bk-mask" wx:if="{{showTime}}" catchtouchmove="noop" bindtap="onCloseTime">
+  <view class="bk-mask" wx:if="{{showTime}}" bindtap="onCloseTime">
     <view class="bk-sheet" catchtap="noop">
       <view class="bk-sheet__head">
         <text class="bk-sheet__title">选择到店时间</text>
@@ -141,6 +144,46 @@
         <view class="btn-primary bk-sheet__submit {{canSubmit ? '' : 'is-disabled'}}" bindtap="onConfirmBooking">
           {{submitting ? '提交中…' : '完成'}}
         </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 服务项目详情弹层：展示店主在服务管理里编辑的图文说明 -->
+  <view class="bk-mask" wx:if="{{detailOpen}}" bindtap="onDetailClose">
+    <view class="svc-sheet" catchtap="noop">
+      <view class="bk-sheet__head">
+        <text class="bk-sheet__title">服务详情</text>
+        <text class="bk-sheet__close" bindtap="onDetailClose">×</text>
+      </view>
+      <scroll-view scroll-y class="svc-sheet__body">
+        <view class="svc-hero">
+          <view class="svc-hero__name">{{detailService.name}}</view>
+          <view class="svc-hero__price">¥{{detailService.priceText}}</view>
+          <view class="svc-hero__meta">{{detailService.categoryText}} · {{detailService.duration}} 分钟</view>
+        </view>
+        <view class="svc-chips" wx:if="{{detailService.tags.length || detailService.features.length}}">
+          <text class="svc-chip svc-chip--tag" wx:for="{{detailService.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
+          <text class="svc-chip" wx:for="{{detailService.features}}" wx:for-item="feat" wx:key="*this">{{feat}}</text>
+        </view>
+        <view class="svc-section" wx:if="{{detailBlocks.length}}">服务说明</view>
+        <view class="svc-blocks">
+          <view class="svc-block" wx:for="{{detailBlocks}}" wx:for-item="blk" wx:for-index="bi" wx:key="bi">
+            <view class="svc-block__text" wx:if="{{blk.type === 'text'}}">{{blk.text}}</view>
+            <image
+              wx:else
+              class="svc-block__img"
+              src="{{blk.url}}"
+              mode="widthFix"
+              data-url="{{blk.url}}"
+              bindtap="onDetailPreview"
+            />
+          </view>
+        </view>
+        <view class="bk-empty" wx:if="{{!detailBlocks.length}}">店主暂未填写图文服务说明</view>
+      </scroll-view>
+      <view class="bk-sheet__foot svc-sheet__foot">
+        <view class="btn-ghost svc-sheet__closebtn" bindtap="onDetailClose">关闭</view>
+        <view class="btn-primary svc-sheet__addbtn" data-id="{{detailService.id}}" bindtap="onDetailAdd">添加此服务</view>
       </view>
     </view>
   </view>

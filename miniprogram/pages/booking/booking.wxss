@@ -241,10 +241,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 128rpx;
-  padding: 0 24rpx calc(0rpx + env(safe-area-inset-bottom));
+  min-height: 128rpx;
+  height: auto;
+  padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  background: #1F2A22;
+  background: #2F4C38;
 }
 .bk-bar__left { display: flex; align-items: center; min-width: 0; }
 .bk-bar__bag {
@@ -284,12 +285,14 @@
 }
 .bk-bar__money { min-width: 0; }
 .bk-bar__total { font-size: 36rpx; font-weight: 800; color: #FFFFFF; line-height: 1.2; }
-.bk-bar__sub { margin-top: 4rpx; font-size: 20rpx; color: #B9C2BB; }
+.bk-bar__sub { margin-top: 4rpx; font-size: 20rpx; color: rgba(255, 255, 255, 0.78); }
 .bk-bar__btn {
   width: 240rpx;
   flex-shrink: 0;
+  align-self: center;
+  box-sizing: border-box;
   height: 84rpx;
-  line-height: 84rpx;
+  line-height: 80rpx;
   font-size: 30rpx;
   margin: 0;
 }
@@ -308,14 +311,13 @@
 }
 .bk-sheet {
   width: 100%;
+  height: 86vh;
   max-height: 86vh;
   background: #F5F6F3;
   border-radius: 32rpx 32rpx 0 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
 }
 .bk-sheet__head {
   flex-shrink: 0;
@@ -331,6 +333,8 @@
   flex: 1 1 auto;
   min-height: 0;
   padding: 20rpx 24rpx 24rpx;
+  box-sizing: border-box;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
@@ -349,3 +353,67 @@
   border-top: 2rpx solid var(--line);
 }
 .bk-sheet__submit { width: 100%; height: 84rpx; line-height: 84rpx; font-size: 30rpx; }
+
+/* 服务项目「详情」按钮：豆绿底 + 淡橙字 */
+.bk-item__head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.bk-item__name { flex: 1; min-width: 0; }
+.bk-detail-btn {
+  flex-shrink: 0;
+  background: #79933D;
+  color: #FDEBD3;
+  font-size: 20rpx;
+  font-weight: 600;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  line-height: 1.2;
+}
+.bk-detail-btn:active { opacity: .8; }
+
+/* 服务详情弹层 */
+.svc-sheet {
+  width: 100%;
+  height: 82vh;
+  max-height: 82vh;
+  background: #F5F6F3;
+  border-radius: 32rpx 32rpx 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.svc-sheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20rpx 24rpx 32rpx;
+  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.svc-hero {
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 28rpx;
+}
+.svc-hero__name { font-size: 36rpx; font-weight: 800; color: var(--ink); }
+.svc-hero__price { margin-top: 12rpx; font-size: 40rpx; font-weight: 800; color: var(--btn-soft-ink); }
+.svc-hero__meta { margin-top: 8rpx; font-size: 24rpx; color: var(--muted); }
+.svc-chips { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 20rpx 0 8rpx; }
+.svc-chip {
+  font-size: 22rpx; color: var(--sub); background: #FFFFFF;
+  border: 2rpx solid var(--line); border-radius: 999rpx; padding: 8rpx 18rpx;
+}
+.svc-chip--tag { color: var(--btn-soft-ink); background: var(--btn-soft); border-color: var(--btn-soft-line); }
+.svc-section {
+  margin: 24rpx 0 14rpx; font-size: 28rpx; font-weight: 700; color: var(--ink);
+  padding-left: 14rpx; border-left: 6rpx solid var(--brand);
+}
+.svc-block { margin-bottom: 18rpx; }
+.svc-block__text {
+  font-size: 27rpx; color: var(--sub); line-height: 1.8;
+  background: #FFFFFF; border-radius: 20rpx; padding: 22rpx 24rpx;
+  white-space: pre-wrap;
+}
+.svc-block__img { width: 100%; border-radius: 20rpx; display: block; background: #FFFFFF; }
+.svc-sheet__foot { display: flex; gap: 16rpx; }
+.svc-sheet__closebtn { flex: 1; }
+.svc-sheet__addbtn { flex: 1.4; }

@@ -333,6 +333,19 @@ async function saveAvatar(tempPath) {
   return store.saveAvatar('u_demo_001', url)
 }
 
+/** 店主上传服务说明里的图片：云端进云存储返回 fileID，本地演示返回临时路径 */
+async function uploadServiceImage(filePath) {
+  if (!filePath) throw new Error('请选择图片')
+  if (!isCloud()) return filePath
+  ensureCloud()
+  const ext = (String(filePath).match(/\.(\w+)$/) || [, 'jpg'])[1]
+  const r = await wx.cloud.uploadFile({
+    cloudPath: `service-desc/${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}.${ext}`,
+    filePath,
+  })
+  return r.fileID
+}
+
 /** 临时/云文件地址 → 可直接放进 <image src> 的地址 */
 async function fileUrl(fileID) {
   const id = String(fileID || '')
@@ -812,6 +825,7 @@ module.exports = {
   recharge,
   uploadPhotos,
   saveAvatar,
+  uploadServiceImage,
   fileUrl,
   markMessagesRead,
 

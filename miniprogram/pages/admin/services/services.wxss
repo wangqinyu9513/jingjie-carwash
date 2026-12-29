@@ -159,3 +159,37 @@
   border-bottom: 1rpx solid rgba(255, 255, 255, 0.5);
 }
 .f-row__left { flex: 1; min-width: 0; }
+
+/* 服务说明图文编辑器 */
+.f-blocks { margin-bottom: 8rpx; }
+.f-block {
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
+  border-radius: 18rpx;
+  padding: 14rpx;
+  margin-bottom: 14rpx;
+}
+.f-block__bar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+.f-block__tag {
+  font-size: 22rpx; color: #79933D; background: rgba(121, 147, 61, 0.10);
+  padding: 4rpx 14rpx; border-radius: 8rpx;
+}
+.f-block__del { font-size: 22rpx; color: #C2402A; padding: 4rpx 10rpx; }
+.f-block__img {
+  width: 100%; border-radius: 12rpx; display: block;
+  background: #F1F3EF;
+}
+.f-block__empty {
+  font-size: 24rpx; color: #98A49C; padding: 18rpx 22rpx;
+  background: #FFFFFF; border-radius: 16rpx; margin-bottom: 14rpx;
+}
+.f-block__ops { display: flex; gap: 16rpx; margin-bottom: 10rpx; }
+.f-block__add {
+  flex: 1; text-align: center; padding: 16rpx 0;
+  border-radius: 999rpx; background: #FDEBD3; color: #B4661F;
+  border: 2rpx solid #F3C79C; font-size: 25rpx; font-weight: 600;
+}
+.f-block__add:active { opacity: .8; }

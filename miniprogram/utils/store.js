@@ -381,6 +381,23 @@ function adminServiceList() {
   }
 }
 
+/** 服务说明图文块（本地演示模式允许临时图片路径，云端严格限 cloud:// 或 https://） */
+function sanitizeDescBlocks(list) {
+  if (!Array.isArray(list)) return null
+  const out = []
+  for (const b of list.slice(0, 30)) {
+    if (!b || typeof b !== 'object') continue
+    if (b.type === 'text') {
+      const text = String(b.text || '').trim().slice(0, 500)
+      if (text) out.push({ type: 'text', text })
+    } else if (b.type === 'image') {
+      const url = String(b.url || '').trim()
+      if (url && url.length <= 500) out.push({ type: 'image', url })
+    }
+  }
+  return out
+}
+
 function saveService(payload) {
   const p = payload || {}
   const name = String(p.name || '').trim()
@@ -390,24 +407,30 @@ function saveService(payload) {
   const duration = Math.round(Number(p.duration) || 0)
   if (!Number.isFinite(duration) || duration < 0 || duration > 1440) fail(400, '时长需在 0~1440 分钟之间')
 
+  const descBlocks = sanitizeDescBlocks(p.descBlocks)
+  const descFromBlocks = descBlocks
+    ? descBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').slice(0, 200)
+    : ''
   const db = read()
   const data = {
     name,
-    category: ['car', 'moto', 'self', 'manual', 'addon'].indexOf(p.category) > -1 ? p.category : 'car',
+    category: ['car', 'moto', 'self', 'manual', 'addon', 'other'].indexOf(p.category) > -1 ? p.category : 'car',
     price: Math.round(price * 100) / 100,
     unit: String(p.unit || '').trim().slice(0, 20) || '次',
     duration,
-    desc: String(p.desc || '').trim().slice(0, 200),
+    desc: descFromBlocks || String(p.desc || '').trim().slice(0, 200),
     features: Array.isArray(p.features) ? p.features.slice(0, 10) : [],
     tags: Array.isArray(p.tags) ? p.tags.slice(0, 5) : [],
     status: p.status === 'off' ? 'off' : 'on',
     sort: Math.min(Math.max(Math.round(Number(p.sort) || 0), 0), 999),
     updatedAt: now(),
   }
+  if (descBlocks !== null) data.descBlocks = descBlocks
   const id = String(p.id || '').trim()
   if (id) {
     const hit = db.services.find((s) => s.id === id)
     if (!hit) fail(404, '服务项目不存在')
+    if (descBlocks === null && Array.isArray(hit.descBlocks)) data.descBlocks = hit.descBlocks
     Object.assign(hit, data)
     logAdmin(db, 'service.save', `修改服务「${name}」(${id})`)
     write(db)

@@ -1165,6 +1165,26 @@ async function main() {
   } })
   assert(svcEdited.code === 0 && !svcEdited.data.created && coll('services').get(newSvcId).price === 66, '编辑服务更新名称/价格/注释')
 
+  const svcRich = await api.main({ action: 'admin.service.save', payload: {
+    id: newSvcId, name: '轮胎养护升级', price: 66, unit: '次', duration: 35,
+    desc: '升级配方',
+    descBlocks: [
+      { type: 'text', text: '含轮胎深度清洁与养护' },
+      { type: 'image', url: 'cloud://jingjie-prod.1234/service-desc/tire.jpg' },
+      { type: 'image', url: 'http://evil.example.com/a.png' },
+    ],
+    category: 'addon', features: ['轮胎清洁'], tags: [], status: 'on', sort: 3,
+  } })
+  assert(svcRich.code === 0 && coll('services').get(newSvcId).descBlocks.length === 2, '服务说明图文块落库并过滤非法图片地址', JSON.stringify(coll('services').get(newSvcId).descBlocks))
+  assert(coll('services').get(newSvcId).desc === '含轮胎深度清洁与养护', 'desc 摘要由文字块自动生成')
+  const catRich = await api.main({ action: 'catalog.get', payload: {} })
+  assert(catRich.data.services.find((s) => s._id === newSvcId).descBlocks.length === 2, '图文说明随 catalog.get 下发客户端')
+  const svcOff = await api.main({ action: 'admin.service.save', payload: {
+    id: newSvcId, name: '轮胎养护升级', price: 66, unit: '次', duration: 35,
+    category: 'addon', features: ['轮胎清洁'], tags: [], status: 'off', sort: 3,
+  } })
+  assert(svcOff.code === 0 && coll('services').get(newSvcId).descBlocks.length === 2, '仅上下架不丢失已保存的图文说明')
+
   const svcDel = await api.main({ action: 'admin.service.delete', payload: { id: newSvcId } })
   assert(svcDel.code === 0 && svcDel.data.deleted === true, '软删除服务返回 deleted=true')
   assert(coll('services').get(newSvcId) && coll('services').get(newSvcId).deleted === true, '软删除不删除服务数据，仅打 deleted 标记')
@@ -1342,7 +1362,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261229.5' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261229.6' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })

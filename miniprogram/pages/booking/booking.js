@@ -33,6 +33,11 @@ Page({
     phone: '',
     canSubmit: false,
     submitting: false,
+
+    // 服务详情弹层（店主在服务管理里编辑的图文说明）
+    detailOpen: false,
+    detailService: {},
+    detailBlocks: [],
   },
 
   onLoad() {
@@ -208,6 +213,66 @@ Page({
   },
 
   noop() {},
+
+  /** 打开项目详情：展示店主在服务管理里编辑的图文服务说明 */
+  async onDetail(e) {
+    const id = e.currentTarget.dataset.id
+    const s = (this.data.services || []).find((x) => x.id === id)
+    if (!s) return
+    // 老服务没有 descBlocks 时，用文字说明 + 包含项目自动生成详情内容（无需重跑 init-db）
+    const raw = Array.isArray(s.descBlocks) && s.descBlocks.length
+      ? s.descBlocks.map((b) => Object.assign({}, b))
+      : [].concat(
+          s.desc ? [{ type: 'text', text: s.desc }] : [],
+          Array.isArray(s.features) && s.features.length
+            ? [{ type: 'text', text: '包含项目：' + s.features.join('、') }]
+            : []
+        )
+    const blocks = await Promise.all(raw.map(async (b) => {
+      if (b.type === 'image') {
+        let url = b.url
+        try {
+          url = await db.fileUrl(url)
+        } catch (err) {
+          // 转临时链接失败时保留原始地址
+        }
+        return { type: 'image', url }
+      }
+      return b
+    }))
+    const cat = this.categoryOf(s)
+    const catText = { car: '汽车服务', moto: '摩托车服务', other: '其他服务' }[cat] || '汽车服务'
+    this.setData({
+      detailOpen: true,
+      detailService: {
+        id: s.id,
+        name: s.name,
+        priceText: util.money(s.price || 0),
+        duration: Number(s.duration || 0),
+        unit: s.unit || '次',
+        categoryText: catText,
+        tags: Array.isArray(s.tags) ? s.tags : [],
+        features: Array.isArray(s.features) ? s.features : [],
+      },
+      detailBlocks: blocks,
+    })
+  },
+
+  onDetailClose() {
+    this.setData({ detailOpen: false })
+  },
+
+  onDetailAdd(e) {
+    this.onPlus(e)
+    this.setData({ detailOpen: false })
+    util.toast('已添加到预约清单')
+  },
+
+  onDetailPreview(e) {
+    const url = e.currentTarget.dataset.url
+    const urls = (this.data.detailBlocks || []).filter((b) => b.type === 'image').map((b) => b.url)
+    if (url) wx.previewImage({ current: url, urls: urls.length ? urls : [url] })
+  },
 
   onDate(e) {
     const value = e.currentTarget.dataset.value

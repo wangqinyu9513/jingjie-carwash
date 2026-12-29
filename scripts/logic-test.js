@@ -852,6 +852,28 @@ assert(/×2/.test(multi.serviceName) && /\+/.test(multi.serviceName), 'serviceNa
 assertEqual(multi.status, 'pending', '提交后为待门店确认')
 expectThrow(() => store.createBooking({ userId: 'u_demo_001', items: [], date: '2026-12-31', time: '12:00' }), 'PARAM', '未添加服务项目被拒')
 
+console.log('\n【13】服务说明图文块（店主编辑 + 客户详情）')
+const rich = store.saveService({
+  id: 'svc_self', name: '自助精洗', category: 'car', price: 12, unit: '15 分钟', duration: 15,
+  desc: '旧摘要',
+  descBlocks: [
+    { type: 'text', text: '含高压水枪与泡沫' },
+    { type: 'image', url: 'https://example.com/a.jpg' },
+    { type: 'text', text: '' },
+  ],
+  status: 'on', sort: 1,
+})
+const richSvc = store.getServices().find((x) => x.id === rich.id)
+assertEqual(richSvc.descBlocks.length, 2, '图文块按序保存并过滤空文字')
+assertEqual(richSvc.desc, '含高压水枪与泡沫', 'desc 摘要由文字块自动生成')
+const toggleOff = Object.assign({}, richSvc, { status: 'off' })
+delete toggleOff.descBlocks
+store.saveService(toggleOff)
+const toggleOn = Object.assign({}, richSvc, { status: 'on' })
+delete toggleOn.descBlocks
+store.saveService(toggleOn)
+assertEqual(store.getServices().find((x) => x.id === rich.id).descBlocks.length, 2, '仅上下架不丢失已保存的图文说明')
+
   Date.now = realNow
   store.reset()
 }
