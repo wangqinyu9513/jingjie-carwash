@@ -10,7 +10,7 @@
 /* ================= 1. hero（定稿 370px → 578rpx） ================= */
 .hv {
   position: relative;
-  height: 470rpx;
+  height: 500rpx;
   overflow: hidden;
   background:
     radial-gradient(406rpx 312rpx at 78% 28%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
@@ -239,7 +239,7 @@
   background-size: contain;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 10.2v3.6a1 1 0 0 0 1 1h2.1l3.2 3.8c.5.6 1.5.2 1.5-.6V5.9c0-.8-1-1.2-1.5-.6L7.1 9.2H5a1 1 0 0 0-1 1z' fill='%23F58E3C'/%3E%3Cpath d='M16.4 8.6a4.4 4.4 0 0 1 0 6.8M19.4 6a8 8 0 0 1 0 12' fill='none' stroke='%2379933D' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E");
 }
-.member__mid { flex: 1; min-width: 0; }
+.member__mid { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .member__r1 { display: flex; align-items: center; flex-wrap: wrap; }
 .member__yrs {
   display: inline-block;
@@ -251,9 +251,6 @@
   font-weight: 600;
 }
 .member__name { margin-left: 11rpx; font-size: 20rpx; color: #5F6C63; }
-.member__fee { display: flex; align-items: center; margin-top: 10rpx; max-width: 100%; }
-.member__fee-txt { flex: 1; min-width: 0; font-size: 16rpx; line-height: 1.4; color: #5F6C63; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.member__feearr { margin-left: 4rpx; font-size: 22rpx; color: #98A49C; flex-shrink: 0; }
 .member__rt { flex-shrink: 0; text-align: right; }
 .member__balance { display: flex; align-items: baseline; justify-content: flex-end; }
 .member__num { font-size: 45rpx; font-weight: 700; letter-spacing: -1rpx; color: #1F2A22; font-variant-numeric: tabular-nums; }
@@ -261,41 +258,13 @@
 .member__gift { margin-top: 8rpx; font-size: 20rpx; color: #98A49C; }
 .member__giftnum { color: #F58E3C; font-weight: 700; }
 
-/* ================= 3. 进行中订单（有则显示） ================= */
-.running {
-  display: flex;
-  align-items: center;
-  margin: 14rpx 28rpx 0;
-  padding: 19rpx 22rpx;
-  background: #FFFFFF;
-  border-radius: 38rpx;
-  box-shadow: 0 9rpx 23rpx rgba(30, 60, 50, 0.06);
-}
-.running__main { flex: 1; min-width: 0; }
-.running__row { display: flex; align-items: center; }
-.running__tag {
-  flex-shrink: 0;
-  padding: 5rpx 13rpx;
-  border-radius: 999rpx;
-  background: #79933D;
-  color: #FFFFFF;
-  font-size: 17rpx;
-  font-weight: 600;
-}
-.running__name { margin-left: 9rpx; font-size: 23rpx; font-weight: 700; color: #1F2A22; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.running__sub { margin-top: 8rpx; font-size: 19rpx; color: #5F6C63; }
-.running__right { display: flex; align-items: center; flex-shrink: 0; margin-left: 12rpx; }
-.running__timer { font-size: 34rpx; font-weight: 700; color: #79933D; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; }
-.running__timer--off { color: #B9C2BB; }
-.running__arrow { margin-left: 9rpx; font-size: 28rpx; color: #98A49C; }
-
 /* ================= 4. 五宫格（定稿行高 140px → 219rpx） ================= */
 .grid {
   display: grid;
   grid-template-columns: 1.16fr 1fr 1fr;
-  grid-template-rows: 176rpx 176rpx;
+  grid-template-rows: 188rpx 188rpx;
   gap: 14rpx;
-  padding: 14rpx 28rpx 0;
+  padding: 18rpx 28rpx 0;
 }
 .grid__big {
   position: relative;
@@ -347,22 +316,21 @@
 }
 .grid__sm-title { font-size: 30rpx; font-weight: 700; letter-spacing: 2rpx; line-height: 1.3; color: #1F2A22; white-space: nowrap; }
 
-/* 四张小卡的水獭插画（替换线描图标） */
+/* 四张小卡的水獭插画（缩小、按原比例 aspectFit，不压扁） */
 .ill {
   position: absolute;
   left: 50%;
-  bottom: 6rpx;
-  width: 128rpx;
-  height: 118rpx;
-  margin-left: -64rpx;
-  transform: translateX(0);
+  bottom: 10rpx;
+  width: 116rpx;
+  height: 92rpx;
+  margin-left: -58rpx;
 }
-.ill--nav { width: 156rpx; margin-left: -78rpx; height: 104rpx; }
+.ill--nav { width: 124rpx; margin-left: -62rpx; height: 80rpx; bottom: 16rpx; }
 
 /* ================= 5. 实时工位状态 ================= */
 .bays-card {
-  margin: 14rpx 28rpx 0;
-  padding: 18rpx 19rpx 16rpx;
+  margin: 18rpx 28rpx 0;
+  padding: 22rpx 19rpx 18rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
@@ -384,7 +352,7 @@
 }
 .bay {
   flex: 1;
-  height: 88rpx;
+  height: 96rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -414,4 +382,44 @@
 .bay.is-busy { background: #FDEBD3; color: #9A5416; }
 .bay.is-mine { background: #79933D; color: #FFFFFF; border-color: rgba(255, 255, 255, 0.9); }
 
-
+/* ================= 6. 收费说明（工位卡下方，点击看完整标准） ================= */
+.fee-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 20rpx 28rpx 0;
+  height: 44rpx;
+}
+.fee-tip__ico {
+  flex-shrink: 0;
+  width: 32rpx;
+  height: 32rpx;
+  margin-right: 8rpx;
+  border-radius: 50%;
+  background: #FDEBD3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fee-tip__clock {
+  width: 20rpx;
+  height: 20rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B4661F' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3.2 2'/%3E%3C/svg%3E");
+}
+.fee-tip__txt {
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: #6E7C72;
+  letter-spacing: 0.3rpx;
+  white-space: nowrap;
+}
+.fee-tip__arr {
+  margin-left: 4rpx;
+  font-size: 22rpx;
+  line-height: 1;
+  color: #98A49C;
+  flex-shrink: 0;
+}

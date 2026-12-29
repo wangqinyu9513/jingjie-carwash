@@ -11,9 +11,6 @@ Page({
     shop: {},
     bays: [],
     idleCount: 0,
-    runningOrder: null,
-    runningStatusLabel: '',
-    countdownText: '00:00',
     isLoggedIn: false,
     isOwner: false,
     refreshing: false,
@@ -34,7 +31,6 @@ Page({
   },
 
   onLoad() {
-    this.timer = null
     this.loadStatic()
   },
 
@@ -43,19 +39,16 @@ Page({
     // 每次回到首页都刷新状态，但用节流避免频繁切 tab 时重复请求（错误对照 E-07）
     this.refreshThrottled = this.refreshThrottled || util.throttle(this.refresh, 1500)
     this.refreshThrottled()
-    this.startCountdown()
     this.initTicker()
     // 店主才能在首页门店卡上看到「编辑」入口
     staff.fetchRole().then(() => this.setData({ isOwner: staff.isOwner() })).catch(() => {})
   },
 
   onHide() {
-    this.stopCountdown()
     this.stopTicker()
   },
 
   onUnload() {
-    this.stopCountdown()
     this.stopTicker()
   },
 
@@ -93,7 +86,7 @@ Page({
     if (success) util.toast('工位状态已更新')
   },
 
-  /** 刷新动态状态：余额、进行中订单、工位、公告；返回是否成功 */
+  /** 刷新动态状态：余额、洗车次数、工位、公告；返回是否成功 */
   async refresh() {
     this.setData({ refreshing: true })
     // cloud 模式下若无本地登录态，先尝试静默登录（只拿身份，不读昵称/手机号）
@@ -107,7 +100,6 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     try {
       const summary = await db.getHomeSummary(userId)
-      const running = summary.runningOrder
       const bays = this.withDisplayName(summary.bays)
       const gifts = summary.giftBalance || 0
       const profile = await db.getProfile(userId).catch(() => null)
@@ -121,40 +113,13 @@ Page({
         avatarUrl: avatar ? await db.fileUrl(avatar) : '',
         bays,
         idleCount: bays.filter((b) => b.status === 'idle').length,
-        runningOrder: running,
-        runningStatusLabel: running ? util.orderStatus(running.status).label : '',
       })
-      this.startCountdown()
       return true
     } catch (e) {
       util.toast(e.message || '刷新失败')
       return false
     } finally {
       this.setData({ refreshing: false })
-    }
-  },
-
-  /** 洗车计时（正计时）：从开门（startedAt）起向上计 */
-  startCountdown() {
-    this.stopCountdown()
-    const order = this.data.runningOrder
-    if (!order || order.status !== 'in_progress' || !order.startedAt) {
-      this.setData({ countdownText: '--:--' })
-      return
-    }
-
-    const tick = () => {
-      const used = Math.max(0, Math.floor((Date.now() - order.startedAt) / 1000))
-      this.setData({ countdownText: util.formatClock(used) })
-    }
-    tick()
-    this.timer = setInterval(tick, 1000)
-  },
-
-  stopCountdown() {
-    if (this.timer) {
-      clearInterval(this.timer)
-      this.timer = null
     }
   },
 
@@ -169,8 +134,8 @@ Page({
     if (!this.data.tickerText) return
     setTimeout(() => {
       const q = wx.createSelectorQuery().in(this)
-      q.select('.hero__track').boundingClientRect()
-      q.select('.hero__marq').boundingClientRect()
+      q.select('.hv__track').boundingClientRect()
+      q.select('.hv__marq').boundingClientRect()
       q.exec((res) => {
         const track = res && res[0]
         const text = res && res[1]
@@ -233,7 +198,7 @@ Page({
     wx.navigateTo({ url: '/pages/wallet/wallet' })
   },
 
-  /** 会员卡「收费标准」/ 工位卡收费小字：押出收费标准说明面板（内容来自门店配置） */
+  /** 首页底部「收费说明」条：弹出收费标准说明面板（内容来自门店配置） */
   onFeeTap() {
     const fee = this.data.feeText || DEFAULT_FEE
     const shop = this.data.shop || {}
@@ -476,17 +441,6 @@ Page({
   goServiceDetail(e) {
     const id = e.currentTarget.dataset.id
     wx.navigateTo({ url: `/pages/service-detail/service-detail?id=${id}` })
-  },
-
-  /** 进行中订单 → 洗车页（带倒计时和结束按钮） */
-  goRunning() {
-    const order = this.data.runningOrder
-    if (!order) return
-    if (order.status === 'paid') {
-      wx.navigateTo({ url: `/pages/door/door?orderId=${order.id}` })
-    } else {
-      wx.navigateTo({ url: `/pages/wash/wash?orderId=${order.id}` })
-    }
   },
 
   onPullDownRefresh() {

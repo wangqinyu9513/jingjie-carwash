@@ -42,7 +42,7 @@
     </view>
   </view>
 
-  <!-- ============ 会员卡：头像（可换）+ 已洗次数 + 收费标准 + 储值/赠送 ============ -->
+  <!-- ============ 会员卡：头像（可换）+ 已洗次数 + 储值/赠送 ============ -->
   <view class="member">
     <view class="member__ava" catchtap="onAvatarTap">
       <image class="member__ava-img" wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill"></image>
@@ -61,10 +61,6 @@
         <text class="member__yrs">{{washCountText}}</text>
         <text class="member__name" wx:if="{{isLoggedIn && nickName}}">{{nickName}}</text>
       </view>
-      <view class="member__fee" bindtap="onFeeTap">
-        <text class="member__fee-txt">{{feeText}}</text>
-        <text class="member__feearr">›</text>
-      </view>
     </view>
 
     <view class="member__rt" catchtap="onBalanceTap">
@@ -73,22 +69,6 @@
         <text class="member__unit">储值金额</text>
       </view>
       <view class="member__gift">赠送金额 <text class="member__giftnum">¥{{giftBalanceText}}</text></view>
-    </view>
-  </view>
-
-  <!-- 进行中订单（有才显示）：与工位卡同宽，紧贴会员卡下方 -->
-  <view class="running" wx:if="{{runningOrder}}" bindtap="goRunning">
-    <view class="running__main">
-      <view class="running__row">
-        <text class="running__tag">{{runningStatusLabel}}</text>
-        <text class="running__name">{{runningOrder.serviceName}}</text>
-      </view>
-      <view class="running__sub">{{runningOrder.bayName}} · {{runningOrder.carNo}}</view>
-    </view>
-    <view class="running__right">
-      <text class="running__timer" wx:if="{{runningOrder.status === 'in_progress'}}">{{countdownText}}</text>
-      <text class="running__timer running__timer--off" wx:else>--:--</text>
-      <text class="running__arrow">›</text>
     </view>
   </view>
 
@@ -144,6 +124,15 @@
       </view>
     </view>
 
+  </view>
+
+  <!-- 收费说明（店主在「门店信息」里维护，点击看完整说明） -->
+  <view class="fee-tip" bindtap="onFeeTap">
+    <view class="fee-tip__ico">
+      <view class="fee-tip__clock"></view>
+    </view>
+    <text class="fee-tip__txt">{{feeText}}</text>
+    <text class="fee-tip__arr">›</text>
   </view>
 
 </view>
