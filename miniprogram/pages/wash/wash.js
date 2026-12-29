@@ -6,9 +6,6 @@ const util = require('../../utils/util')
 const START_FEE = 5
 const FREE_SECONDS = 5 * 60
 const RATE_PER_MIN = 0.5
-/** 再次开门时间窗：距上次开门（首次开门/上次再次开门）40 秒内才可再次开门 */
-const REOPEN_WINDOW_MS = 40 * 1000
-
 /** 实时费用 = 起步价 + 超时费 + 附加服务（一次洗车统一结算） */
 function calcFee(seconds, extrasAmount) {
   const over = Math.max(0, Number(seconds || 0) - FREE_SECONDS)
@@ -56,10 +53,6 @@ Page({
     extrasAmount: 0,
     extrasAmountText: '0.00',
     startFeeText: '5.00',
-    // 再次开门：距上次开门的剩余时间（毫秒）；≤0 表示已超过再次开门时间，按钮不可用
-    reopenRemainMs: 0,
-    reopenExpired: true,
-    reopenTip: '已超过再次开门时间',
   },
 
   onLoad(options) {
@@ -68,21 +61,18 @@ Page({
   },
 
   onShow() {
-    // 从相册/其它页面返回时恢复正计时与再次开门倒计时
+    // 从相册/其它页面返回时恢复正计时
     if (this.data.order && this.data.order.id && this.data.running) {
       this.startTimer()
-      if (this.reopenDeadline && this.reopenDeadline > Date.now()) this.startReopenTimer()
     }
   },
 
   onHide() {
     this.stopTimer()
-    this.stopReopenTimer()
   },
 
   onUnload() {
     this.stopTimer()
-    this.stopReopenTimer()
   },
 
   async load() {
@@ -113,8 +103,6 @@ Page({
         startFeeText: util.money(Number(order.startFee != null ? order.startFee : START_FEE)),
         startTimeText: order.startedAt ? this.hhmm(order.startedAt) : '--:--',
       })
-      // 再次开门倒计时：用工位最近一次开门时间（lastOpenAt）算 40 秒窗口
-      this.initReopenWindow(order)
       if (order.status === 'in_progress' && order.startedAt) {
         this.startTimer()
       } else {
@@ -162,52 +150,6 @@ Page({
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
-    }
-  },
-
-  /* ---------------- 再次开门时间窗（距上次开门 40 秒内可用） ---------------- */
-
-  /**
-   * 初始化再次开门倒计时：
-   * 用 gateScan 读取本工位 lastOpenAt 推出的剩余时间（云端/本地同构返回 reopenRemainMs）。
-   * 若工位不存在或不是本人使用中 → 直接按已过期处理。
-   */
-  async initReopenWindow(order) {
-    this.stopReopenTimer()
-    if (!order || order.status !== 'in_progress' || !order.bayId) {
-      this.setData({ reopenRemainMs: 0, reopenExpired: true })
-      return
-    }
-    try {
-      const s = await db.gateScan(auth.userId() || 'u_demo_001', order.bayId)
-      const remain = Number(s.reopenRemainMs) || 0
-      if (s.mode === 'reopen' && remain > 0) {
-        this.reopenDeadline = Date.now() + remain
-        this.startReopenTimer()
-      } else {
-        this.setData({ reopenRemainMs: 0, reopenExpired: true })
-      }
-    } catch (e) {
-      this.setData({ reopenRemainMs: 0, reopenExpired: true })
-    }
-  },
-
-  startReopenTimer() {
-    if (!this.reopenDeadline) return
-    const tick = () => {
-      const remain = Math.max(0, this.reopenDeadline - Date.now())
-      const expired = remain <= 0
-      this.setData({ reopenRemainMs: remain, reopenExpired: expired })
-      if (expired) this.stopReopenTimer()
-    }
-    tick()
-    this.reopenTimer = setInterval(tick, 500)
-  },
-
-  stopReopenTimer() {
-    if (this.reopenTimer) {
-      clearInterval(this.reopenTimer)
-      this.reopenTimer = null
     }
   },
 
@@ -268,44 +210,6 @@ Page({
     this.setData({ photos })
   },
 
-  /* ---------------- 再次开门（洗车中，计费继续） ---------------- */
-
-  async onReopen() {
-    const order = this.data.order
-    if (!order || !order.bayId) {
-      util.toast('工位信息缺失，请重新扫码')
-      return
-    }
-    // 再次开门时间窗：距上次开门超过 40 秒 → 按钮不可用，点击提示
-    if (this.data.reopenExpired || !this.reopenDeadline || this.reopenDeadline - Date.now() <= 0) {
-      this.setData({ reopenRemainMs: 0, reopenExpired: true })
-      util.toast('已超过再次开门时间')
-      return
-    }
-    if (this.data.busy) return
-    this.setData({ busy: true })
-    wx.showLoading({ title: '正在开门', mask: true })
-    try {
-      await db.gateOpen(auth.userId() || 'u_demo_001', { bayId: order.bayId, source: 'click' })
-      wx.hideLoading()
-      this.setData({ busy: false })
-      // 再次开门成功：以本次开门时间为新的窗口起点，重新倒计时 40 秒
-      this.reopenDeadline = Date.now() + REOPEN_WINDOW_MS
-      this.startReopenTimer()
-      wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
-      util.toast('已开门，计费继续')
-    } catch (e) {
-      wx.hideLoading()
-      this.setData({ busy: false })
-      const msg = (e && e.message) || '开门失败，请稍后重试'
-      if (/超过再次开门时间|超过再次开门/.test(msg)) {
-        this.setData({ reopenRemainMs: 0, reopenExpired: true })
-        this.stopReopenTimer()
-      }
-      util.toast(msg)
-    }
-  },
-
   /* ---------------- 追加服务已下线（2026-12-28：洗车中页不再展示附加服务入口） ---------------- */
 
   /* ---------------- 结束洗车 ---------------- */
@@ -331,7 +235,6 @@ Page({
         const r = await db.gateFinish(userId, order.bayId, { payMethod: 'balance' })
         wx.hideLoading()
         this.stopTimer()
-        this.stopReopenTimer()
         this.setData({ busy: false, running: false })
         wx.vibrateShort && wx.vibrateShort({ type: 'medium' })
         wx.showToast({ title: `已开门，结算完成 ¥${util.money(r.totalPrice)}`, icon: 'none' })

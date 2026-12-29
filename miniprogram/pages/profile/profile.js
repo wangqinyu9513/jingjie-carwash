@@ -11,6 +11,7 @@ Page({
     isLoggedIn: false,
     user: {},
     avatarText: '净',
+    avatarUrl: '',
     totalBalanceText: '0.00',
     orderCount: 0,
     bookingCount: 0,
@@ -57,6 +58,7 @@ Page({
         phone: (profile && profile.phone) || '',
         carNo,
       }
+      const avatarUrl = (profile && profile.avatarUrl) ? await db.fileUrl(profile.avatarUrl) : ''
 
       this.setData({
         isLoggedIn: auth.isLoggedIn(),
@@ -64,6 +66,7 @@ Page({
         plates,
         plateSummary: plates.length > 1 ? `${carNo} 等 ${plates.length} 辆` : (carNo || '未绑定'),
         avatarText: (user.nickName || '净').slice(0, 1),
+        avatarUrl,
         totalBalanceText: util.money(
           summary.totalBalance != null
             ? summary.totalBalance
@@ -81,6 +84,46 @@ Page({
     } catch (e) {
       util.toast(e.message || '加载失败')
     }
+  },
+
+
+  /** 点头像换头像（与首页会员卡同一套：wx.chooseAvatar → 上传 → 存档案） */
+  onAvatarTap() {
+    if (!this.data.isLoggedIn) {
+      this.onLogin()
+      return
+    }
+    if (this.avatarPicking) return
+    this.avatarPicking = true
+    if (!wx.chooseAvatar) {
+      this.avatarPicking = false
+      util.toast('当前版本暂不支持更换头像')
+      return
+    }
+    wx.chooseAvatar({
+      success: async (res) => {
+        const path = (res && res.avatarUrl) || ''
+        if (!path) {
+          this.avatarPicking = false
+          return
+        }
+        wx.showLoading({ title: '正在保存头像', mask: true })
+        try {
+          await db.saveAvatar(path)
+          const url = await db.fileUrl(path)
+          this.setData({ avatarUrl: url })
+          util.toast('头像已更新')
+        } catch (e) {
+          util.toast((e && e.message) || '头像保存失败')
+        } finally {
+          this.avatarPicking = false
+          wx.hideLoading()
+        }
+      },
+      fail: () => {
+        this.avatarPicking = false
+      },
+    })
   },
 
   onLogin() {
@@ -170,7 +213,7 @@ Page({
       title: '添加车牌',
       editable: true,
       placeholderText: '例如 苏A·8D6K2',
-      confirmColor: '#4C2E1B',
+      confirmColor: '#79933D',
       success: (res) => {
         if (!res.confirm) return
         const plate = String(res.content || '').trim().toUpperCase().replace(/\s+/g, '')
@@ -245,7 +288,7 @@ Page({
       content:
         '净界自助洗车 v1.0.0\n\n· 储值为预付消费，赠送金额不可提现、不可开票\n· 自助工位按次计费，超时自动结束\n· 洗车过程中如遇设备故障，请及时联系门店退还本次费用',
       showCancel: false,
-      confirmColor: '#4C2E1B',
+      confirmColor: '#79933D',
     })
   },
 

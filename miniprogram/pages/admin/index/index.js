@@ -41,6 +41,22 @@ Page({
     })
     this.load()
     this.startPoll()
+    this.checkApiVersion()
+  },
+
+  /** 核对线上云函数版本：旧版会报「未知接口：admin.booking.cancel / admin.recharge.plans.save」与「服务异常」 */
+  async checkApiVersion() {
+    if (!staff.isCloud()) return
+    try {
+      const r = await db.apiVersion()
+      const v = (r && r.version) || '未知'
+      if (v !== '20261229.6') {
+        util.showDeployGuide(null, v)
+      }
+    } catch (e) {
+      // 版本探针本身失败（例如旧版没有 sys.version）→ 同样说明需要重新部署
+      util.showDeployGuide(null, '旧版（不支持版本探针）')
+    }
   },
 
   onShow() {

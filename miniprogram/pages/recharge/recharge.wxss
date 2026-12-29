@@ -1,12 +1,12 @@
 .recharge-hero {
-  background: var(--banner);
-  border-radius: 28rpx;
+  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
+  border-radius: 48rpx;
   padding: 36rpx 34rpx 32rpx;
   color: var(--on-brand);
   margin-bottom: 24rpx;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 20rpx 40rpx rgba(76, 46, 27, 0.18);
+  box-shadow: 0 20rpx 40rpx rgba(121, 147, 61, 0.18);
 }
 .recharge-hero__ring {
   position: absolute;
@@ -15,7 +15,7 @@
   width: 300rpx;
   height: 300rpx;
   border-radius: 50%;
-  border: 46rpx solid rgba(229, 249, 255, 0.07);
+  border: 46rpx solid rgba(255, 255, 255, 0.07);
   pointer-events: none;
 }
 .recharge-hero__label {
@@ -52,27 +52,27 @@
 }
 .amount {
   width: 31.5%;
-  background: rgba(255, 255, 255, 0.55);
-  border: 2rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 24rpx;
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
+  border-radius: 32rpx;
   padding: 28rpx 8rpx;
   margin-bottom: 18rpx;
   text-align: center;
   box-sizing: border-box;
 }
 .amount.is-active {
-  border-color: var(--brand);
-  background: var(--brand);
-  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 12rpx 24rpx rgba(76, 46, 27, 0.22);
+  border-color: #F3C79C;
+  background: #FDEBD3;
+  box-shadow: 0 12rpx 24rpx rgba(180, 102, 31, 0.14);
 }
 .amount.is-active .amount__num {
-  color: var(--on-brand);
+  color: #B4661F;
 }
 .amount.is-active .amount__gift {
-  color: rgba(229, 249, 255, 0.8);
+  color: rgba(180, 102, 31, 0.85);
 }
 .amount.is-active .amount__gift.is-none {
-  color: rgba(229, 249, 255, 0.55);
+  color: rgba(180, 102, 31, 0.55);
 }
 .amount__num {
   font-size: 34rpx;
@@ -88,13 +88,6 @@
 .amount__gift.is-none {
   color: var(--muted);
   font-weight: 400;
-}
-
-.custom-input {
-  flex: 1;
-  text-align: right;
-  font-size: 30rpx;
-  color: var(--ink);
 }
 
 .mt16 {

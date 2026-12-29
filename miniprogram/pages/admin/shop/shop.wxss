@@ -1,15 +1,15 @@
 .tip {
   font-size: 23rpx;
   line-height: 1.6;
-  color: rgba(17, 17, 17, 0.5);
-  background: rgba(255, 255, 255, 0.5);
+  color: #5F6C63;
+  background: #FFFFFF;
   border-radius: 18rpx;
   padding: 20rpx 24rpx;
   margin-bottom: 20rpx;
 }
 .tip--warn {
-  color: #9a622a;
-  background: rgba(154, 98, 42, 0.12);
+  color: #B46A1E;
+  background: rgba(180, 106, 30, 0.12);
 }
 
 .shop-form {
@@ -18,37 +18,86 @@
 .f-label {
   font-size: 26rpx;
   font-weight: 600;
-  color: rgba(17, 17, 17, 0.68);
+  color: #5F6C63;
   margin: 20rpx 0 12rpx;
 }
 .f-input {
   height: 84rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: #FFFFFF;
   border-radius: 16rpx;
   padding: 0 22rpx;
   font-size: 28rpx;
-  color: #111111;
+  color: #1F2A22;
   box-sizing: border-box;
   width: 100%;
 }
 .f-textarea {
   width: 100%;
   min-height: 130rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: #FFFFFF;
   border-radius: 16rpx;
   padding: 18rpx 22rpx;
   font-size: 27rpx;
-  color: #111111;
+  color: #1F2A22;
   line-height: 1.6;
   box-sizing: border-box;
 }
-.f-grid {
+/* 门店位置：地图直接选点（不再手填经纬度） */
+.loc {
   display: flex;
-  gap: 16rpx;
+  align-items: center;
+  padding: 20rpx 22rpx;
+  background: #F5F6F3;
+  border-radius: 16rpx;
 }
-.f-cell {
+.loc__pin {
+  flex-shrink: 0;
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: 14rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.8 7-12.2A7 7 0 1 0 5 9.8C5 15.2 12 22 12 22z' fill='%23B4661F'/%3E%3Ccircle cx='12' cy='9.8' r='2.8' fill='%23FDEBD3'/%3E%3C/svg%3E");
+}
+.loc__info {
   flex: 1;
   min-width: 0;
+}
+.loc__name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1F2A22;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.loc__name.is-empty {
+  color: #98A49C;
+  font-weight: 500;
+}
+.loc__addr {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #98A49C;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.loc__btn {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background: #FDEBD3;
+  border: 2rpx solid #F3C79C;
+  color: #B4661F;
+  font-size: 24rpx;
+  font-weight: 600;
 }
 .shop-form__foot {
   margin-top: 32rpx;

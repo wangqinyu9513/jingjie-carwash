@@ -28,7 +28,7 @@
       <view class="f-label f-label--inline">显示已标记删除的服务</view>
       <view class="f-hint">用于核对留档数据或恢复上架</view>
     </view>
-    <switch checked="{{showDeleted}}" color="#4C2E1B" bindchange="onToggleDeleted" />
+    <switch checked="{{showDeleted}}" color="#79933D" bindchange="onToggleDeleted" />
   </view>
 
   <!-- 服务列表 -->
@@ -44,7 +44,7 @@
     </view>
 
     <view class="scard__id">ID：{{svc.id}} · {{svc.unit}}<text wx:if="{{svc.duration > 0}}"> / {{svc.duration}} 分钟</text> · 排序 {{svc.sort}}</view>
-    <view class="scard__desc" wx:if="{{svc.desc}}">{{svc.desc}}</view>
+    <view class="scard__desc" wx:if="{{svc.desc || svc.descBlocks.length}}">{{svc.desc}}<text wx:if="{{svc.descBlocks.length}}"> · 含 {{svc.descBlocks.length}} 段图文</text></view>
     <view class="scard__chips" wx:if="{{svc.tags.length > 0 || svc.features.length > 0}}">
       <text class="schip schip--tag" wx:for="{{svc.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
       <text class="schip" wx:for="{{svc.features}}" wx:for-item="feat" wx:key="*this">{{feat}}</text>
@@ -79,8 +79,8 @@
 </view>
 
 <!-- 新建 / 编辑 弹层 -->
-<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet"></view>
-<view class="sheet" wx:if="{{sheet}}" catchtouchmove="noop">
+<view class="mask" wx:if="{{sheet}}" bindtap="closeSheet" catchtouchmove="noop"></view>
+<view class="sheet" wx:if="{{sheet}}">
   <view class="sheet__bar"></view>
   <view class="sheet__head">
     <view class="sheet__title">{{form.id ? '编辑服务' : '新建服务'}}</view>
@@ -126,8 +126,39 @@
     </view>
   </view>
 
-  <view class="f-label">注释 / 服务说明</view>
-  <textarea class="f-textarea" value="{{form.desc}}" placeholder="写清楚包含哪些内容、适用范围" maxlength="200" auto-height data-key="desc" bindinput="onFormInput" />
+  <view class="f-label">注释 / 服务说明（图文形式，客户点「详情」查看）</view>
+  <view class="f-blocks">
+    <view class="f-block" wx:for="{{form.blocks}}" wx:for-item="blk" wx:for-index="bi" wx:key="bi">
+      <view class="f-block__bar">
+        <text class="f-block__tag">{{blk.type === 'image' ? '图片' : '文字'}}</text>
+        <text class="f-block__del" data-index="{{bi}}" bindtap="onRemoveBlock">删除</text>
+      </view>
+      <textarea
+        wx:if="{{blk.type === 'text'}}"
+        class="f-textarea"
+        value="{{blk.text}}"
+        placeholder="写清楚包含哪些内容、适用范围"
+        maxlength="500"
+        auto-height
+        data-index="{{bi}}"
+        bindinput="onBlockInput"
+      />
+      <image
+        wx:else
+        class="f-block__img"
+        src="{{blk.url}}"
+        mode="widthFix"
+        data-url="{{blk.url}}"
+        bindtap="onPreviewImage"
+      />
+    </view>
+    <view class="f-block__empty" wx:if="{{form.blocks.length === 0}}">还没有说明内容，可添加文字段或上传图片</view>
+    <view class="f-block__ops">
+      <view class="f-block__add" bindtap="onAddTextBlock">+ 添加文字</view>
+      <view class="f-block__add" bindtap="onAddImageBlock">+ 添加图片</view>
+    </view>
+    <view class="f-hint">最多 30 段，图文按添加顺序在客户「详情」里展示</view>
+  </view>
 
   <view class="f-label">标签（顿号或逗号分隔，最多 5 个）</view>
   <input class="f-input" value="{{form.tags}}" placeholder="热门、推荐" data-key="tags" bindinput="onFormInput" />
@@ -140,7 +171,7 @@
       <view class="f-label f-label--inline">上架状态</view>
       <view class="f-hint">下架仅隐藏，不会删除服务数据</view>
     </view>
-    <switch checked="{{form.status === 'on'}}" color="#4C2E1B" bindchange="onFormInput" data-key="status" />
+    <switch checked="{{form.status === 'on'}}" color="#79933D" bindchange="onFormInput" data-key="status" />
   </view>
 
   <view class="sheet__ops">

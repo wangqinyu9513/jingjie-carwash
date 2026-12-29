@@ -149,6 +149,8 @@ const READ_ONLY_ACTIONS = new Set([
   'admin.member.logs',
   'admin.analytics.overview',
   'member.analytics.report',
+  'recharge.plans',
+  'admin.recharge.plans',
 ])
 
 /* ------------------------------ 登录 ------------------------------ */
@@ -239,6 +241,7 @@ function profileView(user, platesOverride) {
     userId: user._id,
     nickName: user.nickName || '',
     phone: user.phone || '',
+    avatarUrl: user.avatarUrl || '',
     plates,
     carNo,
   }
@@ -262,6 +265,20 @@ async function userPlatesSet(payload, user) {
   if (plates.indexOf(carNo) < 0) carNo = plates[0]
   await db.collection(C.USERS).doc(user._id).update({ data: { plates, carNo, updatedAt: now() } })
   return ok(profileView(user, plates))
+}
+
+/**
+ * 保存用户头像：前端 wx.chooseAvatar 拿到临时文件 → wx.cloud.uploadFile 传到
+ * user-avatar/<userId>/<ts>.<ext> → 把 fileID 存到 users.avatarUrl。
+ * 只接受云存储 fileID（cloud://...）或 https 链接，禁止任意字符串。
+ */
+async function userAvatarSet(payload, user) {
+  const avatarUrl = String(payload.avatarUrl || '').trim()
+  if (!avatarUrl) return fail(400, '头像地址不能为空')
+  if (avatarUrl.length > 500) return fail(400, '头像地址过长')
+  if (!/^(cloud:\/\/|https:\/\/)/.test(avatarUrl)) return fail(400, '头像地址不合法')
+  await db.collection(C.USERS).doc(user._id).update({ data: { avatarUrl, updatedAt: now() } })
+  return ok(profileView(Object.assign({}, user, { avatarUrl })))
 }
 
 /* ------------------------------ 目录 ------------------------------ */
@@ -309,7 +326,15 @@ async function homeSummary(payload, user) {
     const out = { ...b, myBayId: mine }
     return out
   })
+  // 已洗次数（会员卡「已洗 N 次」）：已完成的订单数，取 count 避免拉全量订单
+  const washCount = await db
+    .collection(C.ORDERS)
+    .where({ _openid: user._openid, status: 'done' })
+    .count()
+    .then((r) => (r && r.total) || 0)
+    .catch(() => 0)
   return ok({
+    washCount,
     balance: user.balance || 0,
     giftBalance: user.giftBalance || 0,
     totalBalance: Math.round((Number(user.balance || 0) + Number(user.giftBalance || 0)) * 100) / 100,
@@ -346,8 +371,9 @@ async function orderGet(payload, user) {
   if (!orderId) return fail(400, '缺少订单号')
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
-  // 越权校验：只能查看自己的订单
-  if (res.data._openid !== user._openid) return fail(403, '无权查看该订单')
+  // 越权校验：用户只能看自己的订单；门店管理端（店主/店员）核销时要看订单详情，放行
+  const isStaff = user.role === 'owner' || user.role === 'staff'
+  if (res.data._openid !== user._openid && !isStaff) return fail(403, '无权查看该订单')
   return ok(res.data)
 }
 
@@ -365,9 +391,11 @@ async function orderCreate(payload, user) {
   // 统一规则（2026-12-27）：一个微信用户同一时间只能占一个工位（一次洗车一张订单）。
   // 已在洗车中 → 不允许再「下单占用」别的工位，下单应走 order.addItem 追加到当前订单。
   const busyBay = await findUserBusyBay(user._id)
-  if (busyBay) {
+  const activeOrder = busyBay ? null : await findUserActiveOrder(user._id)
+  if (busyBay || activeOrder) {
     if (payload.addon === true) return orderAddItem(payload, user)
-    return fail(409, `你正在「${busyBay.name || '其它工位'}」洗车中，不能同时占用别的工位；如需加项请使用「追加服务」，或先结束后再下单`)
+    const whereName = (busyBay && busyBay.name) || (activeOrder && activeOrder.bayName) || '其它工位'
+    return fail(409, `你有一笔未完成的订单正在「${whereName}」，一个账号同一时间只能占用一个工位；如需加项请使用「追加服务」，或先结束/取消该订单后再下单`)
   }
 
   // 微信支付未配置商户号时直接拒绝，避免创建出无法支付的 unpaid 订单占住工位
@@ -638,6 +666,18 @@ async function findUserBusyBay(userId, excludeBayId) {
   return list.find((b) => b._id !== excludeBayId) || null
 }
 
+/** 用户当前未完成的订单（待开始 paid/unpaid 或洗车中 in_progress），可排除某一张 */
+async function findUserActiveOrder(userId, excludeOrderId) {
+  const r = await db
+    .collection(C.ORDERS)
+    .where({ userId, status: _.in(['paid', 'unpaid', 'in_progress']) })
+    .limit(20)
+    .get()
+    .catch(() => null)
+  const list = (r && r.data) || []
+  return list.find((o) => o._id !== excludeOrderId) || null
+}
+
 /** 读取用户最新余额（避免用旧快照做余额判断） */
 async function freshUser(userId) {
   const r = await db.collection(C.USERS).doc(userId).get().catch(() => null)
@@ -802,11 +842,18 @@ async function gateScan(payload, user) {
   } else if (bay.status === 'idle') {
     // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
+    // 待开始（已支付未开门）的预约/人工订单也算占用：一个账号不能同时开两个门
+    const active = other ? null : await findUserActiveOrder(user._id)
     if (other) {
       reason = 'other_bay'
       otherBayName = other.name || ''
       otherBayId = other._id || ''
       otherOrderId = other.orderId || ''
+    } else if (active) {
+      reason = 'other_bay'
+      otherBayName = active.bayName || ''
+      otherBayId = active.bayId || ''
+      otherOrderId = active._id || ''
     } else if (total < GATE_BILLING.startFee) {
       reason = 'balance'
       needRecharge = round2(GATE_BILLING.startFee - total)
@@ -815,9 +862,12 @@ async function gateScan(payload, user) {
       mode = 'start'
     }
   } else if (mine) {
-    // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
     const lastOpenAt = Number(bay.lastOpenAt) || 0
-    if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+    // 预约/人工服务订单（非自助计时单）不能自己开门：请到店后由门店安排
+    if (order && order.gateBilling !== true) {
+      reason = 'not_gate'
+    } else if (lastOpenAt && t - lastOpenAt > GATE_BILLING.reopenWindowMs) {
+      // 再次开门时间窗：距上次开门超过 40 秒 → 不可再次开门
       reason = 'reopen_expired'
       reopenRemainMs = 0
     } else {
@@ -912,9 +962,14 @@ async function gateOpen(payload, user) {
     const service = svcRes.data
     if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
 
-    // 一个人只可占用一个工位
+    // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
     if (other) return fail(409, `你正在「${other.name || '其它工位'}」使用中，请先结束后再开其它工位`)
+    // 有一笔待开始的订单（如预约/人工服务）也算占位：一个账号不能开两个门
+    const active = await findUserActiveOrder(user._id)
+    if (active) {
+      return fail(409, `你有一笔未完成的订单（${active.bayName || '其它工位'}${active.serviceName ? ' · ' + active.serviceName : ''}），一个账号同一时间只能开一个门，请先取消或结束该订单`)
+    }
 
     const fu = await freshUser(user._id)
     const total = fu ? round2(Number(fu.balance || 0) + Number(fu.giftBalance || 0)) : 0
@@ -997,6 +1052,15 @@ async function gateOpen(payload, user) {
       if (order && order.userId === user._id) mine = true
     }
     if (!mine) return fail(403, '该工位正在使用中，暂不能开门')
+    // 预约/人工服务订单（非自助计时单）不能自己开门：到店后由门店安排
+    if (order && order.gateBilling !== true) {
+      return fail(403, '该工位是预约/人工服务订单，不能自己开门，请到店后联系门店安排')
+    }
+    // 一个账号同一时间只能开一个门：不能同时还占着别的工位/别的未完成订单
+    const otherBay = await findUserBusyBay(user._id, bayId)
+    if (otherBay) return fail(409, `你正在「${otherBay.name || '其它工位'}」使用中，一个账号同一时间只能开一个门`)
+    const otherOrder = await findUserActiveOrder(user._id, orderId)
+    if (otherOrder) return fail(409, `你还有一笔未完成的订单（${otherOrder.bayName || '其它工位'}），一个账号同一时间只能开一个门`)
     // 再次开门时间窗：距上次开门（首次开门 / 上次再次开门）超过 40 秒 → 不可再开
     if (bay.lastOpenAt && t - bay.lastOpenAt > GATE_BILLING.reopenWindowMs) {
       return fail(400, '已超过再次开门时间')
@@ -1642,17 +1706,38 @@ function bookingNoOf(b) {
 }
 
 async function bookingCreate(payload, user) {
-  const { serviceId, date, time, carNo, remark } = payload
-  if (!serviceId || !date || !time) return fail(400, '请选择项目与时间')
+  const { items, serviceId, date, time, carNo, remark } = payload
   // 到店日期必须存具体日期（YYYY-MM-DD），不再存「今天/明天/周X」文案（2026-12-28）
+  if (!date || !time) return fail(400, '请选择到店日期与时段')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return fail(400, '请选择到店日期')
   if (slotMinutes(time) < 0) return fail(400, '请选择到店时段')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
-  const svc = await db.collection(C.SERVICES).doc(serviceId).get().catch(() => null)
-  if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
-  if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
+  // 2026-12-29 晚：支持一次预约多个服务项目（左分类 + 右加号选购）
+  // 兼容旧版单 serviceId 调用
+  const rawItems = Array.isArray(items) && items.length
+    ? items
+    : (serviceId ? [{ serviceId, qty: 1 }] : [])
+  if (!rawItems.length) return fail(400, '请先添加预约服务项目')
+  const list = []
+  for (const it of rawItems) {
+    const id = String((it && (it.serviceId || it.id)) || '')
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it && it.qty) || 1)))
+    const svc = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
+    if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
+    if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
+    list.push({
+      serviceId: id,
+      name: svc.data.name,
+      price: Number(svc.data.price) || 0,
+      duration: Number(svc.data.duration) || 0,
+      qty,
+    })
+  }
+  const amount = Math.round(list.reduce((sum, x) => sum + x.price * x.qty, 0) * 100) / 100
+  const duration = list.reduce((sum, x) => sum + x.duration * x.qty, 0)
+  const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
 
   // 当天所有占用名额的预约（待确认 + 已确认；已取消释放）
   const dayRes = await db
@@ -1678,8 +1763,11 @@ async function bookingCreate(payload, user) {
     userId: user._id,
     // 预约号：13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长，可直接把前缀换成 JJ 当订单号用
     no: makeNo('YY'),
-    serviceId,
-    serviceName: svc.data.name,
+    serviceId: list[0].serviceId,
+    serviceName,
+    items: list,
+    amount,
+    duration,
     date,
     time,
     carNo: carNo || user.carNo || '',
@@ -1789,6 +1877,81 @@ async function balanceLogs(payload, user) {
   return ok(res.data)
 }
 
+/* ------------------------------ 充值档位（2026-12-29） ------------------------------ */
+
+/** 默认充值档位（店主没设置过时使用，与历史页面一致） */
+const DEFAULT_RECHARGE_PLANS = [
+  { amount: 100, gift: 0 },
+  { amount: 200, gift: 0 },
+  { amount: 300, gift: 0 },
+  { amount: 500, gift: 80 },
+  { amount: 1000, gift: 200 },
+  { amount: 2000, gift: 500 },
+]
+
+/**
+ * 规整充值档位（2026-12-29 晚：取消所有金额区间/赠送上限/重复/档数限制，全部由店主自定义）
+ * 仅做基础数值校验：充值金额 > 0，赠送金额 >= 0（允许赠送大于本金、金额重复、任意档数）
+ * 返回 null = 有非法项
+ */
+function sanitizeRechargePlans(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 200) return null
+  const out = []
+  for (const raw of list) {
+    const amount = Math.round(Number(raw && raw.amount) * 100) / 100
+    const gift = Math.round(Number(raw && raw.gift) * 100) / 100
+    if (!Number.isFinite(amount) || amount <= 0) return null
+    if (!Number.isFinite(gift) || gift < 0) return null
+    out.push({ amount, gift })
+  }
+  return out.sort((a, b) => a.amount - b.amount)
+}
+
+/** 当前生效的充值档位（没配置过 → 默认档位） */
+async function getRechargePlans() {
+  const res = await db.collection(C.SETTINGS).doc('recharge_plans').get().catch(() => ({ data: null }))
+  const plans = sanitizeRechargePlans(res && res.data && res.data.plans)
+  return plans && plans.length ? plans : DEFAULT_RECHARGE_PLANS
+}
+
+/** 按充值金额匹配赠送：取「不超过该金额的最大档位」的赠送金额 */
+function giftOfAmount(plans, amount) {
+  let gift = 0
+  ;(plans || []).forEach((p) => {
+    if (amount >= Number(p.amount || 0)) gift = Number(p.gift || 0)
+  })
+  return gift
+}
+
+/** 用户端读取充值档位（公开只读：充值页按这里的固定金额展示） */
+async function rechargePlans() {
+  const plans = await getRechargePlans()
+  return ok({ plans })
+}
+
+/** 门店管理端读取充值档位 */
+async function adminRechargePlans(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const plans = await getRechargePlans()
+  return ok({ plans })
+}
+
+/** 门店管理端保存充值档位（仅店主，改完用户端充值页即时生效） */
+async function adminRechargePlansSave(payload, user) {
+  const deny = denyOwner(user)
+  if (deny) return deny
+  const raw = payload && payload.plans
+  if (!Array.isArray(raw) || !raw.length) return fail(400, '至少设置 1 个充值档位')
+  const plans = sanitizeRechargePlans(raw)
+  if (!plans) return fail(400, '充值金额需大于 0，赠送金额不能为负数')
+  await db.collection(C.SETTINGS).doc('recharge_plans').set({
+    data: { plans, updatedAt: now() },
+  })
+  await audit(user, 'recharge.plans.save', `设置充值档位：${plans.map((p) => `充${p.amount}送${p.gift}`).join(' / ')}`)
+  return ok({ plans })
+}
+
 /**
  * 充值下单
  * ⚠️ 安全红线：前端绝不能直接改余额。
@@ -1797,10 +1960,11 @@ async function balanceLogs(payload, user) {
  */
 async function rechargeCreate(payload, user) {
   const amount = Number(payload.amount)
-  if (!amount || amount < 10) return fail(400, '单次充值最低 10 元')
-  if (amount > 5000) return fail(400, '单次充值上限 5000 元')
+  if (!Number.isFinite(amount) || amount <= 0) return fail(400, '充值金额需大于 0')
 
-  const gift = amount >= 2000 ? 500 : amount >= 1000 ? 200 : amount >= 500 ? 80 : 0
+  // 赠送金额按「门店管理 → 充值管理」里配置的档位算（2026-12-29：不再写死在代码里）
+  const plans = await getRechargePlans()
+  const gift = giftOfAmount(plans, amount)
   const rechargeId = makeNo('RC')
 
   await db.collection(C.BALANCE_LOGS).add({
@@ -1955,7 +2119,7 @@ async function adminNoticeDelete(payload, user) {
 
 /* ------------------------------ 服务项目管理 ------------------------------ */
 
-const SERVICE_CATEGORIES = ['car', 'moto', 'self', 'manual', 'addon']
+const SERVICE_CATEGORIES = ['car', 'moto', 'other', 'self', 'manual', 'addon']
 const SERVICE_CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
 
 /** 管理端服务列表：包含已软删除的记录（数据不删，只是标记），前端目录会过滤 deleted */
@@ -1970,6 +2134,25 @@ async function adminServiceList(payload, user) {
     activeCount: list.filter((s) => !s.deleted).length,
     deletedCount: list.filter((s) => !!s.deleted).length,
   })
+}
+
+/** 服务说明图文块白名单：最多 30 块，文本 ≤500 字/块，图片仅允许云存储或 HTTPS */
+function sanitizeDescBlocks(list) {
+  if (!Array.isArray(list)) return null
+  const out = []
+  for (const b of list.slice(0, 30)) {
+    if (!b || typeof b !== 'object') continue
+    if (b.type === 'text') {
+      const text = String(b.text || '').trim().slice(0, 500)
+      if (text) out.push({ type: 'text', text })
+    } else if (b.type === 'image') {
+      const url = String(b.url || '').trim()
+      if (url.length <= 500 && /^(cloud:\/\/|https:\/\/)/.test(url)) {
+        out.push({ type: 'image', url })
+      }
+    }
+  }
+  return out
 }
 
 /** 新增 / 编辑服务：自动生成稳定唯一 _id；价格与计费口径均由服务端落库 */
@@ -1987,7 +2170,12 @@ async function adminServiceSave(payload, user) {
   const unit = String(payload.unit || '').trim().slice(0, 20) || '次'
   const duration = Math.round(Number(payload.duration) || 0)
   if (!Number.isFinite(duration) || duration < 0 || duration > 1440) return fail(400, '时长需在 0~1440 分钟之间')
-  const desc = String(payload.desc || '').trim().slice(0, 200)
+  // 服务说明支持图文块（文字 + 图片），同时生成 desc 摘要兼容旧字段
+  const descBlocks = sanitizeDescBlocks(payload.descBlocks)
+  const descFromBlocks = descBlocks
+    ? descBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').slice(0, 200)
+    : ''
+  const desc = descFromBlocks || String(payload.desc || '').trim().slice(0, 200)
   const category = SERVICE_CATEGORIES.indexOf(payload.category) > -1 ? payload.category : 'car'
   const status = payload.status === 'off' ? 'off' : 'on'
   const sort = Number.isFinite(Number(payload.sort)) ? Math.min(Math.max(Math.round(Number(payload.sort)), 0), 999) : 0
@@ -2009,11 +2197,14 @@ async function adminServiceSave(payload, user) {
     features, tags, status, sort,
     updatedAt: t,
   }
+  if (descBlocks !== null) data.descBlocks = descBlocks
 
   if (id) {
     if (!/^[0-9A-Za-z_-]{4,64}$/.test(id)) return fail(400, '服务 id 格式不正确')
     const old = await db.collection(C.SERVICES).doc(id).get().catch(() => null)
     if (!old || !old.data) return fail(404, '服务项目不存在')
+    // 未传 descBlocks 的操作（如仅上下架）保留原有图文说明
+    if (descBlocks === null && Array.isArray(old.data.descBlocks)) data.descBlocks = old.data.descBlocks
     // 已软删除的服务编辑时保持删除标记，需通过恢复操作重新上架
     await db.collection(C.SERVICES).doc(id).update({ data })
     await audit(user, 'service.save', `修改服务「${name}」(${id} · ¥${price2} · ${SERVICE_CATEGORY_TEXT[category]})`)
@@ -2087,6 +2278,10 @@ async function adminShopSave(payload, user) {
   const address = String(payload.address || '').trim().slice(0, 80)
   const phone = String(payload.phone || '').trim().slice(0, 20)
   const notice = String(payload.notice || '').trim().slice(0, 120)
+  // 首页滚动公告条（店主可改）；留空 = 首页不显示公告条
+  const ticker = String(payload.ticker || '').trim().slice(0, 200)
+  // 首页收费标准一行小字（店主可改）
+  const feeText = String(payload.feeText || '').trim().slice(0, 80)
 
   // 经纬度留空 = null；填了必须是数字
   const numOrNull = (v) => {
@@ -2096,11 +2291,18 @@ async function adminShopSave(payload, user) {
   }
   const latitude = numOrNull(payload.latitude)
   const longitude = numOrNull(payload.longitude)
+  // 门店位置名称（地图选点返回的 POI 名称，如「净界自助洗车(城东店)」）
+  const locationName = String(payload.locationName || '').trim().slice(0, 60)
 
   const t = now()
-  const data = Object.assign({}, old.data || {}, {
+  // 旧文档里的 _id / _openid 不能带回 set，否则云端会报错（此前「保存门店信息」报服务异常的原因）
+  const prev = Object.assign({}, (old && old.data) || {})
+  delete prev._id
+  delete prev._openid
+  const data = Object.assign({}, prev, {
     name, branch, hours, address, phone, notice,
-    latitude, longitude,
+    ticker, feeText,
+    latitude, longitude, locationName,
     updatedAt: t,
   })
   await db.collection(C.SETTINGS).doc('shop').set({ data })
@@ -2425,6 +2627,26 @@ async function adminBookingConfirm(payload, user) {
 }
 
 /**
+ * 取消预约（管理后台：pending/confirmed → cancelled；店员/店主都可操作）
+ * 取消后用户端「我的预约」同步显示「已取消」，该时段名额释放
+ */
+async function adminBookingCancel(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const { bookingId } = payload || {}
+  if (!bookingId) return fail(400, '缺少预约参数')
+  const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '预约不存在')
+  const b = res.data
+  if (b.status === 'cancelled') return fail(400, '该预约已取消，请勿重复操作')
+  await db.collection(C.BOOKINGS).doc(bookingId).update({
+    data: { status: 'cancelled', cancelledAt: now(), cancelledBy: user._id || '' },
+  })
+  await audit(user, 'booking.cancel', `门店取消预约 ${bookingId}（${b.date || ''} ${b.time || ''}）`)
+  return ok({ bookingId, status: 'cancelled' })
+}
+
+/**
  * 删除预约（清理无手机号/失效预约，仅店主）
  */
 async function adminBookingDelete(payload, user) {
@@ -2632,6 +2854,69 @@ async function adminBayRelease(payload, user) {
   })
   await audit(user, 'bay.release', `${bay.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
   return ok({ bayId, released: true })
+}
+
+/**
+ * 门店手动开门（2026-12-29 晚）
+ *   给店主在「工位管理」里直接控制门禁用：只下发一次开门指令，
+ *   - 不计费、不建订单、不改工位状态/占用、不重置计时（洗车中的工位照常计时）
+ *   - 停用工位不允许开门（与用户端一致）
+ *   - 同一工位 3 秒内重复点击视为误触，直接拦掉（避免连发 MQTT）
+ *   写 door_logs（mode=manual, source=admin）+ 审计 bay.open，事后可查。
+ */
+async function adminBayOpen(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+
+  const bayId = payload && payload.bayId
+  if (!bayId) return fail(400, '缺少工位参数')
+  const res = await db.collection(C.BAYS).doc(bayId).get().catch(() => null)
+  if (!res || !res.data) return fail(404, '工位不存在')
+  const bay = res.data
+  if (bay.status === 'disabled') return fail(400, '该工位已停用，请先恢复启用再开门')
+
+  const t = now()
+  const gateId = gateIdOf(bay)
+  const lastManual = Number(bay.lastManualOpenAt) || 0
+  if (lastManual && t - lastManual < 3000) return fail(429, '开门指令刚下发，请 3 秒后再试')
+
+  const reqId = makeNo('GM')
+  const bridge = await postGateBridge('/api/door/open', {
+    gate: gateId,
+    bayId,
+    action: 'open',
+    reqId,
+    source: 'admin',
+    userId: user._id,
+  })
+  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+
+  if (!opened) {
+    const errMsg = (bridge && bridge.msg) || '下发失败'
+    await db
+      .collection(C.DOOR_LOGS)
+      .add({
+        data: {
+          _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
+          userId: user._id, bayId, gateId, reqId, ok: false, error: errMsg, time: t,
+        },
+      })
+      .catch(() => {})
+    return fail(502, '开门指令发送失败，请稍后重试')
+  }
+
+  await db.collection(C.BAYS).doc(bayId).update({ data: { lastManualOpenAt: t, lastManualOpenBy: user._id } })
+  await db
+    .collection(C.DOOR_LOGS)
+    .add({
+      data: {
+        _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
+        userId: user._id, bayId, gateId, reqId, ok: true, timeFee: 0,
+        topic: (bridge && bridge.topic) || '', time: t,
+      },
+    })
+  await audit(user, 'bay.open', `${bay.name} 手动开门（不计费，门号 ${gateId}）`)
+  return ok({ bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true })
 }
 
 /* ---------- 排号 ---------- */
@@ -3254,11 +3539,14 @@ async function memberAnalyticsReport(payload, user) {
 /* ------------------------------ 路由表 ------------------------------ */
 
 const ROUTES = {
+  // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
+  'sys.version': () => ok({ version: '20261229.6', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
   'user.profile': auth(userProfile),
   'user.plates.set': auth(userPlatesSet),
+  'user.avatar.set': auth(userAvatarSet),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),
@@ -3284,6 +3572,7 @@ const ROUTES = {
   'queue.take': auth(queueTake),
   'balance.logs': auth(balanceLogs),
   'recharge.create': auth(rechargeCreate),
+  'recharge.plans': rechargePlans,
   'message.list': auth(messageList),
   'admin.notice.list': auth(adminNoticeList),
   'admin.notice.save': auth(adminNoticeSave),
@@ -3303,6 +3592,8 @@ const ROUTES = {
   'admin.bays': auth(adminBays),
   'admin.bay.toggle': auth(adminBayToggle),
   'admin.bay.release': auth(adminBayRelease),
+  // 门店手动开门：仅下发门禁指令，不计费、不占工位（店主/店员在工位管理操作）
+  'admin.bay.open': auth(adminBayOpen),
   'admin.queue': auth(adminQueue),
   'admin.queue.call': auth(adminQueueCall),
   'admin.queue.skip': auth(adminQueueSkip),
@@ -3311,6 +3602,9 @@ const ROUTES = {
   'admin.orders': auth(adminOrders),
   'admin.bookings': auth(adminBookings),
   'admin.booking.confirm': auth(adminBookingConfirm),
+  'admin.booking.cancel': auth(adminBookingCancel),
+  'admin.recharge.plans': auth(adminRechargePlans),
+  'admin.recharge.plans.save': auth(adminRechargePlansSave),
   'admin.booking.delete': auth(adminBookingDelete),
   'admin.order.refund': auth(adminOrderRefund),
   'admin.members': auth(adminMembers),

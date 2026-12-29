@@ -3,7 +3,7 @@ const util = require('../../utils/util')
 
 const DESC = {
   unpaid: '订单已创建，等待支付',
-  paid: '支付成功，请前往工位开门',
+  paid: '支付成功，请到店后由门店安排服务（预约/人工项目不能自己开门）',
   in_progress: '正在洗车中，祝您体验愉快',
   done: '本次洗车已完成，欢迎下次光临',
   cancelled: '订单已取消',
@@ -12,6 +12,7 @@ const DESC = {
 Page({
   data: {
     orderId: '',
+    fromAdmin: false,
     order: null,
     loading: true,
     statusLabel: '',
@@ -30,8 +31,11 @@ Page({
   },
 
   onLoad(options) {
-    // 兼容两种参数名：?id= 与 ?orderId=
-    this.setData({ orderId: options.id || options.orderId || '' })
+    // 兼容两种参数名：?id= 与 ?orderId=；admin=1 表示从「门店管理 → 订单核销」进入（隐藏用户端操作按钮）
+    this.setData({
+      orderId: options.id || options.orderId || '',
+      fromAdmin: options.admin === '1',
+    })
   },
 
   onShow() {
@@ -98,12 +102,8 @@ Page({
   onPrimary() {
     const order = this.data.order
     if (!order) return
-    if (order.status === 'paid' || order.status === 'unpaid') {
-      // 无门口令：去统一开门页（扫码 / 点工位 MQTT 开门）
-      wx.navigateTo({ url: `/pages/door/door?orderId=${order.id}` })
-    } else {
-      wx.navigateTo({ url: `/pages/wash/wash?orderId=${order.id}` })
-    }
+    // 只做「查看洗车」；开门只能从首页「扫码洗车」或点「工位」进入（2026-12-29）
+    wx.navigateTo({ url: `/pages/wash/wash?orderId=${order.id}` })
   },
 
   async onCancel() {

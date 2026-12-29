@@ -84,12 +84,20 @@ assert(util.timeSlots().length === 27, '营业时段 08:00-21:00 共 27 档', { 
 console.log('\n【2】数据初始化')
 const db = store.read()
 assert(db.version === 1, '数据库版本号正确')
-assert(db.services.length === 5, '服务项目 5 个')
+assert(db.services.length === 7, '服务项目 7 个（汽车 5 + 摩托车 2）')
+assert(db.services.filter((s) => s.category === 'moto').length === 2, '含摩托车项目 2 个')
 assert(db.bays.length === 3, '工位 3 个')
 assertEqual(store.getBalance('u_demo_001'), 168.5, '初始余额 168.5')
 assert(store.getServices().every((s) => s.status === 'on'), '只返回上架服务')
 
 console.log('\n【3】下单与扣款')
+// 演示数据里有一笔 u_demo_001 的进行中订单（2 号工位）：新规则「一个账号同一时间只有一笔未完成订单」下，
+// 先把它标记为 done（保留 2 号工位占用状态，供后面 BAY_BUSY 用例使用）；【10】会 reset 还原
+{
+  const seedDb = store.read()
+  seedDb.orders.find((o) => o.id === 'JJDEMO0001').status = 'done'
+  store.write(seedDb)
+}
 const before = store.getBalance('u_demo_001')
 const order = store.createOrder({
   userId: 'u_demo_001',
@@ -127,6 +135,31 @@ expectThrow(
   'SERVICE_NOT_FOUND',
   '不存在的服务被拒绝'
 )
+
+// 一个账号同一时间只能有一笔未完成订单 / 只开一个门（2026-12-29）：
+// 已在 1 号工位有待开始订单，不能再下 3 号工位（3 号是空闲的）
+expectThrow(
+  () =>
+    store.createOrder({
+      userId: 'u_demo_001',
+      serviceId: 'svc_manual_basic',
+      bayId: 'bay_3',
+      carNo: '苏A·TEST1',
+      payMethod: 'balance',
+    }),
+  'OTHER_BAY_BUSY',
+  '已有待开始订单时不能再下别的工位（一个账号只能开一个门）'
+)
+assertEqual(store.getBays().find((b) => b.id === 'bay_3').status, 'idle', '被拒的下单不占用 3 号工位')
+// 预约/人工服务订单（非自助计时单）不能自己开门：点工位 / 扫码都拦截
+{
+  const sc = store.gateScan({ userId: 'u_demo_001', bayId: 'bay_1' })
+  assertEqual(sc.canOpen, false, '预约/人工服务订单不能自己开门（gateScan canOpen=false）')
+  assertEqual(sc.reason, 'not_gate', 'reason=not_gate')
+  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_1' }), 'NOT_GATE_ORDER', '预约/人工服务订单 gateOpen 被拒')
+  // 空闲工位也不能绕开：有待开始订单时不能开门（一个账号只开一个门）
+  expectThrow(() => store.gateOpen({ userId: 'u_demo_001', bayId: 'bay_3' }), 'OTHER_BAY_BUSY', '有待开始订单时不能再开门')
+}
 
 // 余额不足
 store.upsertUser({ id: 'u_poor', balance: 5 })
@@ -190,6 +223,35 @@ assertEqual(store.getGiftBalance('u_demo_001'), giftBeforeRecharge + 80, '赠送
 assertEqual(store.getBalance('u_demo_001') + store.getGiftBalance('u_demo_001'), balBeforeRecharge + giftBeforeRecharge + 580, '到账合计 580')
 expectThrow(() => store.recharge({ userId: 'u_demo_001', amount: -10 }), 'AMOUNT_INVALID', '负数充值被拒绝')
 
+// 门店自定义充值档位（2026-12-29）：改档位后赠送按新档位算，非法档位被拒
+const savedPlans = store.saveRechargePlans([{ amount: 800, gift: 150 }, { amount: 300, gift: 50 }])
+assert(savedPlans.length === 2 && savedPlans[0].amount === 300 && savedPlans[0].gift === 50, '保存充值档位成功并按金额升序')
+assertEqual(store.getGift(300), 50, '自定义档位：充 300 送 50')
+assertEqual(store.getGift(800), 150, '自定义档位：充 800 送 150')
+assertEqual(store.getGift(100), 0, '低于最低档位不赠送')
+assert(store.adminRechargePlans().length === 2, 'adminRechargePlans 返回已保存档位')
+// 2026-12-29 晚：全部由店主自定义，不再限 10~5000、赠送不超本金、金额不可重复、最多 9 档
+const freePlans = store.saveRechargePlans([
+  { amount: 5, gift: 0 },
+  { amount: 100, gift: 200 },
+  { amount: 100, gift: 10 },
+  { amount: 8888, gift: 999 },
+])
+assert(freePlans.length === 4 && freePlans[0].amount === 5 && freePlans[3].amount === 8888, '自定义档位：小额、赠送超本金、金额重复、大额均允许')
+expectThrow(() => store.saveRechargePlans([{ amount: 0, gift: 0 }]), 'PLANS_INVALID', '充值金额为 0 被拒')
+expectThrow(() => store.saveRechargePlans([{ amount: 100, gift: -1 }]), 'PLANS_INVALID', '赠送金额为负被拒')
+expectThrow(() => store.saveRechargePlans([]), 'PLANS_INVALID', '空档位被拒')
+// 恢复默认档位，避免影响后续「充 500 送 80」等用例
+store.saveRechargePlans([
+  { amount: 100, gift: 0 },
+  { amount: 200, gift: 0 },
+  { amount: 300, gift: 0 },
+  { amount: 500, gift: 80 },
+  { amount: 1000, gift: 200 },
+  { amount: 2000, gift: 500 },
+])
+assertEqual(store.getGift(500), 80, '恢复默认档位后充 500 送 80')
+
 console.log('\n【9】预约与排队')
 // 预约现在要求绑定手机号：先不给手机号 → 应被拒绝
 expectThrow(
@@ -237,6 +299,18 @@ assert(abList.total >= 1 && abList.list[0].phone === '13800001111', 'adminBookin
 const delRes = store.adminBookingDelete(booking.id)
 assert(delRes.deleted === true, 'adminBookingDelete 删除预约成功')
 expectThrow(() => store.adminBookingDelete(booking.id), 'BOOKING_NOT_FOUND', '重复删除预约被拒')
+
+// 门店取消预约（2026-12-29）：门店取消后用户端「我的预约」显示已取消
+const bkForAdminCancel = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-01-05', time: '15:00' })
+const acRes = store.adminBookingCancel(bkForAdminCancel.id)
+assertEqual(acRes.status, 'cancelled', 'adminBookingCancel 门店取消预约成功')
+assertEqual(
+  store.getBookings('u_demo_001').find((b) => b.id === bkForAdminCancel.id).status,
+  'cancelled',
+  '门店取消后用户端预约状态为 cancelled（前端显示已取消）'
+)
+expectThrow(() => store.adminBookingCancel(bkForAdminCancel.id), 'BOOKING_STATUS_INVALID', '重复取消预约被拒')
+expectThrow(() => store.adminBookingCancel('bk_not_exist'), 'BOOKING_NOT_FOUND', '取消不存在的预约返回 BOOKING_NOT_FOUND')
 
 // —— 预约容量（2026-12-28）：同一小时窗口最多 3 单（= 3 个工位），取消释放 ——
 const capDate = '2027-01-06'
@@ -312,6 +386,24 @@ const toggled = store.toggleBay('bay_1')
 assertEqual(toggled.status, 'disabled', '空闲工位可停用')
 assertEqual(store.toggleBay('bay_1').status, 'idle', '停用后可恢复启用')
 expectThrow(() => store.toggleBay('bay_2'), 'BAY_BUSY', '使用中的工位不允许直接停用')
+
+console.log('\n【10.1】门店管理端 · 手动开门（不计费、不占工位）')
+const balBeforeManual = store.getBalance('u_demo_001')
+const ordersBeforeManual = store.read().orders.length
+const manualRes = store.adminBayOpen('bay_3')
+assertEqual(manualRes.opened, true, '店主在工位管理手动开门成功')
+assertEqual(manualRes.manual, true, '返标记 manual（区别于用户扫码开门）')
+assertEqual(manualRes.gateId, '3', '按工位门号下发（bay_3 → 3 号门）')
+assertEqual(store.adminBays().find((b) => b.id === 'bay_3').status, 'idle', '手动开门不占用工位')
+assertEqual(store.read().orders.length, ordersBeforeManual, '手动开门不建订单')
+assertEqual(store.getBalance('u_demo_001'), balBeforeManual, '手动开门不扣任何人余额（不计费）')
+const manualLog = store.read().doorLogs.find((l) => l.mode === 'manual')
+assert(!!manualLog && manualLog.source === 'admin' && manualLog.ok === true && manualLog.timeFee === 0, '写一条 doorLogs：mode=manual / source=admin / timeFee=0')
+expectThrow(() => store.adminBayOpen('bay_3'), 'TOO_FAST', '3 秒内重复点开门被拦（防连发）')
+store.toggleBay('bay_3')
+expectThrow(() => store.adminBayOpen('bay_3'), 'BAY_DISABLED', '已停用的工位不能开门')
+store.toggleBay('bay_3')
+assert(!!store.read().adminLogs.find((l) => l.action === 'bay.open'), '手动开门记入操作日志（可追溯）')
 
 console.log('\n【11】门店管理端 · 强制释放与退款')
 // bay_2 上挂着 JJDEMO0001（in_progress，12 元，储值支付）
@@ -411,6 +503,9 @@ const p2 = store.savePlates('u_demo_001', p1.plates, '不存在的车牌')
 assertEqual(p2.carNo, p1.plates[0], '默认车牌不在列表内时回退到第一个')
 expectThrow(() => store.savePlates('u_demo_001', [], ''), 'PLATES_EMPTY', '清空车牌被拒绝')
 assertEqual(store.getShop().phone, '13451877452', '门店电话已配置')
+assertEqual(store.getProfile('u_demo_001').avatarUrl, '', '初始无头像')
+assertEqual(store.saveAvatar('u_demo_001', 'cloud://tmp/a.png').avatarUrl, 'cloud://tmp/a.png', '保存头像后资料返回头像地址')
+expectThrow(() => store.saveAvatar('u_demo_001', ''), 'VALIDATION', '空头像地址被拒绝')
 store.reset()
 assertEqual(store.getProfile('u_demo_001').plates.length, 0, '重置后车牌恢复为空')
 
@@ -676,7 +771,7 @@ store.reset()
   assertEqual(o1d.extrasAmount, 54, '订单保留附加服务 54')
   assertEqual(store.getBays().find((b) => b.id === 'bay_1').status, 'idle', '结束后工位空闲')
   assertEqual(store.getBays().find((b) => b.id === 'bay_1').startedAt, null, '结束后清空 startedAt')
-  const gateLogs = store.read().doorLogs.filter((l) => l.type === 'gate')
+  const gateLogs = store.read().doorLogs.filter((l) => l.type === 'gate' && l.mode !== 'manual')
   assertEqual(gateLogs.length, 5, '开/再开/追加×2/结束 都写 doorLogs（5 条）')
   assertEqual(gateLogs.filter((l) => l.mode === 'addon').length, 2, '追加服务写 doorLogs mode=addon')
   assertEqual(gateLogs.filter((l) => l.mode === 'finish').length, 1, '结束写 doorLogs mode=finish（含 extrasAmount/totalPrice）')
@@ -738,6 +833,46 @@ store.reset()
   expectThrow(() => store.gateFinish({ userId: 'u_ck', bayId: 'bay_3', payMethod: 'wxpay' }), 'PAY_NOT_CONFIGURED', '本地演示微信支付不可用')
   store.gateFinish({ userId: 'u_ck', bayId: 'bay_3' })
   expectThrow(() => store.gateCheckout({ userId: 'u_ck', bayId: 'bay_3' }), 'NO_ACTIVE', '结束后 gateCheckout 被拒')
+
+console.log('\n【12】多服务项目预约与金额合计（左分类 + 右加号）')
+store.upsertUser({ id: 'u_demo_001', phone: '13800001111' })
+const multi = store.createBooking({
+  userId: 'u_demo_001',
+  items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
+  date: '2026-12-31',
+  time: '11:00',
+  carNo: '苏A12345',
+})
+const pSelf = store.getServices().find((x) => x.id === 'svc_self')
+const pManual = store.getServices().find((x) => x.id === 'svc_manual_basic')
+assertEqual(multi.items.length, 2, '支持一次预约多个服务项目')
+assertEqual(multi.amount, Math.round((pSelf.price * 2 + pManual.price) * 100) / 100, '合计金额 = 各项单价 × 数量之和')
+assertEqual(multi.duration, pSelf.duration * 2 + pManual.duration, '合计时长 = 各项时长 × 数量之和')
+assert(/×2/.test(multi.serviceName) && /\+/.test(multi.serviceName), 'serviceName 拼接多项并标出数量')
+assertEqual(multi.status, 'pending', '提交后为待门店确认')
+expectThrow(() => store.createBooking({ userId: 'u_demo_001', items: [], date: '2026-12-31', time: '12:00' }), 'PARAM', '未添加服务项目被拒')
+
+console.log('\n【13】服务说明图文块（店主编辑 + 客户详情）')
+const rich = store.saveService({
+  id: 'svc_self', name: '自助精洗', category: 'car', price: 12, unit: '15 分钟', duration: 15,
+  desc: '旧摘要',
+  descBlocks: [
+    { type: 'text', text: '含高压水枪与泡沫' },
+    { type: 'image', url: 'https://example.com/a.jpg' },
+    { type: 'text', text: '' },
+  ],
+  status: 'on', sort: 1,
+})
+const richSvc = store.getServices().find((x) => x.id === rich.id)
+assertEqual(richSvc.descBlocks.length, 2, '图文块按序保存并过滤空文字')
+assertEqual(richSvc.desc, '含高压水枪与泡沫', 'desc 摘要由文字块自动生成')
+const toggleOff = Object.assign({}, richSvc, { status: 'off' })
+delete toggleOff.descBlocks
+store.saveService(toggleOff)
+const toggleOn = Object.assign({}, richSvc, { status: 'on' })
+delete toggleOn.descBlocks
+store.saveService(toggleOn)
+assertEqual(store.getServices().find((x) => x.id === rich.id).descBlocks.length, 2, '仅上下架不丢失已保存的图文说明')
 
   Date.now = realNow
   store.reset()

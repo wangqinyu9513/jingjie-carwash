@@ -79,11 +79,29 @@ async function call(name, data) {
   }
   const result = (res && res.result) || {}
   if (result.code !== 0) {
-    const err = new Error(result.message || '服务异常')
+    const rawMsg = result.message || '服务异常'
+    const outdated = rawMsg.indexOf('未知接口') > -1
+    // 线上云函数未重新部署时会返回「未知接口：xxx」；把它翻译成可执行的动作提示
+    const msg = outdated
+      ? `云函数 api 版本过旧（${rawMsg}），请重新部署 api 后重试`
+      : rawMsg
+    const err = new Error(msg)
     err.code = result.code
+    err.rawMessage = rawMsg
+    err.isOutdatedCloud = outdated
+    err.action = data && data.action
+    if (outdated) {
+      console.warn('[db] 云函数缺少接口，需在开发者工具重新上传部署 cloudfunctions/api：', rawMsg)
+    }
     throw err
   }
   return withId(result.data)
+}
+
+/** 读取线上云函数版本（用于核对是否已部署最新 api） */
+async function apiVersion() {
+  if (!isCloud()) return { version: 'local', routes: 0 }
+  return call('api', { action: 'sys.version' })
 }
 
 /** 生成订单号：JJ + yyyyMMddHHmmss + 4 位随机 */
@@ -132,6 +150,7 @@ async function getHomeSummary(userId) {
     bays,
     notices: store.getNotices(),
     orderCount: orders.length,
+    washCount: orders.filter((o) => o.status === 'done').length,
   }
 }
 
@@ -289,6 +308,55 @@ async function savePlates(plates, carNo) {
     return call('api', { action: 'user.plates.set', payload: { plates, carNo } })
   }
   return store.savePlates('u_demo_001', plates, carNo)
+}
+
+/**
+ * 保存用户头像：先把临时图片传到云存储，再把 fileID 存到用户档案。
+ * 本地模式：直接把临时路径存起来（重启失效属正常）。
+ */
+async function saveAvatar(tempPath) {
+  const path = String(tempPath || '').trim()
+  if (!path) throw new Error('头像地址不能为空')
+  let url = path
+  if (isCloud()) {
+    ensureCloud()
+    const ext = (path.match(/\.(\w+)$/) || [, 'png'])[1]
+    const r = await wx.cloud.uploadFile({
+      cloudPath: `avatar/${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}.${ext}`,
+      filePath: path,
+    })
+    url = r.fileID
+  }
+  if (isCloud()) {
+    return call('api', { action: 'user.avatar.set', payload: { avatarUrl: url } })
+  }
+  return store.saveAvatar('u_demo_001', url)
+}
+
+/** 店主上传服务说明里的图片：云端进云存储返回 fileID，本地演示返回临时路径 */
+async function uploadServiceImage(filePath) {
+  if (!filePath) throw new Error('请选择图片')
+  if (!isCloud()) return filePath
+  ensureCloud()
+  const ext = (String(filePath).match(/\.(\w+)$/) || [, 'jpg'])[1]
+  const r = await wx.cloud.uploadFile({
+    cloudPath: `service-desc/${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}.${ext}`,
+    filePath,
+  })
+  return r.fileID
+}
+
+/** 临时/云文件地址 → 可直接放进 <image src> 的地址 */
+async function fileUrl(fileID) {
+  const id = String(fileID || '')
+  if (!id) return ''
+  if (id.indexOf('cloud://') !== 0) return id
+  try {
+    const r = await wx.cloud.getTempFileURL({ fileList: [id] })
+    return (r && r.fileList && r.fileList[0] && r.fileList[0].tempFileURL) || id
+  } catch (e) {
+    return id
+  }
 }
 
 /**
@@ -521,6 +589,14 @@ async function releaseBay(bayId, reason) {
   return store.releaseBay(bayId, reason)
 }
 
+/** 门店手动开门（不计费、不占工位，只下发一次门禁开门指令） */
+async function adminOpenBay(bayId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.bay.open', payload: { bayId } })
+  }
+  return store.adminBayOpen(bayId)
+}
+
 /** 排队看板：等待 / 已叫号 / 服务中 + 空闲工位 */
 async function adminQueue() {
   if (isCloud()) {
@@ -583,6 +659,41 @@ async function adminBookingConfirm(bookingId) {
     return call('api', { action: 'admin.booking.confirm', payload: { bookingId } })
   }
   return store.adminBookingConfirm(bookingId)
+}
+
+/** 取消预约（管理后台：pending/confirmed → cancelled，用户端「我的预约」显示已取消） */
+async function adminBookingCancel(bookingId) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.cancel', payload: { bookingId } })
+  }
+  return store.adminBookingCancel(bookingId)
+}
+
+/** 充值档位（用户端充值页展示的固定金额 + 赠送金额） */
+async function getRechargePlans() {
+  if (isCloud()) {
+    const res = await call('api', { action: 'recharge.plans' })
+    return (res && res.plans) || []
+  }
+  return store.getRechargePlans()
+}
+
+/** 管理端：读取充值档位 */
+async function adminRechargePlans() {
+  if (isCloud()) {
+    const res = await call('api', { action: 'admin.recharge.plans' })
+    return (res && res.plans) || []
+  }
+  return store.adminRechargePlans()
+}
+
+/** 管理端：保存充值档位（店主设置固定充值金额与赠送金额） */
+async function saveRechargePlans(plans) {
+  if (isCloud()) {
+    const res = await call('api', { action: 'admin.recharge.plans.save', payload: { plans } })
+    return (res && res.plans) || []
+  }
+  return store.saveRechargePlans(plans)
 }
 
 /** 删除预约（管理后台，仅店主；用于清理无手机号的旧预约） */
@@ -671,6 +782,7 @@ async function memberAnalytics(userId) {
 }
 
 module.exports = {
+  apiVersion,
   COLLECTIONS,
   isCloud,
   call,
@@ -712,6 +824,9 @@ module.exports = {
   takeQueueNumber,
   recharge,
   uploadPhotos,
+  saveAvatar,
+  uploadServiceImage,
+  fileUrl,
   markMessagesRead,
 
   // 门店管理端
@@ -720,6 +835,7 @@ module.exports = {
   adminBays,
   toggleBay,
   releaseBay,
+  adminOpenBay,
   adminQueue,
   callQueue,
   skipQueue,
@@ -728,7 +844,11 @@ module.exports = {
   adminOrders,
   adminBookings,
   adminBookingConfirm,
+  adminBookingCancel,
   adminBookingDelete,
+  getRechargePlans,
+  adminRechargePlans,
+  saveRechargePlans,
   refundOrder,
   searchMembers,
   adjustBalance,

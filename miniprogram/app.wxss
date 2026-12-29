@@ -1,79 +1,90 @@
 /* =========================================================
    全局样式 & 设计变量
-   风格：暖色 Liquid Glass（2026-12-27 老板确认）
-   - 页面底 #FEEFD2（纯色，不用渐变、无光斑）
-   - 深色 #4C2E1B（按钮 / 徽标 / 价格 / 主行动）
-   - 页头 / 门店 banner #79513D
-   - 正文黑 #111；深底上的字 #E5F9FF（不用纯白）
-   - 全站不用绿色（状态用深棕 / 浅棕 / 灰区分）
-   - 卡片：半透明白 + 细白边 + 内高光 + 极淡投影（玻璃卡）
+   风格：净界绿橙（2026-12-29 定稿首页设计）
+   - 主色绿 #79933D（渐变 #97AF59 → #79933D）
+   - 淡绿 #91CBB8（渐变 #A9D8C9）、极淡绿 #CDEBE0
+   - 橙 #F58E3C、淡橙 #FDEBD3
+   - 页面底 #F5F6F3、墨色 #1F2A22、副色 #5F6C63、弱化 #98A49C、分隔 #ECF0EC
+   - 字体：系统黑体（iOS 苹方 PingFang SC / Android 思源黑体 · 鸿蒙黑体 / 兜底微软雅黑）
    ========================================================= */
 page {
-  --brand: #4C2E1B;
-  --banner: #79513D;
-  --brand-soft: rgba(76, 46, 27, 0.08);
-  --accent: #4C2E1B;
-  --accent-soft: rgba(76, 46, 27, 0.08);
-  --on-brand: #E5F9FF;
-  --ink: #111111;
-  --sub: rgba(17, 17, 17, 0.55);
-  --muted: rgba(17, 17, 17, 0.42);
-  --faint: rgba(17, 17, 17, 0.32);
-  --line: rgba(76, 46, 27, 0.10);
-  --bg: #FEEFD2;
-  --ok: #79513D;
-  --ok-soft: rgba(76, 46, 27, 0.10);
-  --warn: #8A5A22;
-  --warn-soft: rgba(154, 98, 42, 0.16);
+  --brand: #79933D;
+  --brand-2: #97AF59;
+  --brand-deep: #63792F;
+  --banner: #79933D;
+  --brand-soft: rgba(121, 147, 61, 0.12);
+  --accent: #F58E3C;
+  --accent-soft: #FDEBD3;
+  /* 其他页主按钮统一为淡橙：#FDEBD3 底 + #B4661F 字，描边 #F3C79C */
+  --btn-soft: #FDEBD3;
+  --btn-soft-ink: #B4661F;
+  --btn-soft-line: #F3C79C;
+  --on-brand: #FFFFFF;
+  --gr-l: #91CBB8;
+  --gr-ll: #CDEBE0;
+  --gr-d: #79933D;
+  --ink: #1F2A22;
+  --sub: #5F6C63;
+  --muted: #98A49C;
+  --faint: #B9C2BB;
+  --line: #ECF0EC;
+  --bg: #F5F6F3;
+  --ok: #79933D;
+  --ok-soft: rgba(121, 147, 61, 0.12);
+  --warn: #B46A1E;
+  --warn-soft: #FDEBD3;
   --danger: #C2402A;
   --danger-soft: rgba(194, 64, 42, 0.10);
-  /* 玻璃卡 */
-  --glass: rgba(255, 255, 255, 0.55);
-  --glass-line: rgba(255, 255, 255, 0.85);
-  --glass-hi: rgba(255, 255, 255, 0.90);
-  --glass-shadow: 0 12rpx 28rpx rgba(76, 46, 27, 0.09);
+  /* 卡片 */
+  --card: #FFFFFF;
+  --glass: #FFFFFF;
+  --glass-line: #FFFFFF;
+  --glass-hi: #FFFFFF;
+  --shadow: 0 8rpx 22rpx rgba(30, 60, 50, 0.08);
+  --shadow-soft: 0 6rpx 16rpx rgba(40, 50, 40, 0.05);
 
-  background: #FEEFD2;
-  color: #111111;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  background: #F5F6F3;
+  color: #1F2A22;
+  /* 全站字体：系统黑体（不内嵌自定义字体，避免子集缺字回退导致字形混杂） */
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", sans-serif;
   font-size: 28rpx;
   line-height: 1.5;
 }
 
+/* 原生表单控件默认不继承 page 字体，统一继承页面字体（黑体） */
+button, input, textarea { font-family: inherit; }
+
 .page-wrap { min-height: 100vh; padding: 24rpx 24rpx 48rpx; box-sizing: border-box; }
 .page-wrap--with-bar { padding-bottom: 150rpx; }
-/* 自定义 tabBar（100rpx 高 + 安全区）固定在底部，内容页底部留足空间避免被挡 */
-.page-wrap--tabbar { padding-bottom: calc(160rpx + env(safe-area-inset-bottom)); }
+/* 自定义 tabBar（152rpx 高 + 安全区）固定在底部，内容页底部留足空间避免被挡 */
+.page-wrap--tabbar { padding-bottom: calc(200rpx + env(safe-area-inset-bottom)); }
 
-/* ---------- 玻璃卡（常见小程序比例：圆角 24rpx / 内边距 24rpx） ---------- */
+/* ---------- 白卡（圆角 48rpx = 24px 设计稿） ---------- */
 .card {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 24rpx;
-  padding: 24rpx;
-  margin-bottom: 20rpx;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 8rpx 20rpx rgba(76, 46, 27, 0.07);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: #FFFFFF;
+  border-radius: 48rpx;
+  padding: 32rpx 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 8rpx 22rpx rgba(30, 60, 50, 0.08);
 }
 .card--flat { box-shadow: none; }
-.card--tight { padding: 18rpx 24rpx; }
+.card--tight { padding: 16rpx 28rpx; }
 
-/* ---------- 深色 hero（页头卡） ---------- */
+/* ---------- 绿色 hero（页头卡） ---------- */
 .hero {
-  background: var(--banner);
-  border-radius: 28rpx;
-  padding: 30rpx 28rpx;
-  color: var(--on-brand);
-  margin-bottom: 20rpx;
-  box-shadow: 0 12rpx 24rpx rgba(76, 46, 27, 0.14);
+  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
+  border-radius: 48rpx;
+  padding: 36rpx 32rpx;
+  color: #FFFFFF;
+  margin-bottom: 24rpx;
+  box-shadow: 0 18rpx 36rpx rgba(72, 92, 32, 0.22);
 }
-.hero__label { font-size: 24rpx; opacity: 0.78; letter-spacing: 2rpx; }
-.hero__value { font-size: 56rpx; font-weight: 700; line-height: 1.2; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
-.hero__sub { font-size: 24rpx; opacity: 0.78; }
+.hero__label { font-size: 24rpx; opacity: 0.8; letter-spacing: 2rpx; }
+.hero__value { font-size: 60rpx; font-weight: 700; line-height: 1.2; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
+.hero__sub { font-size: 24rpx; opacity: 0.8; }
 
 .section-head { display: flex; align-items: center; justify-content: space-between; margin: 18rpx 4rpx 14rpx; }
-.section-title { font-size: 30rpx; font-weight: 700; color: var(--ink); }
+.section-title { font-size: 32rpx; font-weight: 700; color: var(--ink); }
 .section-more { font-size: 24rpx; color: var(--muted); }
 
 .row { display: flex; align-items: center; }
@@ -87,7 +98,7 @@ page {
 .mb12 { margin-bottom: 12rpx; }
 .mb24 { margin-bottom: 24rpx; }
 
-.t-title { font-size: 30rpx; font-weight: 700; color: var(--ink); }
+.t-title { font-size: 32rpx; font-weight: 700; color: var(--ink); }
 .t-sub { font-size: 26rpx; color: var(--sub); }
 .t-muted { font-size: 24rpx; color: var(--muted); }
 .t-tiny { font-size: 22rpx; color: var(--faint); }
@@ -96,49 +107,59 @@ page {
 
 .price { color: var(--brand); font-weight: 700; }
 .price__symbol { font-size: 24rpx; }
-.price__num { font-size: 38rpx; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
+.price__num { font-size: 40rpx; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
 
 /* ---------- 标签 / 徽标 ---------- */
 .tag {
   display: inline-flex; align-items: center;
-  padding: 4rpx 12rpx; border-radius: 12rpx;
+  padding: 4rpx 14rpx; border-radius: 999rpx;
   font-size: 22rpx; line-height: 1.5; font-weight: 600;
-  background: rgba(76, 46, 27, 0.08); color: var(--brand);
+  background: var(--brand-soft); color: var(--brand);
 }
-.tag--accent { background: var(--brand); color: var(--on-brand); }
-.tag--ok { background: rgba(76, 46, 27, 0.10); color: var(--brand); }
-.tag--warn { background: rgba(154, 98, 42, 0.16); color: var(--warn); }
-.tag--gray { background: rgba(17, 17, 17, 0.06); color: rgba(17, 17, 17, 0.45); }
+.tag--accent { background: var(--brand); color: #FFFFFF; }
+.tag--orange { background: var(--accent); color: #FFFFFF; }
+.tag--ok { background: var(--gr-ll); color: #274036; }
+.tag--warn { background: var(--accent-soft); color: var(--warn); }
+.tag--gray { background: rgba(31, 42, 34, 0.06); color: var(--muted); }
 
 /* ---------- 按钮 ---------- */
 .btn-primary {
-  background: var(--brand); color: var(--on-brand);
-  border-radius: 999rpx; height: 84rpx; line-height: 84rpx;
-  text-align: center; font-size: 28rpx; font-weight: 700; letter-spacing: 1rpx;
-  border: none;
-  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.18), 0 8rpx 18rpx rgba(76, 46, 27, 0.20);
+  background: var(--btn-soft);
+  color: var(--btn-soft-ink);
+  border-radius: 999rpx; height: 88rpx; line-height: 88rpx;
+  text-align: center; font-size: 30rpx; font-weight: 700; letter-spacing: 1rpx;
+  border: 2rpx solid var(--btn-soft-line);
+  box-shadow: 0 8rpx 20rpx rgba(180, 102, 31, 0.14);
 }
 .btn-primary::after { border: none; }
-.btn-accent { background: var(--brand); }
+.btn-accent { background: var(--btn-soft); color: var(--btn-soft-ink); }
+.btn-orange {
+  background: var(--btn-soft); color: var(--btn-soft-ink);
+  border: 2rpx solid var(--btn-soft-line);
+  border-radius: 999rpx; height: 88rpx; line-height: 88rpx;
+  text-align: center; font-size: 30rpx; font-weight: 700;
+  box-shadow: 0 8rpx 20rpx rgba(180, 102, 31, 0.14);
+}
+.btn-orange::after { border: none; }
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.55); color: var(--brand);
-  border: 1rpx solid rgba(76, 46, 27, 0.18); border-radius: 999rpx;
-  height: 76rpx; line-height: 76rpx; text-align: center; font-size: 26rpx; font-weight: 600;
+  background: #FFFFFF; color: var(--btn-soft-ink);
+  border: 2rpx solid var(--btn-soft-line); border-radius: 999rpx;
+  height: 78rpx; line-height: 78rpx; text-align: center; font-size: 28rpx; font-weight: 600;
 }
 .btn-ghost::after { border: none; }
-.btn-primary.is-disabled { background: rgba(76, 46, 27, 0.25); color: rgba(229, 249, 255, 0.75); box-shadow: none; }
+.btn-primary.is-disabled { background: rgba(253, 235, 211, 0.55); color: rgba(180, 102, 31, 0.45); border-color: rgba(243, 199, 156, 0.55); box-shadow: none; }
 /* 禁用态（如超过再次开门时间）：置灰，不再强调可点 */
-.btn-ghost.is-disabled { background: rgba(17, 17, 17, 0.05); color: rgba(17, 17, 17, 0.32); border-color: rgba(76, 46, 27, 0.1); }
+.btn-ghost.is-disabled { background: rgba(31, 42, 34, 0.05); color: var(--faint); border-color: rgba(31, 42, 34, 0.08); }
 
-.divider { height: 1rpx; background: var(--line); margin: 18rpx 0; }
+.divider { height: 1rpx; background: var(--line); margin: 20rpx 0; }
 
 .empty { padding: 64rpx 0; text-align: center; color: var(--muted); font-size: 26rpx; }
 .empty__icon { font-size: 56rpx; display: block; margin-bottom: 12rpx; opacity: 0.55; }
 
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  background: rgba(254, 239, 210, 0.96);
-  border-top: 1rpx solid rgba(76, 46, 27, 0.06);
+  background: rgba(245, 246, 243, 0.96);
+  border-top: 1rpx solid var(--line);
   padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
   display: flex; align-items: center;
 }
@@ -147,12 +168,12 @@ page {
 .field { margin-bottom: 24rpx; }
 .field__label { font-size: 26rpx; color: var(--sub); margin-bottom: 12rpx; display: block; }
 .field__input {
-  background: rgba(255, 255, 255, 0.55); border: 1rpx solid rgba(76, 46, 27, 0.12); border-radius: 24rpx;
+  background: #FFFFFF; border: 1rpx solid var(--line); border-radius: 32rpx;
   height: 88rpx; padding: 0 26rpx; font-size: 28rpx; color: var(--ink);
   box-sizing: border-box; width: 100%;
 }
 .field__textarea {
-  background: rgba(255, 255, 255, 0.55); border: 1rpx solid rgba(76, 46, 27, 0.12); border-radius: 24rpx;
+  background: #FFFFFF; border: 1rpx solid var(--line); border-radius: 32rpx;
   min-height: 132rpx; height: 132rpx; padding: 18rpx 26rpx;
   font-size: 26rpx; color: var(--ink); line-height: 1.5;
   box-sizing: border-box; width: 100%;
@@ -160,18 +181,18 @@ page {
 
 .notice-strip {
   display: flex; align-items: center;
-  background: rgba(255, 255, 255, 0.6); color: var(--brand);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 24rpx; padding: 16rpx 22rpx;
+  background: #FFFFFF; color: var(--brand);
+  border: 1rpx solid var(--line);
+  border-radius: 32rpx; padding: 16rpx 22rpx;
   font-size: 24rpx; margin-bottom: 24rpx;
-  box-shadow: 0 8rpx 20rpx rgba(76, 46, 27, 0.07);
+  box-shadow: 0 8rpx 22rpx rgba(30, 60, 50, 0.06);
 }
 
 .login-strip {
   display: flex; align-items: center;
-  background: rgba(255, 255, 255, 0.6); color: var(--brand);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF; color: var(--brand);
+  border: 1rpx solid var(--line);
   border-radius: 999rpx; padding: 14rpx 24rpx; font-size: 24rpx; margin-bottom: 20rpx;
-  box-shadow: 0 8rpx 20rpx rgba(76, 46, 27, 0.07);
+  box-shadow: 0 8rpx 22rpx rgba(30, 60, 50, 0.06);
 }
-.login-strip__btn { font-weight: 700; margin-left: 16rpx; flex-shrink: 0; color: var(--brand); }
+.login-strip__btn { font-weight: 700; margin-left: 16rpx; flex-shrink: 0; color: var(--btn-soft-ink); }

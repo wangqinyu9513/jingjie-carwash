@@ -2,7 +2,7 @@ const db = require('../../../utils/db')
 const staff = require('../../../utils/staff')
 const util = require('../../../utils/util')
 
-const CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', self: '汽车服务', manual: '汽车服务', addon: '附加' }
+const CATEGORY_TEXT = { car: '汽车服务', moto: '摩托车服务', other: '其他服务', self: '汽车服务', manual: '汽车服务', addon: '其他服务' }
 
 Page({
   data: {
@@ -27,6 +27,7 @@ Page({
       unit: '次',
       duration: '',
       desc: '',
+      blocks: [],
       tags: '',
       features: '',
       status: 'on',
@@ -35,6 +36,7 @@ Page({
     categories: [
       { value: 'car', label: '汽车服务' },
       { value: 'moto', label: '摩托车服务' },
+      { value: 'other', label: '其他服务' },
     ],
   },
 
@@ -88,6 +90,7 @@ Page({
       unit: s.unit || '次',
       duration: Number(s.duration || 0),
       desc: s.desc || '',
+      descBlocks: Array.isArray(s.descBlocks) ? s.descBlocks : [],
       tags: s.tags || [],
       features: s.features || [],
       status: s.status === 'off' ? 'off' : 'on',
@@ -110,7 +113,7 @@ Page({
       submitting: false,
       form: {
         id: '', name: '', category: 'car', price: '', unit: '次',
-        duration: '', desc: '', tags: '', features: '', status: 'on', sort: '0',
+        duration: '', desc: '', blocks: [], tags: '', features: '', status: 'on', sort: '0',
       },
     })
   },
@@ -130,6 +133,9 @@ Page({
         unit: item.unit,
         duration: item.duration ? String(item.duration) : '',
         desc: item.desc,
+        blocks: item.descBlocks && item.descBlocks.length
+          ? item.descBlocks.map((b) => Object.assign({}, b))
+          : (item.desc ? [{ type: 'text', text: item.desc }] : []),
         tags: (item.tags || []).join('、'),
         features: (item.features || []).join('、'),
         status: item.status,
@@ -158,6 +164,53 @@ Page({
     this.setData({ 'form.category': e.currentTarget.dataset.category })
   },
 
+  /** 服务说明图文编辑器：添加一段文字 */
+  onAddTextBlock() {
+    const blocks = (this.data.form.blocks || []).slice(0, 30)
+    if (blocks.length >= 30) return util.toast('最多添加 30 段说明')
+    blocks.push({ type: 'text', text: '' })
+    this.setData({ 'form.blocks': blocks })
+  },
+
+  /** 服务说明图文编辑器：选择并上传一张图片（云端进云存储） */
+  onAddImageBlock() {
+    if ((this.data.form.blocks || []).length >= 30) return util.toast('最多添加 30 段说明')
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sizeType: ['compressed'],
+      success: async (res) => {
+        const file = res && res.tempFiles && res.tempFiles[0]
+        if (!file) return
+        try {
+          const url = await db.uploadServiceImage(file.tempFilePath)
+          const blocks = (this.data.form.blocks || []).concat([{ type: 'image', url }])
+          this.setData({ 'form.blocks': blocks })
+        } catch (err) {
+          util.toast((err && err.message) || '图片上传失败')
+        }
+      },
+    })
+  },
+
+  onBlockInput(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['form.blocks[' + index + '].text']: e.detail.value })
+  },
+
+  onRemoveBlock(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const blocks = (this.data.form.blocks || []).slice()
+    blocks.splice(index, 1)
+    this.setData({ 'form.blocks': blocks })
+  },
+
+  onPreviewImage(e) {
+    const url = e.currentTarget.dataset.url
+    const urls = (this.data.form.blocks || []).filter((b) => b.type === 'image').map((b) => b.url)
+    if (url) wx.previewImage({ current: url, urls: urls.length ? urls : [url] })
+  },
+
   async onSubmit() {
     if (this.data.submitting) return
     const f = this.data.form
@@ -173,6 +226,20 @@ Page({
         .filter(Boolean)
         .slice(0, max)
 
+    // 图文块按顺序保存；文字块拼成 desc 摘要，兼容列表与旧版客户端
+    const blocks = (f.blocks || [])
+      .map((b) => {
+        if (b.type === 'text') {
+          const text = String(b.text || '').trim()
+          return text ? { type: 'text', text: text.slice(0, 500) } : null
+        }
+        if (b.type === 'image' && b.url) return { type: 'image', url: b.url }
+        return null
+      })
+      .filter(Boolean)
+      .slice(0, 30)
+    const descSummary = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').slice(0, 200)
+
     this.setData({ submitting: true })
     try {
       await db.saveService({
@@ -182,7 +249,8 @@ Page({
         price,
         unit: (f.unit || '').trim() || '次',
         duration: Math.round(Number(f.duration) || 0),
-        desc: (f.desc || '').trim(),
+        desc: descSummary || (f.desc || '').trim(),
+        descBlocks: blocks,
         tags: split(f.tags, 5),
         features: split(f.features, 10),
         status: f.status === 'off' ? 'off' : 'on',

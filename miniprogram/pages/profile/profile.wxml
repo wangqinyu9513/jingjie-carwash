@@ -1,10 +1,13 @@
 <view class="page-wrap page-wrap--tabbar">
 
-  <!-- 顶部深色页头卡（头像区与首页 banner 同款 #79513D） -->
+  <!-- 顶部深色页头卡（头像区与首页 banner 同款 #79933D） -->
   <view class="page-hero">
     <view class="page-hero__ring"></view>
     <view class="profile-head">
-      <view class="avatar">{{avatarText}}</view>
+      <view class="avatar" bindtap="onAvatarTap">
+        <image class="avatar__img" wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill"></image>
+        <text wx:else>{{avatarText}}</text>
+      </view>
       <view class="flex1">
         <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '净界会员') : '未登录'}}</view>
         <view class="profile-head__sub" wx:if="{{isLoggedIn}}">

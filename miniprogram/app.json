@@ -21,17 +21,25 @@
     "pages/messages/messages",
     "pages/notice-detail/notice-detail"
   ],
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于在地图上选择门店位置，以及首页「导航到店」"
+    }
+  },
+  "requiredPrivateInfos": [
+    "chooseLocation"
+  ],
   "window": {
-    "navigationBarBackgroundColor": "#FEEFD2",
+    "navigationBarBackgroundColor": "#F5F6F3",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "净界自助洗车",
-    "backgroundColor": "#FEEFD2",
+    "backgroundColor": "#F5F6F3",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
-    "color": "#9C8B78",
-    "selectedColor": "#4C2E1B",
-    "backgroundColor": "#FEEFD2",
+    "color": "#98A49C",
+    "selectedColor": "#79933D",
+    "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [
       {
@@ -70,7 +78,9 @@
         "notices/notices",
         "bookings/bookings",
         "services/services",
-        "shop/shop"
+        "recharge/recharge",
+        "shop/shop",
+        "location/index"
       ]
     }
   ],

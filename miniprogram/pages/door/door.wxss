@@ -1,13 +1,13 @@
 .door-hero {
-  background: var(--banner);
-  border-radius: 28rpx;
+  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
+  border-radius: 48rpx;
   padding: 52rpx 32rpx 42rpx;
   text-align: center;
   color: var(--on-brand);
   margin-bottom: 24rpx;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 20rpx 40rpx rgba(76, 46, 27, 0.18);
+  box-shadow: 0 20rpx 40rpx rgba(121, 147, 61, 0.18);
 }
 .door-hero__ring {
   position: absolute;
@@ -16,7 +16,7 @@
   width: 300rpx;
   height: 300rpx;
   border-radius: 50%;
-  border: 46rpx solid rgba(229, 249, 255, 0.07);
+  border: 46rpx solid rgba(255, 255, 255, 0.07);
   pointer-events: none;
 }
 .door-hero__bay {

@@ -103,7 +103,7 @@ function confirm(content, title) {
     wx.showModal({
       title: title || '提示',
       content,
-      confirmColor: '#4C2E1B',
+      confirmColor: '#79933D',
       success: (res) => resolve(!!res.confirm),
       fail: () => resolve(false),
     })
@@ -186,7 +186,41 @@ function bookingNo(b) {
   return 'YY' + hex.slice(-11).padStart(11, '0')
 }
 
+/** 线上云函数 api 版本过旧时的一键部署指引（可复制发到电脑照做） */
+const DEPLOY_STEPS = [
+  '1. 电脑打开微信开发者工具，导入「净界自助洗车」项目',
+  '2. 左侧文件树右键 cloudfunctions/api → 「上传并部署：云端安装依赖」',
+  '3. 等底部提示上传成功（约 1~2 分钟），再点工具栏「编译」重新进入小程序',
+  '4. 验证：进入「我的 → 门店管理」，不再弹版本过旧提示、点工位「开门」成功',
+  '命令行等价：tcb fn deploy api -e <你的云环境ID>',
+].join('\n')
+
+function showDeployGuide(detail, version) {
+  const head = version
+    ? `线上云函数 api 版本为 ${version}，需要 20261229.6。`
+    : detail
+      ? `线上云函数缺少 ${detail}。`
+      : '线上云函数 api 版本过旧。'
+  wx.showModal({
+    title: '请重新部署云函数 api',
+    content: `${head}最新版本 20261229.6 已包含工位开门、充值档位、门店保存、预约取消、服务图文说明等接口。\n\n请在电脑微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，等上传成功后重新编译小程序。`,
+    confirmText: '复制步骤',
+    cancelText: '知道了',
+    success(res) {
+      if (res.confirm) {
+        wx.setClipboardData({
+          data: DEPLOY_STEPS,
+          success() {
+            toast('部署步骤已复制，发到电脑照着做即可')
+          },
+        })
+      }
+    },
+  })
+}
+
 module.exports = {
+  showDeployGuide,
   pad,
   money,
   formatDate,

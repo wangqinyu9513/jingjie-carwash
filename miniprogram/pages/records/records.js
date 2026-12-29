@@ -97,7 +97,7 @@ Page({
           timeText: util.formatDateTime(o.createdAt),
         }
       })
-      // 预约状态与洗车订单同构映射：待确认=warn / 已确认=ok / 已取消=gray
+      // 预约状态与洗车订单同构映射：待门店确认=warn / 已确认=ok / 已取消=gray
       // 时间显示具体日期（MM-DD HH:mm，与订单卡一致）；预约号 13 位短号（与订单号等长）
       const mappedBookings = (bookings || []).map((b) => {
         const pending = b.status === 'pending'
@@ -106,8 +106,10 @@ Page({
           ...b,
           noText: util.bookingNo(b),
           timeText: util.bookingTimeText(b),
-          statusLabel: cancelled ? '已取消' : pending ? '待确认' : '已确认',
+          // 2026-12-29：客户侧明确写「待门店确认」，门店确认后变「已确认」、门店取消后变「已取消」
+          statusLabel: cancelled ? '已取消' : pending ? '待门店确认' : '已确认',
           statusTag: cancelled ? 'gray' : pending ? 'warn' : 'ok',
+          priceText: util.money(b.amount || 0),
         }
       })
       const ongoing = mappedOrders.filter(
@@ -206,15 +208,10 @@ Page({
     wx.navigateTo({ url: `/pages/detail/detail?id=${e.currentTarget.dataset.id}` })
   },
 
+  /** 进行中的自助洗车单 → 洗车中页（仅查看/结束，开门只能从首页扫码或点工位） */
   onGoWash(e) {
     const id = e.currentTarget.dataset.id
-    const order = this.data.orders.find((o) => o.id === id)
-    if (!order) return
-    if (order.status === 'paid') {
-      wx.navigateTo({ url: `/pages/door/door?orderId=${id}` })
-    } else {
-      wx.navigateTo({ url: `/pages/wash/wash?orderId=${id}` })
-    }
+    wx.navigateTo({ url: `/pages/wash/wash?orderId=${id}` })
   },
 
   async onCancel(e) {

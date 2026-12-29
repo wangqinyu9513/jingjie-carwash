@@ -98,6 +98,26 @@ Page({
     })
   },
 
+  /** 手动开门：店主/店员控制门禁，只开门一次，不计费、不占工位（停用的工位不开） */
+  async onOpenDoor(e) {
+    const { id, name } = e.currentTarget.dataset
+    const yes = await util.confirm(
+      `确认打开 ${name} 的门？（只控制门禁，不计费、不占工位）`,
+      '开门'
+    )
+    if (!yes) return
+    try {
+      await db.adminOpenBay(id)
+      util.toast('已下发开门指令')
+    } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.bay.open')
+        return
+      }
+      util.toast(err.message || '开门失败')
+    }
+  },
+
   /** 空闲工位直接叫下一位：省掉「先去排号页找号码」这一步 */
   async onQueueHere(e) {
     const bayId = e.currentTarget.dataset.id

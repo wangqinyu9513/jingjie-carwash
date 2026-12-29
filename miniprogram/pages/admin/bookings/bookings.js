@@ -53,6 +53,7 @@ Page({
           date: util.bookingDateKey(b) || '',
           time: b.time || '',
           serviceName: b.serviceName || '',
+          amountText: util.money(b.amount || 0),
           carNo: b.carNo || '',
           remark: b.remark || '',
           phone: b.phone || '',
@@ -107,9 +108,35 @@ Page({
       util.toast('已确认，用户端显示已确认')
       this.load()
     } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.confirm')
+        return
+      }
       util.toast((err && err.message) || '确认失败')
     } finally {
       this.confirming = false
+    }
+  },
+
+  /** 取消预约（员工/店主）：pending/confirmed → cancelled，用户端「我的预约」同步显示「已取消」 */
+  async onCancel(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id || this.cancelling) return
+    const yes = await util.confirm('取消后该时段名额会释放，用户端会显示「已取消」。确定取消这条预约吗？', '取消预约')
+    if (!yes) return
+    this.cancelling = true
+    try {
+      await db.adminBookingCancel(id)
+      util.toast('已取消，用户端显示已取消')
+      this.load()
+    } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.cancel')
+        return
+      }
+      util.toast((err && err.message) || '取消失败')
+    } finally {
+      this.cancelling = false
     }
   },
 

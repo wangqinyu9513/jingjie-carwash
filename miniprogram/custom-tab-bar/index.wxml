@@ -8,8 +8,10 @@
       data-index="{{index}}"
       bindtap="onTabTap"
     >
+      <view class="tab-item__dot">
+        <view class="tab-item__ico tab-item__ico--{{item.icon}}"></view>
+      </view>
       <text class="tab-item__text">{{item.text}}</text>
-      <view class="tab-item__dot" wx:if="{{selected === index}}"></view>
     </view>
   </view>
 </view>

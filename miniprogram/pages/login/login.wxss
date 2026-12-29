@@ -5,14 +5,14 @@
 .login-hero__logo {
   width: 132rpx;
   height: 132rpx;
-  border-radius: 24rpx;
+  border-radius: 40rpx;
   background: var(--brand);
   color: var(--on-brand);
   font-size: 52rpx;
   font-weight: 700;
   line-height: 132rpx;
   margin: 0 auto 24rpx;
-  box-shadow: inset 0 1rpx 0 rgba(229, 249, 255, 0.2), 0 16rpx 32rpx rgba(76, 46, 27, 0.26);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.2), 0 16rpx 32rpx rgba(121, 147, 61, 0.26);
 }
 .login-hero__title {
   font-size: 38rpx;
@@ -66,9 +66,9 @@
 }
 
 .login-user {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
-  border-radius: 28rpx;
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
+  border-radius: 40rpx;
   padding: 24rpx;
 }
 .mt8 {
@@ -98,8 +98,8 @@
   height: 80rpx;
   line-height: 80rpx;
   padding: 0 24rpx;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1rpx solid rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
+  border: 2rpx solid #F0F3F0;
   border-radius: 999rpx;
   font-size: 28rpx;
   margin-right: 16rpx;
@@ -110,13 +110,16 @@
   line-height: 80rpx;
   padding: 0 36rpx;
   border-radius: 999rpx;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--btn-soft, #FDEBD3);
+  color: var(--btn-soft-ink, #B4661F);
+  border: 2rpx solid var(--btn-soft-line, #F3C79C);
   font-size: 26rpx;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
 .phone-row__btn.is-disabled {
-  background: rgba(76, 46, 27, 0.25);
-  color: rgba(229, 249, 255, 0.75);
+  background: rgba(253, 235, 211, 0.55);
+  color: rgba(180, 102, 31, 0.45);
+  border-color: rgba(243, 199, 156, 0.55);
 }

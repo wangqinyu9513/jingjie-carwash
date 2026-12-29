@@ -68,13 +68,24 @@
         data-id="{{item.id}}"
         bindtap="onQueueHere"
       >从队列叫号</view>
+
+      <!-- 手动开门：只控制门禁，不计费、不占工位（停用的工位不开） -->
+      <view
+        class="mini-btn mini-btn--primary"
+        wx:if="{{item.status !== 'disabled'}}"
+        data-id="{{item.id}}"
+        data-name="{{item.name}}"
+        bindtap="onOpenDoor"
+      >开门</view>
     </view>
   </view>
 
   <view class="card card--tight tips">
-    <view class="tips__title">关于强制释放</view>
-    <view class="tips__item">· 工位被异常占用（用户忘记结束、设备故障）时使用</view>
-    <view class="tips__item">· 若该工位有未完成订单，会一并取消并原路退回储值金额</view>
+    <view class="tips__title">操作说明</view>
+    <view class="tips__item">· 开门：只给该工位下发一次开门指令，不计费、不占工位，洗车中照常计时</view>
+    <view class="tips__item">· 开门为店主/店员手动控制用，已停用的工位不能开门</view>
+    <view class="tips__item">· 强制释放：工位被异常占用（用户忘记结束、设备故障）时使用</view>
+    <view class="tips__item">· 强制释放时若该工位有未完成订单，会一并取消并原路退回储值金额</view>
     <view class="tips__item">· 每次操作都会记入操作日志，可在看板底部查看</view>
   </view>
 

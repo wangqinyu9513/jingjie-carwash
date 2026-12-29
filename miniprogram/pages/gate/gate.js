@@ -113,7 +113,9 @@ Page({
             : s.reason === 'disabled'
             ? '该工位已停用，请换一个工位或联系门店'
             : s.reason === 'other_bay'
-            ? `你正在「${s.otherBayName || '其它工位'}」使用中，同一时间只能开一个门，请先结束原订单后再开这个工位`
+            ? `你有一笔订单正在「${s.otherBayName || '其它工位'}」占用中（或使用中），一个账号同一时间只能开一个门，请先处理该订单后再开这个工位`
+            : s.reason === 'not_gate'
+            ? '该工位是预约/人工服务订单，不能自己开门，请到店后联系门店安排。'
             : s.reason === 'balance'
             ? `储值余额不足，还需充值 ¥${Number(s.needRecharge || 0).toFixed(2)}。开门起步价 ¥${Number(s.startFee || 5).toFixed(2)}（含 ${Math.round((s.freeSeconds || 300) / 60)} 分钟）。`
             : s.reason === 'reopen_expired'

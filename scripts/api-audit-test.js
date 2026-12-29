@@ -259,7 +259,8 @@ function seed() {
   coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
   coll('services').set('svc_manual_basic', { _id: 'svc_manual_basic', name: '人工普洗', price: 39, duration: 40, status: 'on', sort: 2 })
   coll('queue').set('q1', { _id: 'q1', no: 'A01', status: 'waiting', userId: 'u_user', createdAt: t - 60000 })
-  coll('orders').set('o1', { _id: 'o1', no: 'JJ001', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'paid', bayId: 'bay_1', payMethod: 'balance', createdAt: t - 300000 })
+  // 种子订单记为已完成：2026-12-29 起「一个账号同一时间只能有一笔未完成订单」，paid 单会挡住后面的下单用例
+  coll('orders').set('o1', { _id: 'o1', no: 'JJ001', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', price: 12, status: 'done', bayId: 'bay_1', payMethod: 'balance', createdAt: t - 300000 })
 }
 
 /* ------------------ 5. 用例 ------------------ */
@@ -499,6 +500,33 @@ async function main() {
   assert(u1.giftBalance === 30 && u1.balance === 61, '先扣储值余额 39，赠送余额 30 不动', JSON.stringify([u1.balance, u1.giftBalance]))
   const oDoc = coll('orders').get(ord.data._id)
   assert(oDoc && oDoc.balanceUsed === 39 && oDoc.giftUsed === 0 && oDoc.price === 39, '订单记录 balanceUsed=39 / giftUsed=0', oDoc && JSON.stringify([oDoc.balanceUsed, oDoc.giftUsed]))
+
+  // 一个账号同一时间只能有一笔未完成订单 / 只能开一个门（2026-12-29）
+  const ordDup = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_2' } })
+  assert(ordDup.code === 409 && /未完成的订单/.test(ordDup.message || ''), '已有未完成订单时不能再下别的工位（409）', ordDup.code + ' ' + ordDup.message)
+  assert(coll('bays').get('bay_2').status === 'idle', '被拒下单不占用 2 号工位')
+  // 预约/人工服务订单不能自己开门：gate.scan reason=not_gate，gate.open 403
+  const gsNg = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(gsNg.code === 0 && gsNg.data.canOpen === false && gsNg.data.reason === 'not_gate', '预约/人工服务订单不能自己开门（gate.scan reason=not_gate）', JSON.stringify(gsNg.data && { canOpen: gsNg.data.canOpen, reason: gsNg.data.reason }))
+  const goNg = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1' } })
+  assert(goNg.code === 403, '预约/人工服务订单 gate.open 被拒（403）', goNg.code + ' ' + goNg.message)
+  // 空闲工位开门也受「一个账号一个门」限制：有待开始订单不能再开
+  const goIdle = await api.main({ action: 'gate.open', payload: { bayId: 'bay_3' } })
+  assert(goIdle.code === 409 && /未完成的订单|只能开一个门/.test(goIdle.message || ''), '有待开始订单时不能开别的工位（409）', goIdle.code + ' ' + goIdle.message)
+
+  // 订单详情权限（2026-12-29）：本人可看；门店核销（店员/店主）也能看；别的普通用户不可看
+  const ogSelf = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogSelf.code === 0 && ogSelf.data._id === ord.data._id, '本人可查看订单详情', ogSelf.code)
+  currentOpenid = 'oid_stranger'
+  const ogStranger = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogStranger.code === 403, '其他普通用户不能查看该订单详情（403）', ogStranger.code)
+  currentOpenid = 'oid_staff'
+  const ogStaff = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogStaff.code === 0 && ogStaff.data._id === ord.data._id, '店员（订单核销）可查看用户订单详情', ogStaff.code + ' ' + ogStaff.message)
+  currentOpenid = 'oid_owner'
+  const ogOwner = await api.main({ action: 'order.get', payload: { orderId: ord.data._id } })
+  assert(ogOwner.code === 0 && ogOwner.data._id === ord.data._id, '店主可查看用户订单详情', ogOwner.code + ' ' + ogOwner.message)
+  currentOpenid = 'oid_user'
 
   // 取消订单：39 退回储值余额
   const cancel = await api.main({ action: 'order.cancel', payload: { orderId: ord.data._id } })
@@ -889,6 +917,25 @@ async function main() {
   assert(bkDup.code === 409, '同一时段重复预约被拒（409）', bkDup.code)
 
 
+  // 门店取消预约（2026-12-29）：pending → cancelled，用户端「我的预约」同步变「已取消」
+  currentOpenid = 'oid_user'
+  const bkForCancel = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '14:00' } })
+  assert(bkForCancel.code === 0 && bkForCancel.data.status === 'pending', '再约一单用于测试门店取消', bkForCancel.code + ' ' + bkForCancel.message)
+  const bkCancelId = bkForCancel.data._id
+  currentOpenid = 'oid_staff'
+  const acStaff = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acStaff.code === 0 && acStaff.data.status === 'cancelled' && coll('bookings').get(bkCancelId).status === 'cancelled', '店员可取消预约（pending → cancelled）', JSON.stringify(acStaff))
+  const acAgain = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acAgain.code === 400 && /已取消/.test(acAgain.message || ''), '重复取消预约被拒（400）', acAgain.code + ' ' + acAgain.message)
+  const acNo = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'bk_not_exist' } })
+  assert(acNo.code === 404, '取消不存在的预约返回 404', acNo.code)
+  currentOpenid = 'oid_user'
+  const acUser = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: bkCancelId } })
+  assert(acUser.code === 403, '普通用户不能调用管理端取消预约（403）', acUser.code)
+  const myBk = await api.main({ action: 'booking.list', payload: {} })
+  assert(myBk.code === 0 && myBk.data.some((x) => x._id === bkCancelId && x.status === 'cancelled'), '用户端预约列表里该单状态变 cancelled（前端显示已取消）', JSON.stringify(myBk.data && myBk.data.map((x) => x.status)))
+  coll('bookings').delete(bkCancelId)
+
   // 普通用户不能查后台预约
   const bkUser = await api.main({ action: 'admin.bookings', payload: {} })
   assert(bkUser.code === 403, '普通用户不能查后台预约管理（403）', bkUser.code)
@@ -1020,6 +1067,19 @@ async function main() {
   const sm = await api.main({ action: 'admin.summary', payload: {} })
   assert(sm.code === 0 && sm.data.bookings && sm.data.bookings.total === 2 && sm.data.bookings.today === 2 && sm.data.bookings.pending === 1, 'admin.summary.bookings：待服务总数/今日到店/待确认数（pending=1）', JSON.stringify(sm.data && sm.data.bookings))
 
+  section('【15b】用户头像：user.profile 带回 avatarUrl、user.avatar.set 白名单校验')
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { avatarUrl: '' }))
+  const avBad = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: 'javascript:alert(1)' } })
+  assert(avBad.code === 400, '头像地址非 cloud:// 或 https:// 被拒')
+  const avEmpty = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: '' } })
+  assert(avEmpty.code === 400, '空头像地址被拒')
+  const avOk = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: 'cloud://env-1/avatar/1.png' } })
+  assert(avOk.code === 0 && avOk.data.avatarUrl === 'cloud://env-1/avatar/1.png', '头像保存成功并返回资料')
+  const profAfter = await api.main({ action: 'user.profile', payload: {} })
+  assert(profAfter.code === 0 && profAfter.data.avatarUrl === 'cloud://env-1/avatar/1.png', 'user.profile 返回 avatarUrl')
+  assert(coll('users').get('u_user').avatarUrl === 'cloud://env-1/avatar/1.png', '头像地址写入 users.avatarUrl')
+
   section('【16】备份导出接口 backup.export：令牌校验、分页、增量、集合白名单、不产生审计/访问记录')
   seed()
   process.env.BACKUP_TOKEN = 'test-backup-token'
@@ -1105,6 +1165,26 @@ async function main() {
   } })
   assert(svcEdited.code === 0 && !svcEdited.data.created && coll('services').get(newSvcId).price === 66, '编辑服务更新名称/价格/注释')
 
+  const svcRich = await api.main({ action: 'admin.service.save', payload: {
+    id: newSvcId, name: '轮胎养护升级', price: 66, unit: '次', duration: 35,
+    desc: '升级配方',
+    descBlocks: [
+      { type: 'text', text: '含轮胎深度清洁与养护' },
+      { type: 'image', url: 'cloud://jingjie-prod.1234/service-desc/tire.jpg' },
+      { type: 'image', url: 'http://evil.example.com/a.png' },
+    ],
+    category: 'addon', features: ['轮胎清洁'], tags: [], status: 'on', sort: 3,
+  } })
+  assert(svcRich.code === 0 && coll('services').get(newSvcId).descBlocks.length === 2, '服务说明图文块落库并过滤非法图片地址', JSON.stringify(coll('services').get(newSvcId).descBlocks))
+  assert(coll('services').get(newSvcId).desc === '含轮胎深度清洁与养护', 'desc 摘要由文字块自动生成')
+  const catRich = await api.main({ action: 'catalog.get', payload: {} })
+  assert(catRich.data.services.find((s) => s._id === newSvcId).descBlocks.length === 2, '图文说明随 catalog.get 下发客户端')
+  const svcOff = await api.main({ action: 'admin.service.save', payload: {
+    id: newSvcId, name: '轮胎养护升级', price: 66, unit: '次', duration: 35,
+    category: 'addon', features: ['轮胎清洁'], tags: [], status: 'off', sort: 3,
+  } })
+  assert(svcOff.code === 0 && coll('services').get(newSvcId).descBlocks.length === 2, '仅上下架不丢失已保存的图文说明')
+
   const svcDel = await api.main({ action: 'admin.service.delete', payload: { id: newSvcId } })
   assert(svcDel.code === 0 && svcDel.data.deleted === true, '软删除服务返回 deleted=true')
   assert(coll('services').get(newSvcId) && coll('services').get(newSvcId).deleted === true, '软删除不删除服务数据，仅打 deleted 标记')
@@ -1150,13 +1230,18 @@ async function main() {
   const shopSaveOwner = await api.main({ action: 'admin.shop.save', payload: {
     name: '净界自助洗车（新店）', branch: '城西店', hours: '09:00 - 22:00',
     address: '上海市浦东新区某某路 1 号', phone: '13811112222', notice: '今日全场 8 折',
-    latitude: 31.23, longitude: 121.47,
+    ticker: '本店 24 小时营业 · 充值满 200 送 20', feeText: '前10分钟5元，超过10分钟0.5元每分钟计费',
+    latitude: 31.23, longitude: 121.47, locationName: '净界自助洗车（城西店）',
   } })
   assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop.name === '净界自助洗车（新店）', '店主可修改门店信息')
+  assert(shopSaveOwner.code === 0 && shopSaveOwner.data.shop._id === undefined, '保存结果不带 _id（云端 set 带 _id 会报服务异常）')
   const shopDoc = coll('settings').get('shop')
   assert(shopDoc.name === '净界自助洗车（新店）' && shopDoc.branch === '城西店' && shopDoc.hours === '09:00 - 22:00', '门店名称/分店/营业时间正确落库')
   assert(shopDoc.address === '上海市浦东新区某某路 1 号' && shopDoc.phone === '13811112222' && shopDoc.notice === '今日全场 8 折', '地址/电话/公告正确落库')
   assert(shopDoc.latitude === 31.23 && shopDoc.longitude === 121.47, '经纬度正确落库')
+  assert(shopDoc.locationName === '净界自助洗车（城西店）', '门店位置名称（地图选点）正确落库')
+  assert(shopDoc.ticker === '本店 24 小时营业 · 充值满 200 送 20', '首页滚动公告正确落库')
+  assert(shopDoc.feeText === '前10分钟5元，超过10分钟0.5元每分钟计费', '首页收费标准正确落库')
   assert(shopDoc.bays === 3, '未在表单内的旧字段（工位数）保留不被覆盖')
 
   // 首页目录同步返回新门店信息
@@ -1170,6 +1255,145 @@ async function main() {
   // 经纬度留空可为 null
   const shopClear = await api.main({ action: 'admin.shop.save', payload: { name: '净界自助洗车（新店）', latitude: '', longitude: '' } })
   assert(shopClear.code === 0 && coll('settings').get('shop').latitude === null && coll('settings').get('shop').longitude === null, '经纬度留空写为 null')
+
+  /* ========== 【19】充值档位（2026-12-29：店主在「门店管理 → 充值管理」设置固定金额 + 赠送） ========== */
+  section('【19】充值档位：用户端读取、店主保存、店员/用户无权改、非法档位被拒')
+  currentOpenid = 'oid_user'
+  const rpDefault = await api.main({ action: 'recharge.plans', payload: {} })
+  assert(rpDefault.code === 0 && rpDefault.data.plans.length === 6 && rpDefault.data.plans[3].amount === 500 && rpDefault.data.plans[3].gift === 80, '未配置时返回默认 6 档（500 送 80）', JSON.stringify(rpDefault.data))
+
+  currentOpenid = 'oid_staff'
+  const rpStaffSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpStaffSave.code === 403, '店员不能修改充值档位（403 仅店主）', rpStaffSave.code)
+  currentOpenid = 'oid_user'
+  const rpUserSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpUserSave.code === 403, '普通用户不能修改充值档位（403）', rpUserSave.code)
+
+  currentOpenid = 'oid_owner'
+  const rpSave = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 20 }, { amount: 100, gift: 0 }, { amount: 500, gift: 88 }] } })
+  assert(rpSave.code === 0 && rpSave.data.plans.length === 3 && rpSave.data.plans[0].amount === 100 && rpSave.data.plans[1].gift === 20 && rpSave.data.plans[2].gift === 88, '店主保存充值档位成功并按金额升序返回', JSON.stringify(rpSave.data))
+  assert(coll('settings').get('recharge_plans').plans.length === 3, '档位写入 settings.recharge_plans')
+
+  const rpGet = await api.main({ action: 'recharge.plans', payload: {} })
+  assert(rpGet.code === 0 && rpGet.data.plans.length === 3 && rpGet.data.plans[2].amount === 500 && rpGet.data.plans[2].gift === 88, '用户端读到新档位（充值页按此展示固定金额）', JSON.stringify(rpGet.data))
+  const rpAdminGet = await api.main({ action: 'admin.recharge.plans', payload: {} })
+  assert(rpAdminGet.code === 0 && rpAdminGet.data.plans.length === 3, '管理端读到新档位')
+
+  // 2026-12-29 晚：金额/赠送/档数全部由店主自定义，去掉所有区间与重复限制
+  const rpFree = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 5, gift: 0 }, { amount: 100, gift: 200 }, { amount: 100, gift: 10 }, { amount: 8888, gift: 999 }] } })
+  assert(rpFree.code === 0 && rpFree.data.plans.length === 4 && rpFree.data.plans[0].amount === 5 && rpFree.data.plans[3].amount === 8888, '自定义：小额、赠送超本金、重复金额、大额档位均允许', JSON.stringify(rpFree.data))
+  const rpZero = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 0, gift: 0 }] } })
+  assert(rpZero.code === 400, '充值金额为 0 被拒（400）', rpZero.code + ' ' + rpZero.message)
+  const rpNeg = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: -1 }] } })
+  assert(rpNeg.code === 400, '赠送金额为负被拒（400）', rpNeg.code + ' ' + rpNeg.message)
+  const rpEmpty = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [] } })
+  assert(rpEmpty.code === 400, '一个档位都不留被拒（400）', rpEmpty.code)
+  // 恢复 3 档，避免影响后续用例
+  await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 200, gift: 20 }, { amount: 100, gift: 0 }, { amount: 500, gift: 88 }] } })
+  assert(coll('settings').get('recharge_plans').plans.length === 3, '非法档位不覆盖已保存配置')
+
+  /* ========== 【20】门店手动开门（2026-12-29：工位管理「开门」按钮，店主/店员控制门禁，不计费） ========== */
+  section('【20】门店手动开门：只下发门禁、不计费不占工位、用户不可调、停用不开、3 秒防连点')
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'busy', sort: 2, gateId: '2', occupiedBy: 'u_user', orderId: 'o_gate_busy', startedAt: Date.now() - 60000 })
+  coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'disabled', sort: 3, gateId: '3' })
+  coll('orders').set('o_gate_busy', { _id: 'o_gate_busy', no: 'JJ900', _openid: 'oid_user', userId: 'u_user', serviceId: 'svc_self', serviceName: '自助洗车', price: 5, status: 'in_progress', gateBilling: true, bayId: 'bay_2', createdAt: Date.now() - 60000 })
+  const uBalBeforeOpen = JSON.parse(JSON.stringify(coll('users').get('u_user')))
+  const mOrderCountBefore = coll('orders').size
+  const mLogsBefore = coll('door_logs').size
+  gateCalls = []
+
+  currentOpenid = 'oid_user'
+  const mOpenDenied = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenDenied.code === 403, '普通用户不能调用门店手动开门（403）', mOpenDenied.code)
+  assert(gateCalls.length === 0, '被拒时不向门禁发指令')
+
+  currentOpenid = 'oid_staff'
+  const mOpenIdle = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenIdle.code === 0 && mOpenIdle.data.opened === true && mOpenIdle.data.manual === true && mOpenIdle.data.gateId === '1', '空闲工位手动开门成功，按 gateId 下发', JSON.stringify(mOpenIdle))
+  assert(gateCalls.length === 1 && /\/api\/door\/open$/.test(gateCalls[0].url), '走门禁桥接 /api/door/open', gateCalls.length)
+  const mBody = JSON.parse(gateCalls[0].opts.body)
+  assert(mBody.gate === '1' && mBody.action === 'open' && mBody.source === 'admin' && !!mBody.reqId, '下发 payload：gate=1 / source=admin / 带 reqId', gateCalls[0].opts.body)
+  const b1After = coll('bays').get('bay_1')
+  assert(b1After.status === 'idle' && !b1After.occupiedBy && !b1After.orderId, '手动开门不占工位、不建订单')
+  assert(coll('orders').size === mOrderCountBefore, '不产生新订单')
+  const uAfterOpen = coll('users').get('u_user')
+  assert(uAfterOpen.balance === uBalBeforeOpen.balance && uAfterOpen.giftBalance === uBalBeforeOpen.giftBalance, '不计费：不动任何人余额', JSON.stringify([uAfterOpen.balance, uAfterOpen.giftBalance]))
+  assert(coll('door_logs').size === mLogsBefore + 1, '写 1 条 door_logs')
+  const mLogs = Array.from(coll('door_logs').values()).filter((x) => x.mode === 'manual')
+  assert(mLogs.length === 1 && mLogs[0].ok === true && mLogs[0].source === 'admin' && mLogs[0].gateId === '1' && mLogs[0].timeFee === 0, 'door_logs：mode=manual / source=admin / timeFee=0', JSON.stringify(mLogs[0]))
+
+  // 使用中的工位也能开门，且不动计时与占用
+  const b2Before = JSON.parse(JSON.stringify(coll('bays').get('bay_2')))
+  currentOpenid = 'oid_owner'
+  const mOpenBusy = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_2' } })
+  assert(mOpenBusy.code === 0 && mOpenBusy.data.opened === true, '使用中的工位店主也能手动开门', JSON.stringify(mOpenBusy))
+  const b2After = coll('bays').get('bay_2')
+  assert(b2After.status === 'busy' && b2After.startedAt === b2Before.startedAt && b2After.occupiedBy === b2Before.occupiedBy && b2After.orderId === b2Before.orderId, '开门不改工位状态/占用，不动 startedAt（计时照旧）')
+
+  // 3 秒防连点
+  currentOpenid = 'oid_owner'
+  const mOpenFast = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(mOpenFast.code === 429, '3 秒内同工位重复点开门被拦（429）', mOpenFast.code + ' ' + mOpenFast.message)
+
+  // 停用的工位不能开门
+  const mOpenDisabled = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_3' } })
+  assert(mOpenDisabled.code === 400 && /停用/.test(mOpenDisabled.message || ''), '已停用的工位不能开门（400）', mOpenDisabled.code + ' ' + mOpenDisabled.message)
+
+  // 桥接失败：502、不写 lastManualOpenAt、记失败日志
+  gateFetchFail = true
+  coll('bays').set('bay_4', { _id: 'bay_4', name: '4号工位', status: 'idle', gateId: '4' })
+  const mOpenFail = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_4' } })
+  assert(mOpenFail.code === 502, '门禁下发失败返回 502', mOpenFail.code)
+  assert(!coll('bays').get('bay_4').lastManualOpenAt, '下发失败不写 lastManualOpenAt（可立即重试）')
+  const mFailLogs = Array.from(coll('door_logs').values()).filter((x) => x.mode === 'manual' && x.ok === false)
+  assert(mFailLogs.length === 1 && mFailLogs[0].bayId === 'bay_4', '失败也写 door_logs（ok=false）', mFailLogs.length)
+  gateFetchFail = false
+
+  // 审计：接口调用记 audit_logs（按角色），业务留痕记 admin_logs（带工位与门号）
+  const mAudits = auditRows().filter((r) => r.action === 'admin.bay.open' && r.ok === true)
+  assert(mAudits.length === 2 && mAudits.some((r) => r.actorRole === 'staff') && mAudits.some((r) => r.actorRole === 'owner'), 'admin.bay.open 记入审计，店员/店主角色分别标记', JSON.stringify(mAudits.map((r) => r.actorRole)))
+  const mOps = Array.from(coll('admin_logs').values()).filter((r) => r.action === 'bay.open')
+  assert(mOps.length === 2 && mOps.some((r) => /1号工位/.test(r.detail) && /不计费/.test(r.detail)), 'admin_logs 记 bay.open（工位名 + 不计费 + 门号）', JSON.stringify(mOps.map((r) => r.detail)))
+
+  /* ========== 【21】云函数版本探针 + 多服务项目预约（2026-12-29 晚：左分类 + 右加号） ========== */
+  section('【21】sys.version 版本探针、admin.booking.cancel 路由、一次预约多服务并汇总金额')
+  seed()
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  const ver = await api.main({ action: 'sys.version', payload: {} })
+  assert(ver.code === 0 && ver.data.version === '20261229.6' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
+  assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
+  const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
+  assert(rpSaveRoute.code === 403, 'admin.recharge.plans.save 路由存在（普通用户 403，而非未知接口）', rpSaveRoute.code + ' ' + rpSaveRoute.message)
+  const bayOpenRoute = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(bayOpenRoute.code === 403, 'admin.bay.open 路由存在（普通用户 403，而非未知接口）', bayOpenRoute.code + ' ' + bayOpenRoute.message)
+
+  const pSelf = coll('services').get('svc_self')
+  const pManual = coll('services').get('svc_manual_basic')
+  const multiBk = await api.main({
+    action: 'booking.create',
+    payload: {
+      items: [{ serviceId: 'svc_self', qty: 2 }, { serviceId: 'svc_manual_basic', qty: 1 }],
+      date: '2027-02-10',
+      time: '11:00',
+      carNo: '苏A12345',
+    },
+  })
+  const expectAmount = Math.round((Number(pSelf.price) * 2 + Number(pManual.price)) * 100) / 100
+  assert(multiBk.code === 0 && multiBk.data.items.length === 2 && multiBk.data.amount === expectAmount, '一次提交多个服务，按单价×数量汇总金额', JSON.stringify(multiBk.data && { amount: multiBk.data.amount, items: multiBk.data.items }))
+  assert(multiBk.data.duration === Number(pSelf.duration) * 2 + Number(pManual.duration), '汇总总时长')
+  assert(/×2/.test(multiBk.data.serviceName) && /\+/.test(multiBk.data.serviceName), 'serviceName 拼接多项并标数量', multiBk.data.serviceName)
+  assert(multiBk.data.status === 'pending', '提交后为待门店确认（店主端可见待确认提示）')
+  currentOpenid = 'oid_owner'
+  const adminBk = await api.main({ action: 'admin.bookings', payload: { status: 'pending' } })
+  assert(adminBk.code === 0 && adminBk.data.list.some((b) => b._id === multiBk.data._id), '店主端预约管理能查到该多服务预约单')
+  const bkCancel = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: multiBk.data._id } })
+  assert(bkCancel.code === 0 && bkCancel.data.status === 'cancelled', '店主取消该预约成功（云端接口已存在）', JSON.stringify(bkCancel))
+  currentOpenid = 'oid_user'
+  const bkEmpty = await api.main({ action: 'booking.create', payload: { items: [], date: '2027-02-10', time: '12:00' } })
+  assert(bkEmpty.code === 400, '未添加任何服务项目被拒（400）', bkEmpty.code + ' ' + bkEmpty.message)
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

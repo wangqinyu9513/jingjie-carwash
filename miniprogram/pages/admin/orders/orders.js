@@ -199,7 +199,8 @@ Page({
 
   onDetail(e) {
     const id = e.currentTarget.dataset.id
-    wx.navigateTo({ url: `/pages/detail/detail?id=${id}` })
+    // admin=1：详情页只查看，不显示用户端的开门/取消按钮
+    wx.navigateTo({ url: `/pages/detail/detail?id=${id}&admin=1` })
   },
 
   onPullDownRefresh() {

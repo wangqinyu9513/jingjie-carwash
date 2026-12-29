@@ -1,99 +1,191 @@
-<view class="page-wrap page-wrap--with-bar">
+<view class="bk-page">
 
-  <!-- 选服务 -->
-  <view class="section-head">
-    <text class="section-title">预约项目</text>
+  <!-- 左分类 + 右项目（参照点餐页：左侧选分类，右侧用 + 号添加服务） -->
+  <view class="bk-main">
+    <scroll-view scroll-y class="bk-cats">
+      <view
+        class="bk-cat {{activeCat === item.key ? 'is-active' : ''}}"
+        wx:for="{{categories}}"
+        wx:key="key"
+        data-key="{{item.key}}"
+        bindtap="onCat"
+      >
+        <text>{{item.label}}</text>
+        <text class="bk-cat__badge" wx:if="{{catBadges[item.key] > 0}}">{{catBadges[item.key]}}</text>
+      </view>
+    </scroll-view>
+
+    <scroll-view scroll-y class="bk-items">
+      <view class="bk-items__title">{{activeLabel}}</view>
+      <view class="bk-item" wx:for="{{items}}" wx:key="id">
+        <view class="bk-item__info">
+          <view class="bk-item__head">
+            <view class="bk-item__name">{{item.name}}</view>
+            <view class="bk-detail-btn" data-id="{{item.id}}" bindtap="onDetail">详情</view>
+          </view>
+          <view class="bk-item__meta">{{item.duration}} 分钟 · ¥{{item.price}}</view>
+        </view>
+        <view class="bk-stepper" wx:if="{{cart[item.id] > 0}}">
+          <view class="bk-stepper__btn bk-stepper__btn--minus" data-id="{{item.id}}" bindtap="onMinus">−</view>
+          <text class="bk-stepper__num">{{cart[item.id]}}</text>
+          <view class="bk-stepper__btn bk-stepper__btn--plus" data-id="{{item.id}}" bindtap="onPlus">+</view>
+        </view>
+        <view class="bk-plus" wx:else data-id="{{item.id}}" bindtap="onPlus">+</view>
+      </view>
+      <view class="bk-empty" wx:if="{{!items.length}}">该分类暂无服务项目，可在门店管理里添加服务并设置分类</view>
+    </scroll-view>
   </view>
-  <view class="card card--tight">
-    <view class="option" wx:for="{{services}}" wx:key="id" data-id="{{item.id}}" bindtap="onService">
-      <view class="radio {{serviceId === item.id ? 'is-checked' : ''}}"></view>
-      <view class="flex1">
-        <view class="t-title">{{item.name}}</view>
-        <view class="t-muted mt8">{{item.duration}} 分钟 · ¥{{item.price}}</view>
+
+  <!-- 底部合计 + 确认预约（确认后才弹出时间选择界面） -->
+  <view class="bk-bar">
+    <view class="bk-bar__left">
+      <view class="bk-bar__bag">
+        <view class="bk-bar__bagico"></view>
+        <text class="bk-bar__count" wx:if="{{totalQty > 0}}">{{totalQty}}</text>
+      </view>
+      <view class="bk-bar__money">
+        <view class="bk-bar__total">¥{{totalText}}</view>
+        <view class="bk-bar__sub">{{totalQty ? '已选 ' + totalQty + ' 项服务 · 预约合计' : '请先添加服务项目'}}</view>
+      </view>
+    </view>
+    <view class="btn-primary bk-bar__btn {{totalQty > 0 ? '' : 'is-disabled'}}" bindtap="onOpenTime">确认预约</view>
+  </view>
+
+  <!-- 时间选择弹层：确认预约后弹出，选好时间 + 车牌点「完成」才提交订单 -->
+  <view class="bk-mask" wx:if="{{showTime}}" bindtap="onCloseTime">
+    <view class="bk-sheet" catchtap="noop">
+      <view class="bk-sheet__head">
+        <text class="bk-sheet__title">选择到店时间</text>
+        <text class="bk-sheet__close" bindtap="onCloseTime">×</text>
+      </view>
+
+      <scroll-view scroll-y class="bk-sheet__body">
+        <view class="bk-summary">
+          已选 {{totalQty}} 项服务 · 合计 ¥{{totalText}}
+        </view>
+
+        <view class="section-head">
+          <text class="section-title">到店日期</text>
+        </view>
+        <scroll-view scroll-x class="date-scroll" enable-flex>
+          <view
+            class="date {{dateValue === item.value ? 'is-active' : ''}}"
+            wx:for="{{days}}"
+            wx:key="value"
+            data-value="{{item.value}}"
+            bindtap="onDate"
+          >
+            <view class="date__label">{{item.label}}</view>
+            <view class="date__sub">{{item.sub}}</view>
+          </view>
+        </scroll-view>
+
+        <view class="section-head">
+          <text class="section-title">到店时段</text>
+          <text class="section-more">营业 08:00 - 21:00</text>
+        </view>
+        <view class="slot-grid">
+          <view
+            class="slot {{timeValue === item.time ? 'is-active' : ''}} {{item.full ? 'is-full' : ''}}"
+            wx:for="{{slots}}"
+            wx:key="time"
+            data-value="{{item.time}}"
+            data-full="{{item.full}}"
+            bindtap="onTime"
+          >{{item.time}}</view>
+        </view>
+        <view class="t-tiny slot-tip">灰色时段已约满（同一小时最多 3 单 = 3 个工位）；有人取消预约后自动恢复可约</view>
+
+        <view class="section-head">
+          <text class="section-title">选择车牌</text>
+          <text class="section-more" wx:if="{{plates.length}}" bindtap="goProfile">管理车牌 ›</text>
+        </view>
+        <view class="card card--tight" wx:if="{{plates.length}}">
+          <view
+            class="option"
+            wx:for="{{plates}}"
+            wx:key="*this"
+            data-plate="{{item}}"
+            bindtap="onPlate"
+          >
+            <view class="radio {{carNo === item ? 'is-checked' : ''}}"></view>
+            <view class="flex1">
+              <view class="t-title">{{item}}</view>
+            </view>
+            <text class="tag tag--ok" wx:if="{{carNo === item}}">已选</text>
+          </view>
+        </view>
+        <view class="card plate-guide" wx:else>
+          <view class="t-title">还没有绑定车牌</view>
+          <view class="t-muted mt8">预约前请先绑定车辆，绑定后回到本页即可选择</view>
+          <view class="btn-primary plate-guide__btn" bindtap="goProfile">去「我的」绑定车牌</view>
+        </view>
+
+        <view class="section-head">
+          <text class="section-title">备注</text>
+        </view>
+        <view class="card">
+          <view class="field" style="margin-bottom: 0">
+            <text class="field__label">备注（选填）</text>
+            <textarea
+              class="field__textarea"
+              placeholder="例如：车内比较脏，麻烦多吸一下"
+              value="{{remark}}"
+              maxlength="100"
+              bindinput="onRemark"
+            />
+          </view>
+        </view>
+
+        <view class="t-tiny policy">预约免费，到店后按实际服务项目结算；迟到超过 20 分钟预约自动释放</view>
+      </scroll-view>
+
+      <view class="bk-sheet__foot">
+        <view class="btn-primary bk-sheet__submit {{canSubmit ? '' : 'is-disabled'}}" bindtap="onConfirmBooking">
+          {{submitting ? '提交中…' : '完成'}}
+        </view>
       </view>
     </view>
   </view>
 
-  <!-- 选日期 -->
-  <view class="section-head">
-    <text class="section-title">到店日期</text>
-  </view>
-  <scroll-view scroll-x class="date-scroll" enable-flex>
-    <view
-      class="date {{dateValue === item.value ? 'is-active' : ''}}"
-      wx:for="{{days}}"
-      wx:key="value"
-      data-value="{{item.value}}"
-      bindtap="onDate"
-    >
-      <view class="date__label">{{item.label}}</view>
-      <view class="date__sub">{{item.sub}}</view>
-    </view>
-  </scroll-view>
-
-  <!-- 选时段 -->
-  <view class="section-head">
-    <text class="section-title">到店时段</text>
-    <text class="section-more">营业 08:00 - 21:00</text>
-  </view>
-  <view class="slot-grid">
-    <view
-      class="slot {{timeValue === item.time ? 'is-active' : ''}} {{item.full ? 'is-full' : ''}}"
-      wx:for="{{slots}}"
-      wx:key="time"
-      data-value="{{item.time}}"
-      data-full="{{item.full}}"
-      bindtap="onTime"
-    >{{item.time}}</view>
-  </view>
-  <view class="t-tiny slot-tip">灰色时段已约满（同一小时最多 3 单 = 3 个工位）；有人取消预约后自动恢复可约</view>
-
-  <!-- 选择车牌 + 备注 -->
-  <view class="section-head">
-    <text class="section-title">选择车牌</text>
-    <text class="section-more" wx:if="{{plates.length}}" bindtap="goProfile">管理车牌 ›</text>
-  </view>
-  <view class="card card--tight" wx:if="{{plates.length}}">
-    <view
-      class="option"
-      wx:for="{{plates}}"
-      wx:key="*this"
-      data-plate="{{item}}"
-      bindtap="onPlate"
-    >
-      <view class="radio {{carNo === item ? 'is-checked' : ''}}"></view>
-      <view class="flex1">
-        <view class="t-title">{{item}}</view>
+  <!-- 服务项目详情弹层：展示店主在服务管理里编辑的图文说明 -->
+  <view class="bk-mask" wx:if="{{detailOpen}}" bindtap="onDetailClose">
+    <view class="svc-sheet" catchtap="noop">
+      <view class="bk-sheet__head">
+        <text class="bk-sheet__title">服务详情</text>
+        <text class="bk-sheet__close" bindtap="onDetailClose">×</text>
       </view>
-      <text class="tag tag--ok" wx:if="{{carNo === item}}">已选</text>
+      <scroll-view scroll-y class="svc-sheet__body">
+        <view class="svc-hero">
+          <view class="svc-hero__name">{{detailService.name}}</view>
+          <view class="svc-hero__price">¥{{detailService.priceText}}</view>
+          <view class="svc-hero__meta">{{detailService.categoryText}} · {{detailService.duration}} 分钟</view>
+        </view>
+        <view class="svc-chips" wx:if="{{detailService.tags.length || detailService.features.length}}">
+          <text class="svc-chip svc-chip--tag" wx:for="{{detailService.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
+          <text class="svc-chip" wx:for="{{detailService.features}}" wx:for-item="feat" wx:key="*this">{{feat}}</text>
+        </view>
+        <view class="svc-section" wx:if="{{detailBlocks.length}}">服务说明</view>
+        <view class="svc-blocks">
+          <view class="svc-block" wx:for="{{detailBlocks}}" wx:for-item="blk" wx:for-index="bi" wx:key="bi">
+            <view class="svc-block__text" wx:if="{{blk.type === 'text'}}">{{blk.text}}</view>
+            <image
+              wx:else
+              class="svc-block__img"
+              src="{{blk.url}}"
+              mode="widthFix"
+              data-url="{{blk.url}}"
+              bindtap="onDetailPreview"
+            />
+          </view>
+        </view>
+        <view class="bk-empty" wx:if="{{!detailBlocks.length}}">店主暂未填写图文服务说明</view>
+      </scroll-view>
+      <view class="bk-sheet__foot svc-sheet__foot">
+        <view class="btn-ghost svc-sheet__closebtn" bindtap="onDetailClose">关闭</view>
+        <view class="btn-primary svc-sheet__addbtn" data-id="{{detailService.id}}" bindtap="onDetailAdd">添加此服务</view>
+      </view>
     </view>
   </view>
-  <view class="card plate-guide" wx:else>
-    <view class="t-title">还没有绑定车牌</view>
-    <view class="t-muted mt8">预约前请先绑定车辆，绑定后回到本页即可选择</view>
-    <view class="btn-primary plate-guide__btn" bindtap="goProfile">去「我的」绑定车牌</view>
-  </view>
 
-  <!-- 备注 -->
-  <view class="section-head">
-    <text class="section-title">备注</text>
-  </view>
-  <view class="card">
-    <view class="field" style="margin-bottom: 0">
-      <text class="field__label">备注（选填）</text>
-      <textarea
-        class="field__textarea"
-        placeholder="例如：车内比较脏，麻烦多吸一下"
-        value="{{remark}}"
-        maxlength="100"
-        bindinput="onRemark"
-      />
-    </view>
-  </view>
-
-  <view class="t-tiny policy">预约免费，到店后按实际服务项目结算；迟到超过 20 分钟预约自动释放</view>
-</view>
-
-<view class="bar">
-  <view class="btn-primary flex1 {{canSubmit ? '' : 'is-disabled'}}" bindtap="onSubmit">提交预约</view>
 </view>
