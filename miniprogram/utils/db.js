@@ -80,14 +80,17 @@ async function call(name, data) {
   const result = (res && res.result) || {}
   if (result.code !== 0) {
     const rawMsg = result.message || '服务异常'
+    const outdated = rawMsg.indexOf('未知接口') > -1
     // 线上云函数未重新部署时会返回「未知接口：xxx」；把它翻译成可执行的动作提示
-    const msg = rawMsg.indexOf('未知接口') > -1
-      ? '云函数 api 版本过旧，请重新部署 api 后重试'
+    const msg = outdated
+      ? `云函数 api 版本过旧（${rawMsg}），请重新部署 api 后重试`
       : rawMsg
     const err = new Error(msg)
     err.code = result.code
     err.rawMessage = rawMsg
-    if (rawMsg.indexOf('未知接口') > -1) {
+    err.isOutdatedCloud = outdated
+    err.action = data && data.action
+    if (outdated) {
       console.warn('[db] 云函数缺少接口，需在开发者工具重新上传部署 cloudfunctions/api：', rawMsg)
     }
     throw err

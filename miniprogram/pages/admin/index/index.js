@@ -51,21 +51,11 @@ Page({
       const r = await db.apiVersion()
       const v = (r && r.version) || '未知'
       if (v !== '20261229.5') {
-        wx.showModal({
-          title: '请重新部署云函数 api',
-          content: `线上 api 版本为 ${v}，当前小程序需要 20261229.5（含预约取消、充值档位、门店保存修复）。请在微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，部署后重新进入小程序。`,
-          showCancel: false,
-          confirmText: '知道了',
-        })
+        util.showDeployGuide(null, v)
       }
     } catch (e) {
       // 版本探针本身失败（例如旧版没有 sys.version）→ 同样说明需要重新部署
-      wx.showModal({
-        title: '请重新部署云函数 api',
-        content: '线上云函数 api 版本过旧（不支持版本探针），请在开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，部署后重新进入小程序。',
-        showCancel: false,
-        confirmText: '知道了',
-      })
+      util.showDeployGuide(null, '旧版（不支持版本探针）')
     }
   },
 

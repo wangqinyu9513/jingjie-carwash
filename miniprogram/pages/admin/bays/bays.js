@@ -110,6 +110,10 @@ Page({
       await db.adminOpenBay(id)
       util.toast('已下发开门指令')
     } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.bay.open')
+        return
+      }
       util.toast(err.message || '开门失败')
     }
   },

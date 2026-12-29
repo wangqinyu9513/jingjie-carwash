@@ -146,7 +146,11 @@ Page({
       util.toast('已保存，首页门店卡已更新')
     } catch (e) {
       const msg = (e && e.message) || '保存失败'
-      util.toast(msg === '服务异常，请稍后重试' ? '云函数 api 版本过旧，请重新部署 api 后重试' : msg)
+      if ((e && e.isOutdatedCloud) || msg === '服务异常，请稍后重试') {
+        util.showDeployGuide((e && e.rawMessage) || 'admin.shop.save')
+        return
+      }
+      util.toast(msg)
     } finally {
       this.setData({ submitting: false })
     }

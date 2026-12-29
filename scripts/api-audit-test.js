@@ -1347,6 +1347,8 @@ async function main() {
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
   assert(rpSaveRoute.code === 403, 'admin.recharge.plans.save 路由存在（普通用户 403，而非未知接口）', rpSaveRoute.code + ' ' + rpSaveRoute.message)
+  const bayOpenRoute = await api.main({ action: 'admin.bay.open', payload: { bayId: 'bay_1' } })
+  assert(bayOpenRoute.code === 403, 'admin.bay.open 路由存在（普通用户 403，而非未知接口）', bayOpenRoute.code + ' ' + bayOpenRoute.message)
 
   const pSelf = coll('services').get('svc_self')
   const pManual = coll('services').get('svc_manual_basic')

@@ -108,6 +108,10 @@ Page({
       util.toast('已确认，用户端显示已确认')
       this.load()
     } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.confirm')
+        return
+      }
       util.toast((err && err.message) || '确认失败')
     } finally {
       this.confirming = false
@@ -126,6 +130,10 @@ Page({
       util.toast('已取消，用户端显示已取消')
       this.load()
     } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.cancel')
+        return
+      }
       util.toast((err && err.message) || '取消失败')
     } finally {
       this.cancelling = false

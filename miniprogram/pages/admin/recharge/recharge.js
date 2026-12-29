@@ -131,6 +131,10 @@ Page({
       util.toast('已保存，用户端充值页即时生效')
     } catch (e) {
       this.setData({ saving: false })
+      if (e && e.isOutdatedCloud) {
+        util.showDeployGuide(e.rawMessage || 'admin.recharge.plans.save')
+        return
+      }
       util.toast((e && e.message) || '保存失败')
     }
   },
