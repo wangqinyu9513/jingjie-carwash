@@ -29,11 +29,14 @@ services:
       GATES: "1,2,3"
       HTTP_PORT: "50000"
       LOG_PATH: /data/door_logs.jsonl
-      # 科星 CX-6102E 协议适配：DEVICE_MAP 配在 .env（gate=MAC:继电器），不填则全部走旧协议
+      # 科星 CX-6102E 协议适配：DEVICE_MAP 配在 .env（gate=MAC:继电器[:门磁DI]），不填则全部走旧协议
       DEVICE_MAP: ${DEVICE_MAP:-}
       PULSE_MS: ${PULSE_MS:-1000}
       DEVICE_ONLINE_SEC: ${DEVICE_ONLINE_SEC:-180}
-      ACK_TIMEOUT_SEC: ${ACK_TIMEOUT_SEC:-0}
+      # 同步等设备回执与门磁确认的秒数（0=不等）；门磁确认需 DEVICE_MAP 第三段带 :B01/B02
+      ACK_TIMEOUT_SEC: ${ACK_TIMEOUT_SEC:-3}
+      DI_ACTIVE: ${DI_ACTIVE:-1}
+      STRICT_UNMAPPED: ${STRICT_UNMAPPED:-1}
     ports:
       - "50000:50000"
     volumes:

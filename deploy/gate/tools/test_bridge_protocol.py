@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-桥接服务（deploy/gate/bridge/server.py）协议适配自测：不起网络、不连 MQTT，纯逻辑校验。
+桥接服务（deploy/gate/bridge/server.py）协议适配自测：不连真实 MQTT，纯逻辑 + 本地 HTTP 校验。
 运行：python deploy/gate/tools/test_bridge_protocol.py
 """
 
@@ -10,7 +10,11 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import types
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER_PY = os.path.abspath(os.path.join(HERE, '..', 'bridge', 'server.py'))
@@ -72,11 +76,15 @@ sys.modules['paho.mqtt.client'] = paho_client
 
 # ---------- 载入桥接模块（环境变量先设好） ----------
 LOG_PATH = os.path.join(tempfile.mkdtemp(prefix='jj-bridge-test-'), 'door_logs.jsonl')
-os.environ['DEVICE_MAP'] = '1=0090b2b90508:A01,2=0090-B2-B9-05-08:a02'
+# 门1：A01 继电器 + B01 门磁；门2：A02 继电器、不接门磁
+os.environ['DEVICE_MAP'] = '1=0090b2b90508:A01:B01,2=0090-B2-B9-05-08:a02'
 os.environ['PULSE_MS'] = '1000'
 os.environ['LOG_PATH'] = LOG_PATH
 os.environ['GATES'] = '1,2,3'
 os.environ['GATE_TOKEN'] = 'test-token'
+os.environ['DI_ACTIVE'] = '1'
+os.environ['STRICT_UNMAPPED'] = '1'
+os.environ['ACK_TIMEOUT_SEC'] = '0'
 
 spec = importlib.util.spec_from_file_location('jj_bridge_server', SERVER_PY)
 srv = importlib.util.module_from_spec(spec)
@@ -101,13 +109,34 @@ class FakeMsg:
         self.payload = payload.encode('utf-8')
 
 
-print('[1] 设备映射解析')
+def read_logs():
+    with open(LOG_PATH, encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def post_open(body, timeout=6):
+    """调本地桥接 HTTP（直接走 Handler，不经过网络）"""
+    data = json.dumps(body).encode('utf-8')
+    req = urllib.request.Request(f'http://127.0.0.1:{HTTP_PORT}/api/door/open', data=data, method='POST')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('X-Gate-Token', 'test-token')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode('utf-8'))
+
+
+print('[1] 设备映射解析（含门磁 DI 第三段）')
 check(srv.DEVICES == {
-    '1': {'mac': '0090B2B90508', 'relay': 'A01'},
-    '2': {'mac': '0090B2B90508', 'relay': 'A02'},
-}, '小写 MAC / 带横线 MAC / 小写 relay 都能规范化')
+    '1': {'mac': '0090B2B90508', 'relay': 'A01', 'di': 'B01'},
+    '2': {'mac': '0090B2B90508', 'relay': 'A02', 'di': ''},
+}, '小写/带横线 MAC、小写 relay/di 规范化；门2 未配门磁')
 check(srv.MAC_TO_GATES == {'0090B2B90508': ['1', '2']}, '一台设备（同 MAC）映射两个门')
-check(srv.parse_device_map('1=BADMAC:A01,3=001122334455') == {'3': {'mac': '001122334455', 'relay': 'A01'}}, '非法 MAC 丢弃，relay 缺省 A01')
+check(srv.parse_device_map('1=BADMAC:A01,3=001122334455') == {'3': {'mac': '001122334455', 'relay': 'A01', 'di': ''}},
+      '非法 MAC 丢弃，relay 缺省 A01、di 缺省空')
+check(srv.parse_device_map('1=0090B2B90508') == {'1': {'mac': '0090B2B90508', 'relay': 'A01', 'di': ''}},
+      '只写 MAC 也能解析')
 
 print('[2] on_connect 订阅设备 update 主题')
 srv.client.on_connect(srv.client, None, None, 0)
@@ -137,32 +166,119 @@ _, _, p3 = srv.publish_open('1', 'bay_1', 'GO-REQ-3', 'scan', 'u_1')
 check(p3.get('A01') == '910500', 'PULSE_MS=500 → 910500')
 srv.PULSE_MS = 1000
 
-print('[6] 设备 update 回执：唤醒等待者、记日志、更新在线状态')
-ev = {'set': __import__('threading').Event(), 'ok': None, 'value': None}
-srv._ack_waiters['GO-REQ-2'] = ev
-update = {'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': payload2['res']}
-srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update', json.dumps(update)))
-check(ev['set'].is_set() and ev['ok'] is True, '回执唤醒 waiter 且 ok=True')
-check(ev['value']['A02'] == 0 and ev['value']['res'] == payload2['res'], 'value 带回设备状态与 res')
+print('[6] 设备 update：无门磁的门收到 res 即完成；有门磁的门要等 B01 触发')
+# 门2（无门磁）：res 回执即唤醒
+ev2 = {'set': threading.Event(), 'ok': None, 'ack': None, 'value': None, 'di': None,
+       'doorOpened': None, 'gate': '2', 'mac': '0090B2B90508', 'di_channel': ''}
+srv._ack_waiters['GO-REQ-2'] = ev2
+upd2 = {'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': payload2['res']}
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update', json.dumps(upd2)))
+check(ev2['set'].is_set() and ev2['ack'] is True, '门2：res 回执唤醒 waiter 且 ack=True')
+check(ev2['value']['A02'] == 0 and ev2['value'] == {'A01': 0, 'A02': 0}, 'value 带回继电器状态（A01/A02）')
+check(ev2['doorOpened'] is None, '门2 未配门磁：doorOpened 保持 None（未知）')
 check(payload2['res'] not in srv._pending_res, '回执后清理 pending res')
 check(srv.device_state['0090B2B90508']['relays'] == {'A01': 0, 'A02': 0}, '记录继电器状态')
 check(srv.device_state['0090B2B90508']['di'] == {'B01': 0, 'B02': 0}, '记录开关量状态')
-with open(LOG_PATH, encoding='utf-8') as f:
-    logs = [json.loads(line) for line in f if line.strip()]
-ack_logs = [x for x in logs if x.get('type') == 'ack']
-check(len(ack_logs) == 1 and ack_logs[0]['reqId'] == 'GO-REQ-2' and ack_logs[0]['device'] == '0090B2B90508', 'door_logs 记 ack（reqId/device/value）')
+srv._ack_waiters.pop('GO-REQ-2', None)
+
+# 门1（有门磁 B01）
+_, _, p4 = srv.publish_open('1', 'bay_1', 'GO-REQ-4', 'scan', 'u_1')
+ev1 = {'set': threading.Event(), 'ok': None, 'ack': None, 'value': None, 'di': None,
+       'doorOpened': None, 'gate': '1', 'mac': '0090B2B90508', 'di_channel': 'B01'}
+srv._ack_waiters['GO-REQ-4'] = ev1
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': p4['res']})))
+check(ev1['ack'] is True and ev1['doorOpened'] is None, '门1：res 到了但门磁 B01=0 → ack=True、doorOpened 仍 None、不唤醒')
+check(not ev1['set'].is_set(), '门1：继续等门磁（不提前放行）')
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'A01': 0, 'A02': 0, 'B01': 1, 'B02': 0})))
+check(ev1['doorOpened'] is True and ev1['set'].is_set(), '门1：B01=1（门磁触发）→ doorOpened=True 并唤醒')
+check(ev1['di']['B01'] == 1, 'waiter 记录门磁状态')
+srv._ack_waiters.pop('GO-REQ-4', None)
+logs = read_logs()
+check(any(x.get('type') == 'door' and x.get('reqId') == 'GO-REQ-4' and x.get('doorOpened') for x in logs),
+      'door_logs 记一条 door 事件（门磁确认）')
+check(any(x.get('type') == 'ack' and x.get('reqId') == 'GO-REQ-2' and x.get('device') == '0090B2B90508' for x in logs),
+      'door_logs 记 ack（reqId/device/value）')
 
 print('[7] 兼容固件把字段包在 data 里（带ID上传）')
-srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update', json.dumps({'id': '0090B2B90508', 'data': {'A01': 1, 'A02': 0, 'res': '999999'}})))
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'id': '0090B2B90508', 'data': {'A01': 1, 'A02': 0, 'res': '999999'}})))
 check(srv.device_state['0090B2B90508']['relays'] == {'A01': 1, 'A02': 0}, '嵌套 data 里的 A01/A02 能解出来')
 
-print('[8] 未配置映射的门（gate 3）走旧协议，行为不变')
-ok3, topic3, payload3 = srv.publish_open('3', 'bay_3', 'GO-REQ-4', 'click', 'u_3')
+print('[8] 未配置映射的门（gate 3）旧协议可关（STRICT_UNMAPPED=0 时灰度回退）')
+srv.STRICT_UNMAPPED = False
+ok3, topic3, payload3 = srv.publish_open('3', 'bay_3', 'GO-REQ-5', 'click', 'u_3')
 check(ok3 and topic3 == 'jingjie/gate/3/cmd', 'gate 3 → jingjie/gate/3/cmd')
-check(payload3['cmd'] == 'open' and payload3['reqId'] == 'GO-REQ-4', '旧协议 payload 保持 cmd/reqId')
-srv.client.on_message(srv.client, None, FakeMsg('jingjie/gate/3/ack', '{"reqId":"GO-REQ-4","ok":true}'))
-with open(LOG_PATH, encoding='utf-8') as f:
-    logs = [json.loads(line) for line in f if line.strip()]
-check(any(x.get('type') == 'ack' and x.get('gate') == '3' for x in logs), '旧协议 ack 仍能写日志')
+check(payload3['cmd'] == 'open' and payload3['reqId'] == 'GO-REQ-5', '旧协议 payload 保持 cmd/reqId')
+srv.client.on_message(srv.client, None, FakeMsg('jingjie/gate/3/ack', '{"reqId":"GO-REQ-5","ok":true}'))
+check(any(x.get('type') == 'ack' and x.get('gate') == '3' for x in read_logs()), '旧协议 ack 仍能写日志')
+srv.STRICT_UNMAPPED = True
 
+print('[9] HTTP 端到端：严格拒绝未接设备的门 / 执行回执 / 门磁确认 / 超时')
+published.clear()
+srv.ACK_TIMEOUT_SEC = 1.2
+httpd = srv.ThreadingHTTPServer(('127.0.0.1', 0), srv.Handler)
+HTTP_PORT = httpd.server_address[1]
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+# 9.1 gate 3 未接控制器 → 503
+code, body = post_open({'gate': '3', 'bayId': 'bay_3', 'reqId': 'H-3'})
+check(code == 503 and '尚未接入门禁控制器' in body.get('msg', ''), 'gate 3 未映射 → 503 明确报错（不假装成功）')
+check(not any('jingjie/gate/3/cmd' == p['topic'] for p in published), 'gate 3 没有往旧主题发消息')
+
+# 9.2 门1：设备收到指令后回 res + B01=1 → ack=True, doorOpened=True
+result = {}
+
+
+def do_post(body):
+    result['code'], result['body'] = post_open(body)
+
+
+t = threading.Thread(target=do_post, args=({'gate': '1', 'bayId': 'bay_1', 'reqId': 'H-1', 'source': 'scan'},))
+t.start()
+for _ in range(50):
+    time.sleep(0.05)
+    if any(p['topic'] == '/croxnet/0090B2B90508/set' for p in published):
+        last = json.loads(published[-1]['payload'])
+        if 'res' in last and last.get('A01') == '911000':
+            break
+check(last.get('A01') == '911000', '门1 下发 A01 点动报文')
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': last['res']})))
+time.sleep(0.2)
+check(t.is_alive(), '只有 res 没有门磁：HTTP 请求仍在等（等 B01 触发）')
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'A01': 0, 'A02': 0, 'B01': 1, 'B02': 0})))
+t.join(3)
+b = result['body']
+check(result['code'] == 200 and b['published'] is True and b['ack'] is True and b['doorOpened'] is True,
+      '门1：HTTP 返回 published/ack/doorOpened 全 True')
+check(b['ackEnabled'] is True and b['di']['B01'] == 1, '返回 ackEnabled=True、di.B01=1')
+
+# 9.3 门2（无门磁）：只 res 回执即返回 ack=True、doorOpened=None
+result.clear()
+t = threading.Thread(target=do_post, args=({'gate': '2', 'bayId': 'bay_2', 'reqId': 'H-2'},))
+t.start()
+time.sleep(0.2)
+last = json.loads(published[-1]['payload'])
+srv.client.on_message(srv.client, None, FakeMsg('/croxnet/0090B2B90508/update',
+                                                json.dumps({'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': last['res']})))
+t.join(3)
+b = result['body']
+check(result['code'] == 200 and b['ack'] is True and b['doorOpened'] is None, '门2：ack=True、doorOpened=None（未接门磁）')
+
+# 9.4 设备无响应（离线）→ 超时返回 ack=None，不报错但要能看出未确认
+result.clear()
+t0 = time.time()
+t = threading.Thread(target=do_post, args=({'gate': '1', 'bayId': 'bay_1', 'reqId': 'H-4'},))
+t.start()
+t.join(4)
+elapsed = time.time() - t0
+b = result['body']
+check(result['code'] == 200 and b['published'] is True and b['ack'] is None and b['doorOpened'] is None,
+      '设备无响应：published=True、ack=None、doorOpened=None（云函数据此不算成功）')
+check(1.0 <= elapsed < 3.0, f'等待时长约等于 ACK_TIMEOUT_SEC（实测 {elapsed:.1f}s）')
+
+httpd.shutdown()
 print(f'\n全部通过：{passed} 项')
