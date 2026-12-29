@@ -191,4 +191,4 @@ page {
   border-radius: 999rpx; padding: 14rpx 24rpx; font-size: 24rpx; margin-bottom: 20rpx;
   box-shadow: 0 8rpx 22rpx rgba(30, 60, 50, 0.06);
 }
-.login-strip__btn { font-weight: 700; margin-left: 16rpx; flex-shrink: 0; color: var(--brand); }
+.login-strip__btn { font-weight: 700; margin-left: 16rpx; flex-shrink: 0; color: var(--btn-soft-ink); }

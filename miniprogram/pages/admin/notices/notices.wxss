@@ -69,7 +69,7 @@
   margin-top: 16rpx;
 }
 .ncard__ops { display: flex; align-items: center; gap: 28rpx; }
-.nop { font-size: 24rpx; color: #79933D; font-weight: 600; }
+.nop { font-size: 24rpx; color: #B4661F; font-weight: 600; }
 .nop--danger { color: #C2402A; }
 
 /* 类型标签 */
@@ -144,8 +144,8 @@
   border-radius: 16rpx;
   padding: 18rpx 0;
 }
-.f-type.is-active { color: #79933D; background: rgba(121, 147, 61, 0.08); border-color: #79933D; font-weight: 600; }
-.f-type--activity.is-active { color: #79933D; background: #FFFFFF; border-color: #79933D; }
+.f-type.is-active { color: #B4661F; background: #FDEBD3; border-color: #F3C79C; font-weight: 600; }
+.f-type--activity.is-active { color: #B4661F; background: #FDEBD3; border-color: #F3C79C; }
 .f-type--system.is-active { color: #B46A1E; background: rgba(180, 106, 30, 0.16); border-color: #B46A1E; }
 
 .f-input {

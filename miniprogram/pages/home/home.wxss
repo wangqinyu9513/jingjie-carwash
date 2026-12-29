@@ -7,10 +7,10 @@
 
 .home { padding: 0; }
 
-/* ================= 1. hero（定稿 370px → 578rpx） ================= */
+/* ================= 1. hero（2026-12-29 缩高：500 → 388rpx，让首页一屏放全） ================= */
 .hv {
   position: relative;
-  height: 500rpx;
+  height: 388rpx;
   overflow: hidden;
   background:
     radial-gradient(406rpx 312rpx at 78% 28%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
@@ -41,7 +41,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 168rpx;
+  height: 120rpx;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(180deg, rgba(245, 246, 243, 0) 0%, rgba(244, 247, 243, 0.32) 46%, rgba(245, 246, 243, 0.78) 78%, #F5F6F3 100%);
@@ -54,7 +54,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 60rpx 41rpx 0;
+  padding: 46rpx 41rpx 0;
   color: #FFFFFF;
 }
 .hv__loc {
@@ -77,8 +77,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 175rpx;
-  height: 59rpx;
+  width: 168rpx;
+  height: 52rpx;
   border-radius: 999rpx;
   background: rgba(30, 60, 45, 0.14);
   color: #FFFFFF;
@@ -90,27 +90,27 @@
 .hv__copy {
   position: relative;
   z-index: 4;
-  margin: 10rpx 0 0 41rpx;
+  margin: 8rpx 0 0 41rpx;
   color: #FFFFFF;
 }
-.hv__copy-kicker { font-size: 28rpx; font-weight: 500; letter-spacing: 2rpx; opacity: 0.95; }
+.hv__copy-kicker { font-size: 24rpx; font-weight: 500; letter-spacing: 2rpx; opacity: 0.95; }
 .hv__copy-title {
-  margin-top: 5rpx;
-  font-size: 45rpx;
+  margin-top: 4rpx;
+  font-size: 40rpx;
   line-height: 1.2;
   letter-spacing: 3rpx;
   font-weight: 800;
   text-shadow: 0 5rpx 16rpx rgba(20, 80, 60, 0.25);
 }
-.hv__copy-sub { margin-top: 6rpx; font-size: 20rpx; opacity: 0.92; }
+.hv__copy-sub { margin-top: 5rpx; font-size: 19rpx; opacity: 0.92; }
 
 /* 水枪插画（净界绿橙配色，与定稿洗车液瓶同尺寸内联） */
 .hv__art {
   position: absolute;
-  right: 50rpx;
-  top: 18rpx;
-  width: 330rpx;
-  height: 345rpx;
+  right: 44rpx;
+  top: 8rpx;
+  width: 290rpx;
+  height: 303rpx;
   z-index: 2;
   pointer-events: none;
   background-repeat: no-repeat;
@@ -172,7 +172,7 @@
   margin: 0 28rpx 0;
   display: flex;
   align-items: center;
-  padding: 18rpx 28rpx;
+  padding: 16rpx 28rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 12rpx 34rpx rgba(30, 60, 50, 0.08);
@@ -262,9 +262,9 @@
 .grid {
   display: grid;
   grid-template-columns: 1.16fr 1fr 1fr;
-  grid-template-rows: 188rpx 188rpx;
+  grid-template-rows: 184rpx 184rpx;
   gap: 14rpx;
-  padding: 18rpx 28rpx 0;
+  padding: 16rpx 28rpx 0;
 }
 .grid__big {
   position: relative;
@@ -341,8 +341,8 @@
 
 /* ================= 5. 实时工位状态 ================= */
 .bays-card {
-  margin: 18rpx 28rpx 0;
-  padding: 22rpx 19rpx 18rpx;
+  margin: 16rpx 28rpx 0;
+  padding: 18rpx 19rpx 14rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
@@ -364,7 +364,7 @@
 }
 .bay {
   flex: 1;
-  height: 96rpx;
+  height: 90rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -399,7 +399,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 20rpx 28rpx 0;
+  margin: 8rpx 28rpx 0;
   height: 44rpx;
 }
 .fee-tip__ico {

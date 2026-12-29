@@ -12,7 +12,7 @@
 }
 .search__input { flex: 1; font-size: 27rpx; height: 84rpx; }
 .search__btn {
-  font-size: 26rpx; color: #79933D; font-weight: 600;
+  font-size: 26rpx; color: #B4661F; font-weight: 600;
   padding-left: 20rpx; flex-shrink: 0;
 }
 .search__clear {

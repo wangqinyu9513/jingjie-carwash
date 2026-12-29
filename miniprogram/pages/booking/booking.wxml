@@ -1,18 +1,28 @@
 <view class="page-wrap page-wrap--with-bar">
 
-  <!-- 选服务 -->
-  <view class="section-head">
-    <text class="section-title">预约项目</text>
-  </view>
-  <view class="card card--tight">
-    <view class="option" wx:for="{{services}}" wx:key="id" data-id="{{item.id}}" bindtap="onService">
-      <view class="radio {{serviceId === item.id ? 'is-checked' : ''}}"></view>
-      <view class="flex1">
-        <view class="t-title">{{item.name}}</view>
-        <view class="t-muted mt8">{{item.duration}} 分钟 · ¥{{item.price}}</view>
+  <!-- 选服务：按车型分开「预约项目 · 汽车」与「预约项目 · 摩托车」两组（2026-12-29） -->
+  <block wx:for="{{serviceGroups}}" wx:key="key" wx:for-item="group">
+    <view class="section-head">
+      <text class="section-title">预约项目 · {{group.label}}</text>
+      <text class="section-more">{{group.items.length}} 项</text>
+    </view>
+    <view class="card card--tight">
+      <view
+        class="option"
+        wx:for="{{group.items}}"
+        wx:for-item="svc"
+        wx:key="id"
+        data-id="{{svc.id}}"
+        bindtap="onService"
+      >
+        <view class="radio {{serviceId === svc.id ? 'is-checked' : ''}}"></view>
+        <view class="flex1">
+          <view class="t-title">{{svc.name}}</view>
+          <view class="t-muted mt8">{{svc.duration}} 分钟 · ¥{{svc.price}}</view>
+        </view>
       </view>
     </view>
-  </view>
+  </block>
 
   <!-- 选日期 -->
   <view class="section-head">

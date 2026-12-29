@@ -58,9 +58,9 @@
   color: #5F6C63;
 }
 .filter__item.is-active {
-  background: linear-gradient(155deg, #97AF59 0%, #79933D 100%);
-  border-color: #79933D;
-  color: #FFFFFF;
+  background: var(--btn-soft);
+  border-color: var(--btn-soft-line);
+  color: var(--btn-soft-ink);
 }
 
 /* ---------- 服务卡片 ---------- */

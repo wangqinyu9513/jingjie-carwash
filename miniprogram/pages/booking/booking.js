@@ -5,6 +5,8 @@ const util = require('../../utils/util')
 Page({
   data: {
     services: [],
+    // 预约项目按车型分组：[{ key:'car', label:'汽车', items:[…] }, { key:'moto', label:'摩托车', items:[…] }]
+    serviceGroups: [],
     serviceId: '',
     days: [],
     dateValue: '',
@@ -91,12 +93,19 @@ Page({
       const services = catalog.services || []
       const plates = (profile && profile.plates) || []
       const preselected = services.find((s) => s.id === this.presetServiceId)
+      // 按车型分组（某组没有项目就不显示，例如门店还没上架摩托车项目）
+      const serviceGroups = [
+        { key: 'car', label: '汽车', items: services.filter((s) => this.categoryOf(s) === 'car') },
+        { key: 'moto', label: '摩托车', items: services.filter((s) => this.categoryOf(s) === 'moto') },
+      ].filter((g) => g.items.length)
+      const firstId = serviceGroups.length ? serviceGroups[0].items[0].id : ''
       this.setData(
         {
           services,
+          serviceGroups,
           plates,
           phone: (profile && profile.phone) || '',
-          serviceId: preselected ? preselected.id : services[0] ? services[0].id : '',
+          serviceId: preselected ? preselected.id : firstId,
           carNo: (profile && profile.carNo) || plates[0] || '',
         },
         () => {
@@ -114,6 +123,14 @@ Page({
     this.setData({
       canSubmit: !!serviceId && !!dateValue && !!timeValue && carNo.length >= 5 && !submitting,
     })
+  },
+
+  /** 分类归并（与服务页一致）：摩托车相关 → moto；其余（含旧数据的 self/manual/addon）→ 汽车 */
+  categoryOf(s) {
+    const raw = String(s && (s.category || s.categoryName || '')).toLowerCase()
+    const text = String((s && s.name) || '')
+    if (raw === 'moto' || raw === 'motorcycle' || /摩托|机车/.test(text)) return 'moto'
+    return 'car'
   },
 
   onService(e) {

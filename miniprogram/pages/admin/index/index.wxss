@@ -118,4 +118,4 @@
 .loading { padding: 200rpx 0; text-align: center; color: #98A49C; font-size: 26rpx; }
 
 .grid__icon--purple { background: rgba(121, 147, 61, 0.08); color: #79933D; }
-.admin-logs__more { color: #79933D; }
+.admin-logs__more { color: #B4661F; }

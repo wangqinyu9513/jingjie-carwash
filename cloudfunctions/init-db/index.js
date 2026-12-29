@@ -113,6 +113,33 @@ const SERVICES = [
     status: 'on',
     sort: 5,
   },
+  /* 摩托车项目（2026-12-29：预约页按「汽车 / 摩托车」分开选择） */
+  {
+    _id: 'svc_moto_self',
+    name: '摩托车自助精洗',
+    category: 'moto',
+    price: 15,
+    unit: '15 分钟',
+    duration: 15,
+    desc: '摩托车工位高压水枪 + 泡沫，自己动手冲干净',
+    features: ['高压水枪', '泡沫枪', '毛巾擦干'],
+    tags: [],
+    status: 'on',
+    sort: 6,
+  },
+  {
+    _id: 'svc_moto_manual',
+    name: '摩托车人工精洗',
+    category: 'moto',
+    price: 35,
+    unit: '次',
+    duration: 25,
+    desc: '师傅手工清洗车身、轮毂与链条，擦干交付',
+    features: ['车身清洗', '轮毂清洁', '链条清洁', '毛巾擦干'],
+    tags: [],
+    status: 'on',
+    sort: 7,
+  },
 ]
 
 const BAYS = [
