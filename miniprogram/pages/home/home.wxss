@@ -309,23 +309,35 @@
 .grid__sm {
   position: relative;
   overflow: hidden;
-  padding: 18rpx 22rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 0 14rpx;
   background: #FFFFFF;
   border-radius: 38rpx;
   box-shadow: 0 9rpx 25rpx rgba(40, 50, 40, 0.05);
 }
-.grid__sm-title { font-size: 30rpx; font-weight: 700; letter-spacing: 2rpx; line-height: 1.3; color: #1F2A22; white-space: nowrap; }
-
-/* 四张小卡的水獭插画（缩小、按原比例 aspectFit，不压扁） */
-.ill {
-  position: absolute;
-  left: 50%;
-  bottom: 10rpx;
-  width: 116rpx;
-  height: 92rpx;
-  margin-left: -58rpx;
+.grid__sm-title {
+  width: 100%;
+  text-align: center;
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+  text-indent: 2rpx; /* 抵消末字后的字距，保证视觉居中 */
+  line-height: 1.3;
+  color: #1F2A22;
+  white-space: nowrap;
 }
-.ill--nav { width: 124rpx; margin-left: -62rpx; height: 80rpx; bottom: 16rpx; }
+
+/* 四张小卡的水獭插画（文字/图垂直均分，图按原比例 aspectFit 居中，不压扁） */
+.ill {
+  flex: none;
+  display: block;
+  width: 118rpx;
+  height: 92rpx;
+}
+.ill--nav { width: 126rpx; }
 
 /* ================= 5. 实时工位状态 ================= */
 .bays-card {
