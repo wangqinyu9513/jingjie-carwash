@@ -98,11 +98,14 @@ Page({
         }
       })
       // 预约状态与洗车订单同构映射：待确认=warn / 已确认=ok / 已取消=gray
+      // 时间显示具体日期（MM-DD HH:mm，与订单卡一致）；预约号 13 位短号（与订单号等长）
       const mappedBookings = (bookings || []).map((b) => {
         const pending = b.status === 'pending'
         const cancelled = b.status === 'cancelled'
         return {
           ...b,
+          noText: util.bookingNo(b),
+          timeText: util.bookingTimeText(b),
           statusLabel: cancelled ? '已取消' : pending ? '待确认' : '已确认',
           statusTag: cancelled ? 'gray' : pending ? 'warn' : 'ok',
         }

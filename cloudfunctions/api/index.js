@@ -128,6 +128,7 @@ const READ_ONLY_ACTIONS = new Set([
   'order.list',
   'order.get',
   'booking.list',
+  'booking.slots',
   'balance.logs',
   'queue.list',
   'message.list',
@@ -1580,9 +1581,72 @@ async function backupExport(payload, user) {
 /** 预约状态文案：pending 待确认（用户提交）→ confirmed 已确认（员工确认）→ cancelled 已取消 */
 const BOOKING_STATUS_TEXT = { pending: '待确认', confirmed: '已确认', cancelled: '已取消' }
 
+/** 预约容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位）；待确认 / 已确认都占名额，已取消释放 */
+const BOOKING_CAPACITY = 3
+/** 每个预约占用的时间窗：开始后 1 小时（如 08:30 的预约占 08:30 - 09:30） */
+const BOOKING_WINDOW_MINUTES = 60
+
+/** 'HH:mm' → 当天分钟数；非法返回 -1 */
+function slotMinutes(time) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''))
+  if (!m) return -1
+  const h = Number(m[1])
+  const mi = Number(m[2])
+  if (h > 23 || mi > 59) return -1
+  return h * 60 + mi
+}
+
+/** 某个时段（占 1 小时）已被多少单占用：窗口重叠即算（|a - b| < 60） */
+function bookingSlotUsed(activeBookings, time) {
+  const t = slotMinutes(time)
+  if (t < 0) return 0
+  return (activeBookings || []).filter((b) => {
+    const a = slotMinutes(b && b.time)
+    return a >= 0 && Math.abs(a - t) < BOOKING_WINDOW_MINUTES
+  }).length
+}
+
+/** 营业时段：08:00 - 21:00，每 30 分钟一档（与小程序 utils/util.js timeSlots() 一致） */
+function bookingTimeSlots() {
+  const arr = []
+  for (let h = 8; h <= 21; h++) {
+    arr.push(`${String(h).padStart(2, '0')}:00`)
+    if (h < 21) arr.push(`${String(h).padStart(2, '0')}:30`)
+  }
+  return arr
+}
+
+/** 某天各时段可约数（预约页置灰用） */
+function bookingSlotsInfo(bookings, date) {
+  const active = (bookings || []).filter(
+    (b) => b && b.date === date && (b.status === 'pending' || b.status === 'confirmed')
+  )
+  const slots = bookingTimeSlots().map((time) => {
+    const used = bookingSlotUsed(active, time)
+    const remain = Math.max(0, BOOKING_CAPACITY - used)
+    return { time, used, remain, full: remain <= 0 }
+  })
+  return { capacity: BOOKING_CAPACITY, windowMinutes: BOOKING_WINDOW_MINUTES, slots }
+}
+
+/**
+ * 预约号：新数据为 13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长（前缀换 JJ 即可当订单号）
+ * 老数据没有 no 时，用 _id 后 11 位补一个同长度的，避免界面出现 32 位长 id
+ */
+function bookingNoOf(b) {
+  if (b && b.no) return String(b.no)
+  const hex = String((b && (b.id || b._id)) || '')
+    .replace(/[^0-9a-zA-Z]/g, '')
+    .toUpperCase()
+  return 'YY' + hex.slice(-11).padStart(11, '0')
+}
+
 async function bookingCreate(payload, user) {
   const { serviceId, date, time, carNo, remark } = payload
   if (!serviceId || !date || !time) return fail(400, '请选择项目与时间')
+  // 到店日期必须存具体日期（YYYY-MM-DD），不再存「今天/明天/周X」文案（2026-12-28）
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return fail(400, '请选择到店日期')
+  if (slotMinutes(time) < 0) return fail(400, '请选择到店时段')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
 
@@ -1590,23 +1654,30 @@ async function bookingCreate(payload, user) {
   if (!svc || !svc.data || svc.data.deleted) return fail(404, '服务项目不存在')
   if (svc.data.status !== 'on') return fail(400, '该服务已下架，暂不可预约')
 
-  // 同一时段同一用户不允许重复预约（待确认与已确认都算占用时段）
-  const dup = await db
+  // 当天所有占用名额的预约（待确认 + 已确认；已取消释放）
+  const dayRes = await db
     .collection(C.BOOKINGS)
-    .where({ _openid: user._openid, date, time, status: _.in(['pending', 'confirmed']) })
-    .count()
-  if (dup.total > 0) return fail(409, '该时段你已有预约')
+    .where({ date: String(date), status: _.in(['pending', 'confirmed']) })
+    .limit(200)
+    .get()
 
-  // 容量控制：每时段最多 4 单（待确认与已确认都占名额）
-  const cnt = await db
-    .collection(C.BOOKINGS)
-    .where({ date, time, status: _.in(['pending', 'confirmed']) })
-    .count()
-  if (cnt.total >= 4) return fail(409, '该时段已约满，请换个时间')
+  // 同一时段同一用户不允许重复预约
+  const dup = (dayRes.data || []).some(
+    (b) => b._openid === user._openid && slotMinutes(b.time) === slotMinutes(time)
+  )
+  if (dup) return fail(409, '该时段你已有预约')
+
+  // 容量（2026-12-28）：同一小时窗口内最多 3 单（= 3 个工位），窗口重叠即占名额
+  // 例：8:30 一单、9:00 两单、9:30 一单 → 9:00 / 9:30 窗口内已满 3 单不可约；10:00 只与 9:30 重叠 1 单，还能约 2 单
+  if (bookingSlotUsed(dayRes.data || [], time) >= BOOKING_CAPACITY) {
+    return fail(409, '该时段已约满，请换个时间')
+  }
 
   const booking = {
     _openid: user._openid,
     userId: user._id,
+    // 预约号：13 位（YY + 8 位时间 + 3 位随机），与订单号 JJ… 等长，可直接把前缀换成 JJ 当订单号用
+    no: makeNo('YY'),
     serviceId,
     serviceName: svc.data.name,
     date,
@@ -1630,7 +1701,23 @@ async function bookingList(payload, user) {
     .orderBy('createdAt', 'desc')
     .limit(50)
     .get()
-  return ok(res.data)
+  return ok((res.data || []).map((b) => Object.assign({}, b, { no: bookingNoOf(b) })))
+}
+
+/**
+ * 某日期各预约时段可用情况（公开只读，预约页用来把「已约满」的时段置灰）
+ * 规则：每个预约占「开始后 1 小时」窗口，窗口内最多 3 单（= 3 个工位）；取消预约后名额释放
+ */
+async function bookingSlots(payload) {
+  const date = String((payload && payload.date) || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, '日期格式不正确')
+  const res = await db
+    .collection(C.BOOKINGS)
+    .where({ date, status: _.in(['pending', 'confirmed']) })
+    .limit(200)
+    .get()
+    .catch(() => ({ data: [] }))
+  return ok(Object.assign({ date }, bookingSlotsInfo(res.data || [], date)))
 }
 
 async function bookingCancel(payload, user) {
@@ -2298,6 +2385,7 @@ async function adminBookings(payload, user) {
     const u = umap[b.userId] || {}
     return Object.assign({}, b, {
       id: b._id,
+      no: bookingNoOf(b),
       phone: b.phone || u.phone || '',
       nickName: b.nickName || u.nickName || '',
       statusText: BOOKING_STATUS_TEXT[b.status] || '待确认',
@@ -3191,6 +3279,7 @@ const ROUTES = {
   'booking.create': auth(bookingCreate),
   'booking.list': auth(bookingList),
   'booking.cancel': auth(bookingCancel),
+  'booking.slots': bookingSlots,
   'queue.list': queueList,
   'queue.take': auth(queueTake),
   'balance.logs': auth(balanceLogs),
