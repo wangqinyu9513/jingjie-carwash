@@ -9,8 +9,6 @@
   bottom: 0;
   z-index: 999;
   height: 152rpx;
-  /* 自定义组件样式隔离：显式指定幼圆体（与 app.wxss 的 page 字体一致） */
-  font-family: "JYRound", "YouYuan", "幼圆", "Yuanti SC", "圆体-简", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
   background: #FFFFFF;
   box-sizing: border-box;
   padding: 0 20rpx calc(8rpx + env(safe-area-inset-bottom));
