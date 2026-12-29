@@ -73,7 +73,7 @@
 - 容器：`jj-mosquitto`（1883，账号密码认证，`max_connections 20` / `max_keepalive 120`）、`jj-gate-bridge`（50000，HTTP → MQTT + 日志）
 - 接口：`POST /api/door/open`（Header `X-Gate-Token`）、`GET /api/logs?limit=50`（token）、`GET /health`
 - MQTT 缺省约定：`jingjie/gate/<gate>/cmd` payload `{"cmd":"open","gate":"1","bay":"bay_1","reqId":"GO...","ts":...,"source":"scan|click|finish","userId":"u_xxx"}`；回执 `jingjie/gate/<gate>/ack` `{"reqId":"...","ok":true,"value"?}`（可选）
-- **RES value 参数（待设备侧确认）**：老板要求「MQTT 支持 RES 的 value 参数返回」——当前桥接 `server.py` 只把设备 `ack/status` 写日志，未把设备回执的 `value` 回传给云函数；待确认设备回执字段名（`value` 是门状态/结果码）后，在 `deploy/gate/bridge/server.py` 订阅 `+/ack` 时解析 `msg.get('value')` 并在 `/api/door/open` 响应中带回 `value`，云函数 `gateOpen/gateFinish` 存储到 `door_logs`
+- **RES value 参数（2026-12-28 已落地设备回执链路）**：科星 CX-6102E 执行指令后会在 `/croxnet/<MAC>/update` 带回 `res` 与继电器/开关量状态；桥接把 `reqId` 换成 6 位 `res` 码下发并匹配回执，`/api/door/open` 响应带 `ack` 与 `value`（设备回传的 A0x/B0x 状态），并写入 `door_logs`。云函数目前只用 `code===0 && published`，`value` 待后续写入云端 `door_logs`
 - 日志：`/opt/jingjie-gate/data/door_logs.jsonl`（一行一条 JSON，5MB 轮转）
 
 ---
@@ -99,26 +99,71 @@
 
 ---
 
-## 六、设备协议建议（设备端 topic / payload 未定，以下为建议方案）
+## 六、已落地设备协议：科星 CX-6102E（MQTT 对接版，2026-12-28 接入）
 
-> 桥接与设备之间的通道是 **MQTT 1883**（云函数 → 桥接是 HTTP 50000）；设备接入 `43.142.248.231:1883`，账号 `gate` / 密码单独发。
+> 桥接与设备之间的通道是 **MQTT 1883**（云函数 → 桥接是 HTTP 50000）；设备接入 `43.142.248.231:1883`，账号 `gate` / 密码见服务器 `/opt/jingjie-gate/.env` 与档案第〇章（**本文档不写明文**）。
+> 协议依据：厂商《科星 MQTT 协议文档（2025-09-01）》+《MQTT 对接网络参数配置软件 V2.1.1 说明》；设备侧用厂商 **MQTT对接网络参数配置软件（V3.0.7）** 配置。
 
-| 项 | 建议值 | 说明 |
+### 6.1 设备侧配置（V3.0.7 → 选中设备 → 参数设置）
+
+当前这一台：IP `192.168.0.18`（DHCP，可能变化，建议路由器里按 MAC 做静态分配）；MAC `00-90-B2-B9-05-08` → 设备 ID **`0090B2B90508`**。
+
+| 字段 | 填什么 | 说明 |
 |---|---|---|
-| 下发开门 | `jingjie/gate/1/cmd` | 保留现有缺省（每门独立 topic，设备只订阅自己门号），消息 `{"cmd":"open","gate":"1","reqId":"<唯一>","ts":1766...,"source":"scan\|click\|finish"}` |
-| 设备回执 | `jingjie/gate/1/ack` | `{"reqId":"<原样带回>","ok":true,"err":""}`，用于确认门已开（`ACK_TIMEOUT_SEC` 可改为 2~3 秒同步等回执） |
-| 设备状态 / 遗嘱 | `jingjie/gate/1/status` | 在线 `{"online":true}`；LWT 离线 `{"online":false}`；保留消息 retain=true 便于桥接启动即知在线 |
-| QoS / retain | cmd: QoS 1、retain false；status: QoS 1、retain true | cmd 不 retain，避免设备重连后误开历史门 |
-| 鉴权 | 每台设备独立账号（如 `door1`/`door2`/`door3`），ACL 只允许订阅自己的 `cmd`、发布自己的 `ack/status` | 现在是一个 `gate` 共用账号；设备定型后可拆 |
-| 幂等 | 设备按 `reqId` 去重（5 分钟内重复不重复动作） | 网络重发时避免连开两次 |
-| 开/关门时序 | 设备收到 `cmd:open` 后开门，30 秒后自动下落关门 | 与前端提示「门开后 30 秒自动下落」一致；门禁板固件需内置 30 秒自动关门（或由桥接补一条 `cmd:close` 定时指令，二选一） |
+| 工作模式 | 自建 MQTT 服务器对接 | 不要选「连接科星云服务器」 |
+| IP 获取方式 | DHCP | 在门店路由器里给该 MAC 绑定固定 IP，避免后期 IP 变化 |
+| 服务器 IP | `43.142.248.231` | 按 IP 直连，不依赖域名 |
+| 端口 | `1883` | Mosquitto 监听端口 |
+| 是否启用 DNS | 不勾选 | 用 IP 连接不需要 DNS |
+| MQTT 参数配置·是否配置 | 勾选 | |
+| 用户名 | `gate` | 与服务器 `.env` 的 `MQTT_USER` 一致 |
+| 密码 | 服务器 `/opt/jingjie-gate/.env` 的 `MQTT_PASS` | 与云函数环境变量无关；不在仓库留明文 |
+| 发布主题（设备 → 云） | `/croxnet/0090B2B90508/update` | 设备上报状态 / 回执 |
+| 订阅主题（云 → 设备） | `/croxnet/0090B2B90508/set` | 设备收开门指令 |
+| 设备 ID | `0090B2B90508` | 12 位 MAC，大写，不要横线 |
+| QoS / Retain | QoS 1（软件只有 0/1 时选 1）；Retain 不勾 | 不 retain，避免设备重连后重放旧开门指令 |
+| 心跳 | 30 S | |
 
-如果设备端支持的是其它形式（如 `cmd/open`、Modbus 网关、HTTP 回调），只需改 `deploy/gate/bridge/server.py` 的 `publish_open` 与解析，不影响小程序端。
+配完点「配置」，再点「读取参数」「读取 MQTT 参数」逐项核对。
+
+### 6.2 报文（厂商协议）
+
+| 方向 | Topic | Payload | 说明 |
+|---|---|---|---|
+| 云 → 设备（开门） | `/croxnet/<MAC>/set` | `{"A01":"911000","res":"100123"}` | `A01`/`A02` = 第 1/2 路继电器；`9CDDDD` = 点动（毫秒），C 固定 1，DDDD 为 4 位毫秒：`911000` = 点动 1000ms；`res` 为 6 位数字码，设备执行成功原样带回 |
+| 设备 → 云（状态/回执） | `/croxnet/<MAC>/update` | `{"A01":0,"A02":0,"B01":0,"B02":0,"res":"100123"}` | `AXX` 继电器状态 0 断开 / 1 导通；`BXX` 开关量输入 0 未触发 / 1 触发；`res` 回显 |
+| 云 → 设备（读状态） | `/croxnet/<MAC>/set` | `{"readall":0,"res":"100123"}` | 也可 `{"readsta":0,...}`；排查用 |
+
+**为什么用点动不用通断**：`A01:110000` 是常闭保持（继电器一直吸合），开门锁应给 1 秒左右脉冲（点动 `9CDDDD`），由门禁/电锁自己完成开门与回位；脉冲时长由 `.env` 的 `PULSE_MS` 控制（100~9999 毫秒）。
+
+### 6.3 桥接如何把门映射到继电器（`DEVICE_MAP`）
+
+服务器 `/opt/jingjie-gate/.env` 增加：
+
+```ini
+DEVICE_MAP=1=0090B2B90508:A01,2=0090B2B90508:A02
+PULSE_MS=1000
+```
+
+- `gate=MAC:relay`，逗号分隔；`gate` 对应 `bays.gateId`（`1/2/3`）。CX-6102E 只有 2 路继电器（A01/A02），**一台只能带 2 个门**；门 3 需要第二台控制器（或换 4 路继电器型号）。
+- 配了 `DEVICE_MAP` 的门走 `/croxnet/<MAC>/set` 点动报文；**没配的门仍走旧协议** `jingjie/gate/<gate>/cmd`（行为不变，便于灰度）。
+- 桥接把 `reqId` 换成 6 位 `res` 码下发；收到 `update` 里同码即视为设备已执行，写 `door_logs` 的 `ack`（`value` = 继电器/开关量状态），并更新 `/health` 的 `devices[]`（`online / lastSeen / relays / di`）。
+- `ACK_TIMEOUT_SEC` 设 2~3 时，`/api/door/open` 同步等设备回执并带回 `value`；默认 0（不等，避免设备离线时每次开门请求多等）。
+
+### 6.4 联调排查
+
+| 目的 | 做法 |
+|---|---|
+| 电脑直连 Broker 看设备上报 | `python deploy/gate/tools/mqtt_probe.py --password <MQTT_PASS> --listen 15` |
+| 电脑下发一次点动（门会动作） | 同上加 `--send`（`--relay A02` 换第二路，`--pulse-ms 500` 改脉宽） |
+| 看桥接与设备在线 | `curl http://43.142.248.231:50000/health` 看 `mqttConnected` 与 `devices[].online` |
+| 协议逻辑自测（不需要设备） | `python deploy/gate/tools/test_bridge_protocol.py` |
+| 设备没回显的排查顺序 | ① 配置软件「读取 MQTT 参数」逐项核对 → ② 设备能否出公网到 `43.142.248.231:1883`（门店路由器出站）→ ③ 主题是否手打错（MAC 大写 12 位）→ ④ Broker 是否收到连接（`docker logs jj-mosquitto`） |
 
 ---
 
 ## 七、安全说明（1883 公网开放的加固）
 
-- 1883 目前 `0.0.0.0/0`：因为设备出口 IP 还没定。**设备出口 IP 固定后，建议把防火墙 1883 的来源改成设备出口 IP / 门店宽带 IP**。
+- 1883 目前 `0.0.0.0/0`：因为设备出口 IP 还没定。**设备出口 IP 固定后，建议把防火墙 1883 的来源改成设备出口 IP / 门店宽带 IP**（门店是动态宽带时至少记录当前出口 IP，变化时再改）。
 - 已做：账号密码（随机 24 位）、`allow_anonymous false`、关闭持久化、`max_connections 20` / `max_keepalive 120`（防连接耗尽）；容器非 root 运行；SSH 22/15122 仅放用户 IP。
 - 建议后续：① 设备支持时改 8883 + TLS（或双向证书）；② 云函数出口不固定，50000 保持 token 鉴权，必要时套腾讯云 API 网关；③ 定期 `docker compose pull && up -d` 更新镜像；④ 服务器改用 SSH 密钥登录并关闭密码登录（当前 `PasswordAuthentication yes`，仅已限源 IP）。
