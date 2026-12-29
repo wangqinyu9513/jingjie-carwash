@@ -1462,6 +1462,28 @@ async function main() {
   const bkEmpty = await api.main({ action: 'booking.create', payload: { items: [], date: '2027-02-10', time: '12:00' } })
   assert(bkEmpty.code === 400, '未添加任何服务项目被拒（400）', bkEmpty.code + ' ' + bkEmpty.message)
 
+  section('【22】人工服务订单：店员可在管理端代完成（用户到店后由门店开门/核销）')
+  seed()
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 100, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const manualOrder = await api.main({ action: 'order.create', payload: { serviceId: 'svc_manual_basic', bayId: 'bay_1', carNo: '苏A12345', payMethod: 'balance' } })
+  assert(manualOrder.code === 0 && manualOrder.data.status === 'paid' && !manualOrder.data.gateBilling, '人工服务下单成功：paid 待开始、非自助单（gateBilling 空）', JSON.stringify(manualOrder.data && { status: manualOrder.data.status, gateBilling: manualOrder.data.gateBilling }))
+  // 用户不能自己扫码开人工服务单的门
+  const selfScan = await api.main({ action: 'gate.scan', payload: { bayId: 'bay_1' } })
+  assert(selfScan.data.canOpen === false && selfScan.data.reason === 'not_gate', '人工服务订单不能自己扫码开门（reason=not_gate）', JSON.stringify(selfScan.data))
+  // 别的普通用户不能代完成
+  currentOpenid = 'oid_other'
+  const otherFinish = await api.main({ action: 'order.finish', payload: { orderId: manualOrder.data._id } })
+  assert(otherFinish.code === 403, '普通用户不能完成别人的订单（403）', otherFinish.code)
+  // 店员可在管理端代完成（人工服务：到店后由门店核销）
+  currentOpenid = 'oid_staff'
+  const staffFinish = await api.main({ action: 'order.finish', payload: { orderId: manualOrder.data._id } })
+  assert(staffFinish.code === 0 && staffFinish.data.status === 'done', '店员可在管理端代完成人工服务订单（order.finish 放行 staff）', JSON.stringify(staffFinish))
+  assert(coll('orders').get(manualOrder.data._id).status === 'done' && coll('bays').get('bay_1').status === 'idle', '代完成后订单 done、工位释放')
+  const finishAudit = auditRows().filter((r) => r.action === 'order.finish')
+  assert(finishAudit.length >= 1, '店员代完成写审计 order.finish', finishAudit.length)
+  currentOpenid = 'oid_user'
+
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)
   if (failures.length) {

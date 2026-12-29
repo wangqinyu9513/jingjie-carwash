@@ -626,7 +626,9 @@ async function orderFinish(payload, user) {
   const { orderId } = payload
   const res = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '订单不存在')
-  if (res.data._openid !== user._openid) return fail(403, '无权操作该订单')
+  // 本人可完成自己的订单；店员/店主可在管理端代完成（如门店人工服务单：用户到店后由店员收款/核销）
+  const isStaff = user.role === 'owner' || user.role === 'staff'
+  if (res.data._openid !== user._openid && !isStaff) return fail(403, '无权操作该订单')
   // 统一流程：扫码/点工位开的洗车单（gateBilling）只能走 gate.finish（开回原门 + 汇总结算）
   if (res.data.gateBilling && res.data.status === 'in_progress') {
     return fail(409, '自助洗车订单请在洗车页点「结束洗车」完成结算（会先开回原门）')
@@ -639,6 +641,9 @@ async function orderFinish(payload, user) {
     .collection(C.BAYS)
     .where({ orderId })
     .update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
+  if (isStaff && res.data._openid !== user._openid) {
+    await audit(user, 'order.finish', `店员完成订单 ${orderId}（${res.data.serviceName || ''}）`).catch(() => {})
+  }
   return ok({ orderId, status: 'done' })
 }
 
