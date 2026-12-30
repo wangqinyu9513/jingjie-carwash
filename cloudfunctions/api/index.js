@@ -1367,7 +1367,7 @@ async function gateOpen(payload, user) {
         ok: false, error: errMsg, time: t, ...gateAuditFields(bridge),
       },
     })
-    return fail(502, gateBridgeFailMsg(bridge))
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   const resp = {
@@ -1536,7 +1536,7 @@ async function gateFinish(payload, user) {
         },
       })
       .catch(() => {})
-    return fail(502, gateBridgeFailMsg(bridge))
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   // 结算：只扣本次新增（超时费 + 附加服务）；起步价开门时已扣
@@ -3540,7 +3540,8 @@ async function adminBayOpen(payload, user) {
     source: 'admin',
     userId: user._id,
   })
-  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+  // 与用户开门同一套判定：新桥接要求设备执行回执 ack===true，未接控制器（503）/设备未响应不算成功
+  const opened = gateBridgeConfirmed(bridge)
 
   if (!opened) {
     const errMsg = (bridge && bridge.msg) || '下发失败'
@@ -3550,10 +3551,11 @@ async function adminBayOpen(payload, user) {
         data: {
           _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
           userId: user._id, bayId, gateId, reqId, ok: false, error: errMsg, time: t,
+          ...gateAuditFields(bridge),
         },
       })
       .catch(() => {})
-    return fail(502, '开门指令发送失败，请稍后重试')
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   await db.collection(C.BAYS).doc(bayId).update({ data: { lastManualOpenAt: t, lastManualOpenBy: user._id } })
@@ -3564,10 +3566,15 @@ async function adminBayOpen(payload, user) {
         _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
         userId: user._id, bayId, gateId, reqId, ok: true, timeFee: 0,
         topic: (bridge && bridge.topic) || '', time: t,
+        ...gateAuditFields(bridge),
       },
     })
   await audit(user, 'bay.open', `${bay.name} 手动开门（不计费，门号 ${gateId}）`)
-  return ok({ bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true })
+  return ok({
+    bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true,
+    deviceAck: bridge && bridge.ack !== undefined ? bridge.ack : null,
+    doorConfirmed: !!(bridge && bridge.doorOpened === true),
+  })
 }
 
 /* ---------- 排号 ---------- */
@@ -4367,7 +4374,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.4', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261230.5', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

@@ -1455,7 +1455,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.4' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261230.5' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
