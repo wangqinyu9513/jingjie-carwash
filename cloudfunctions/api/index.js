@@ -2101,24 +2101,52 @@ function isDateInBookingBlock(date, block) {
 }
 
 /**
+ * 某日期某预约时段的结束时刻（毫秒，北京时间）：
+ * 如 2026-12-31 08:00 段（08:00-12:00）→ 2026-12-31 12:00:00（+08:00）。
+ */
+function bookingSlotEndAt(date, time) {
+  const start = slotMinutes(time)
+  const ds = dayStart(date)
+  if (start < 0 || !ds) return 0
+  return ds + (start + 240) * 60000
+}
+
+/**
+ * 时段是否已过（2026-12-31）：时段结束时刻 <= 当前时刻 → 已过，不可再预约。
+ * 例：21:00 时当天 08:00-12:00 / 12:00-16:00 / 16:00-20:00 全部已过；
+ * 10:00 时当天 08:00-12:00 仍在进行中（12:00 结束），仍可预约。
+ */
+function isBookingSlotPast(date, time, nowTs) {
+  const end = bookingSlotEndAt(date, time)
+  if (!end) return false
+  const ts = nowTs == null ? now() : Number(nowTs)
+  return end <= ts
+}
+
+/**
  * 某时段是否已被占用（置灰）：
  *   同一日期同一时段，只要有一单「门店已确认 / 进行中」就不可再约；
  *   已完成（done）不再占用——订单在时段内结束后时段立刻释放，其他用户可继续预约（2026-12-31）；
  *   待确认（pending）不占名额；取消类不占。
+ *   时段结束时间已过（past）同样置灰不可约（2026-12-31）。
  * 门店设置了「禁止预约」日期范围时，该范围内全部时段置灰。
  */
-function bookingSlotsInfo(bookings, date, block) {
+function bookingSlotsInfo(bookings, date, block, nowTs) {
   const rows = bookings || []
   const blocked = isDateInBookingBlock(date, block)
+  const ts = nowTs == null ? now() : Number(nowTs)
   const slots = BOOKING_TIME_SLOTS.map((time) => {
+    const past = isBookingSlotPast(date, time, ts)
     const taken = blocked || rows.some((b) => {
       if (!b || b.date !== date) return false
       if (['confirmed', 'serving'].indexOf(b.status) < 0) return false
       return normalizeBookingSlot(b.time) === time
     })
-    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: taken ? 0 : 1, full: taken }
+    const full = !!(taken || past)
+    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: full ? 0 : 1, full, past }
   })
-  return { capacity: 1, blocked, slots }
+  const dayPast = slots.every((s) => s.past)
+  return { capacity: 1, blocked, dayPast, slots }
 }
 
 function bookingNoOf(b) {
@@ -2171,6 +2199,11 @@ async function bookingCreate(payload, user) {
   const serviceName = list.map((x) => (x.qty > 1 ? `${x.name}×${x.qty}` : x.name)).join(' + ')
   // 预约分类：取第一个项目的分类（管理端「完成」弹层按分类展示该分类全部服务）
   const category = list[0].category || 'car'
+
+  // 已过时段不可预约（2026-12-31）：该时段结束时间已过（如晚上 21 点约今天上午的时段）
+  if (isBookingSlotPast(String(date), String(time), now())) {
+    return fail(409, '该预约时段已过，请选择其他时间')
+  }
 
   // 当天预约（2026-12-30：固定 3 个时段，同一日期同一时段门店已确认后不可再约）
   const dayRes = await db
@@ -2242,7 +2275,8 @@ async function bookingSlots(payload) {
     .get()
     .catch(() => ({ data: [] }))
   const block = await getBookingBlock()
-  return ok(Object.assign({ date, block }, bookingSlotsInfo(res.data || [], date, block)))
+  const t = now()
+  return ok(Object.assign({ date, block, today: dayKey(t) }, bookingSlotsInfo(res.data || [], date, block, t)))
 }
 
 /** 管理端设置「禁止预约」日期范围：最长 7 天；已有有效范围时必须先恢复预约才能重新设置 */
@@ -4664,7 +4698,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261231.2', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261231.3', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

@@ -432,3 +432,23 @@
   font-size: 23rpx;
   line-height: 1.5;
 }
+
+/* 已过时段置灰（2026-12-31）：时段结束时间已过 / 今天全部时段结束 */
+.date.is-ended { opacity: 0.55; }
+.date__sub.is-ended { color: #98A49C; }
+.bk-past-tip {
+  margin: 12rpx 0 4rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: #F4F6F4;
+  border: 2rpx solid #DDE3DE;
+  color: #6B776F;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+.slot.is-past {
+  background: rgba(31, 42, 34, 0.03);
+  border-color: #D5DBD6;
+  color: #C5CCC7;
+  text-decoration: none;
+}

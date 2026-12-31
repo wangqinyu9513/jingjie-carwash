@@ -8,6 +8,21 @@ const CATEGORIES = [
   { key: 'other', label: '其他服务' },
 ]
 
+/** 某日期某时段结束时刻（毫秒，北京时间）：08:00 段 → 当天 12:00；无效返回 0 */
+function slotEndAt(date, time) {
+  const ds = util.dayStart(date)
+  const hit = util.BOOKING_SLOTS.find((x) => x.time === time)
+  if (!ds || !hit) return 0
+  const start = Number(hit.time.slice(0, 2)) * 60 + Number(hit.time.slice(3, 5))
+  return ds + (start + 240) * 60000
+}
+
+/** 时段是否已过（2026-12-31）：时段结束时刻 <= 当前时刻，与云端 booking.slots 同规则 */
+function slotPast(date, time) {
+  const end = slotEndAt(date, time)
+  return !!end && end <= Date.now()
+}
+
 Page({
   data: {
     categories: CATEGORIES,
@@ -31,6 +46,9 @@ Page({
     blocked: false,
     block: null,
     blockText: '',
+    // 已过时段（2026-12-31）：dayPast=选中日期当天全部时段已结束；today=今天日期键
+    dayPast: false,
+    today: '',
     plates: [],
     carNo: '',
     remark: '',
@@ -175,28 +193,40 @@ Page({
   async loadSlots(dateValue) {
     const base = util.BOOKING_SLOTS.map((x) => x.time)
     const remainMap = {}
+    const pastMap = {}
     let block = null
     let blockedDate = false
+    let dayPast = false
+    let today = util.formatDate(Date.now())
     try {
       const r = await db.bookingSlots(dateValue)
       block = (r && r.block) || null
       blockedDate = !!(r && r.blocked)
+      if (r && r.today) today = r.today
+      if (r && r.dayPast != null) dayPast = !!r.dayPast
       ;((r && r.slots) || []).forEach((s) => {
         remainMap[s.time] = Number(s.remain) || 0
+        if (s.past) pastMap[s.time] = true
       })
     } catch (e) {
-      // 忽略：走默认全部可约
+      // 忽略：走本地时间兜底 + 默认全部可约
     }
     if (!blockedDate && block && dateValue >= block.start && dateValue <= block.end) blockedDate = true
+    // 已过时段置灰：优先用接口 past；旧版云函数未返回时按当前时间本地兜底（防止约到已过去的时间）
     const slots = base.map((time) => {
+      const past = blockedDate ? false : (pastMap[time] === true || slotPast(dateValue, time))
       const remain = blockedDate ? 0 : (remainMap[time] == null ? 1 : remainMap[time])
+      const full = blockedDate || past || remain <= 0
       const hit = util.BOOKING_SLOTS.find((x) => x.time === time)
-      return { time, label: (hit && hit.label) || time, remain, full: remain <= 0 }
+      return { time, label: (hit && hit.label) || time, remain: full ? 0 : remain, full, past }
     })
-    // 日期条上同步标出被禁止预约的日期，让用户提前看到范围
+    if (!blockedDate) dayPast = dayPast || slots.every((s) => s.past)
+    else dayPast = false
+    // 日期条上同步标出被禁止预约 / 已结束（今天且当天时段全部结束、或比今天更早）的日期
     const days = (this.data.days || []).map((d) =>
       Object.assign({}, d, {
         blocked: !!(block && d.value >= block.start && d.value <= block.end),
+        ended: d.value < today || (d.value === today && dateValue === today && dayPast),
       })
     )
     const cur = this.data.timeValue
@@ -213,6 +243,8 @@ Page({
         block,
         blocked: blockedDate,
         blockText: block ? `${block.start} 至 ${block.end}` : '',
+        dayPast,
+        today,
       },
       () => this.refreshSubmitState()
     )
@@ -314,7 +346,11 @@ Page({
       util.toast('该日期暂停预约，请选择其他日期')
       return
     }
-    const { value, full } = e.currentTarget.dataset
+    const { value, full, past } = e.currentTarget.dataset
+    if (past === true || past === 'true') {
+      util.toast('该时段已过，请选择其他时间')
+      return
+    }
     if (full === true || full === 'true') {
       util.toast('该时段已被占用，请换个时间')
       return

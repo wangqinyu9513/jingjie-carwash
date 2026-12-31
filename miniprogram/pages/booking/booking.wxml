@@ -69,19 +69,22 @@
         </view>
         <scroll-view scroll-x class="date-scroll" enable-flex>
           <view
-            class="date {{dateValue === item.value ? 'is-active' : ''}} {{item.blocked ? 'is-blocked' : ''}}"
+            class="date {{dateValue === item.value ? 'is-active' : ''}} {{item.blocked ? 'is-blocked' : ''}} {{item.ended ? 'is-ended' : ''}}"
             wx:for="{{days}}"
             wx:key="value"
             data-value="{{item.value}}"
             bindtap="onDate"
           >
             <view class="date__label">{{item.label}}</view>
-            <view class="date__sub {{item.blocked ? 'is-blocked' : ''}}">{{item.blocked ? '暂停预约' : item.sub}}</view>
+            <view class="date__sub {{item.blocked ? 'is-blocked' : ''}} {{item.ended ? 'is-ended' : ''}}">{{item.blocked ? '暂停预约' : (item.ended ? '已结束' : item.sub)}}</view>
           </view>
         </scroll-view>
 
         <view class="bk-blocked-tip" wx:if="{{blocked}}">
           门店已暂停预约（{{blockText}}），请选择其他日期
+        </view>
+        <view class="bk-past-tip" wx:if="{{dayPast && !blocked}}">
+          今天可预约时段已结束，请选择明天及以后日期
         </view>
 
         <view class="section-head">
@@ -90,15 +93,16 @@
         </view>
         <view class="slot-grid">
           <view
-            class="slot {{timeValue === item.time ? 'is-active' : ''}} {{item.full ? 'is-full' : ''}}"
+            class="slot {{timeValue === item.time ? 'is-active' : ''}} {{item.full ? 'is-full' : ''}} {{item.past ? 'is-past' : ''}}"
             wx:for="{{slots}}"
             wx:key="time"
             data-value="{{item.time}}"
             data-full="{{item.full}}"
+            data-past="{{item.past}}"
             bindtap="onTime"
           >{{item.label || item.time}}</view>
         </view>
-        <view class="t-tiny slot-tip">灰色时段已被占用或门店暂停预约；订单完成后自动释放，可继续预约</view>
+        <view class="t-tiny slot-tip">灰色时段已被占用、已过或门店暂停预约；订单完成后自动释放，可继续预约</view>
 
         <view class="section-head">
           <text class="section-title">选择车牌</text>

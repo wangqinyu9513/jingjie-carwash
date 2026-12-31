@@ -1540,7 +1540,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261231.2' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261231.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1800,6 +1800,45 @@ async function main() {
   const bkAgain = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
   assert(bkAgain.code === 0 && !!bkAgain.data._id, '释放后其他用户可预约同一日期同一时段', bkAgain.code + ' ' + bkAgain.message)
   currentOpenid = 'oid_staff'
+
+  // ========== 【26】已过预约时段置灰与拦截（2026-12-31） ==========
+  section('【26】已过预约时段置灰与拦截（当天已结束时段 / 历史日期不可预约）')
+  // 固定「北京时间 2026-12-31 21:00」（UTC 13:00）：当天三个时段全部已过
+  const realNow26 = Date.now
+  const bjTs = (y, m, d, h, mi) => Date.UTC(y, m - 1, d, h - 8, mi, 0)
+  Date.now = () => bjTs(2026, 12, 31, 21, 0)
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  coll('users').set('u_off', Object.assign({}, coll('users').get('u_off'), { phone: '13800005555' }))
+  currentOpenid = 'oid_off'
+  const slNightToday = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  assert(slNightToday.code === 0 && slNightToday.data.today === '2026-12-31' && slNightToday.data.dayPast === true, '21:00 查询今天：返回 today=2026-12-31 且 dayPast=true', JSON.stringify(slNightToday.data).slice(0, 200))
+  assert(slNightToday.data.slots.every((x) => x.past === true && x.full === true && x.remain === 0 && x.used === 0), '21:00 时今天 3 个时段全部 past=true、full=true、remain=0', JSON.stringify(slNightToday.data.slots))
+  const bkNightToday = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkNightToday.code === 409 && /已过/.test(bkNightToday.message || ''), '21:00 提交今天 08:00-12:00 被拒（409 已过）', bkNightToday.code + ' ' + bkNightToday.message)
+  const bkYesterday = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '16:00' } })
+  assert(bkYesterday.code === 409 && /已过/.test(bkYesterday.message || ''), '提交历史日期（昨天 16:00）被拒（409 已过）', bkYesterday.code + ' ' + bkYesterday.message)
+  const slTomorrow = await api.main({ action: 'booking.slots', payload: { date: '2027-01-01' } })
+  assert(slTomorrow.code === 0 && slTomorrow.data.dayPast === false && slTomorrow.data.slots.every((x) => x.past === false), '明天各时段不受影响（past=false）', JSON.stringify(slTomorrow.data).slice(0, 200))
+
+  // 北京时间 2026-12-31 12:00 整：08:00-12:00 时段刚结束 → 已过；12:00-16:00 / 16:00-20:00 仍可约
+  Date.now = () => bjTs(2026, 12, 31, 12, 0)
+  const slNoon = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  const noonPast = {}
+  slNoon.data.slots.forEach((x) => { noonPast[x.time] = x.past })
+  assert(slNoon.code === 0 && noonPast['08:00'] === true && noonPast['12:00'] === false && noonPast['16:00'] === false && slNoon.data.dayPast === false, '12:00 整：今天 08:00-12:00 已过置灰，12:00 / 16:00 段仍可约', JSON.stringify(slNoon.data.slots))
+  const bkNoonPast = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkNoonPast.code === 409 && /已过/.test(bkNoonPast.message || ''), '12:00 后不能再约当天 08:00-12:00 时段', bkNoonPast.code + ' ' + bkNoonPast.message)
+
+  // 北京时间 2026-12-31 09:00：08:00-12:00 仍在进行中（12:00 结束）→ 可约；当天可正常提交
+  Date.now = () => bjTs(2026, 12, 31, 9, 0)
+  const slMorning = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  assert(slMorning.code === 0 && slMorning.data.slots.every((x) => x.past === false) && slMorning.data.dayPast === false, '09:00 时今天 08:00-12:00 仍在进行中，三个时段均可约', JSON.stringify(slMorning.data.slots))
+  currentOpenid = 'oid_off'
+  const bkMorning = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkMorning.code === 0 && !!bkMorning.data._id, '09:00 可正常预约当天 08:00-12:00 时段', bkMorning.code + ' ' + bkMorning.message)
+  if (bkMorning.code === 0) coll('bookings').delete(bkMorning.data._id)
+  currentOpenid = 'oid_staff'
+  Date.now = realNow26
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

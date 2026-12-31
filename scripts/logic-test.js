@@ -1181,7 +1181,51 @@ store.reset()
   store.adminBookingBlockClear()
   expectThrow(() => store.adminBookingBlockClear(), 'BOOKING_BLOCK_NOT_FOUND', '没有禁止范围时恢复预约被拒')
 }
-store.reset()
+
+/* ---------- 4.x 已过预约时段：置灰 + 提交拦截（2026-12-31） ---------- */
+{
+  const realNowPast = Date.now
+  const bjTs = (y, m, d, h, mi) => Date.UTC(y, m - 1, d, h - 8, mi, 0)
+  // 北京时间 2026-12-31 21:00：今天三个时段全部已过
+  Date.now = () => bjTs(2026, 12, 31, 21, 0)
+  const slNight = store.bookingSlots('2026-12-31')
+  assertEqual(slNight.today, '2026-12-31', 'bookingSlots 返回 today=2026-12-31')
+  assertEqual(slNight.dayPast, true, '21:00 时今天全部时段已过（dayPast=true）')
+  assert(slNight.slots.every((x) => x.past === true && x.full === true && x.remain === 0), '21:00 时今天 3 个时段全部 past/full/remain=0', JSON.stringify(slNight.slots))
+  expectThrow(
+    () => store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2026-12-31', time: '08:00' }),
+    'SLOT_PAST',
+    '21:00 提交今天 08:00-12:00 被拒（SLOT_PAST）'
+  )
+  expectThrow(
+    () => store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2026-12-30', time: '16:00' }),
+    'SLOT_PAST',
+    '提交昨天时段被拒（SLOT_PAST）'
+  )
+  const slTomorrow = store.bookingSlots('2027-01-01')
+  assert(slTomorrow.dayPast === false && slTomorrow.slots.every((x) => x.past === false), '明天各时段不受影响（past=false）', JSON.stringify(slTomorrow.slots))
+
+  // 北京时间 2026-12-31 12:00 整：08:00-12:00 刚结束 → 已过；12:00 / 16:00 可约
+  Date.now = () => bjTs(2026, 12, 31, 12, 0)
+  const slNoon = store.bookingSlots('2026-12-31')
+  const noonPast = {}
+  slNoon.slots.forEach((x) => { noonPast[x.time] = x.past })
+  assert(noonPast['08:00'] === true && noonPast['12:00'] === false && noonPast['16:00'] === false && slNoon.dayPast === false, '12:00 整：今天 08:00-12:00 已过置灰，12:00 / 16:00 段仍可约', JSON.stringify(slNoon.slots))
+  expectThrow(
+    () => store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2026-12-31', time: '08:00' }),
+    'SLOT_PAST',
+    '12:00 后不能再约当天 08:00-12:00 时段'
+  )
+
+  // 北京时间 2026-12-31 09:00：08:00-12:00 仍在进行中 → 可约
+  Date.now = () => bjTs(2026, 12, 31, 9, 0)
+  const slMorning = store.bookingSlots('2026-12-31')
+  assert(slMorning.slots.every((x) => x.past === false) && slMorning.dayPast === false, '09:00 时今天 08:00-12:00 仍在进行中，三个时段均可约', JSON.stringify(slMorning.slots))
+  const bkMorning = store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2026-12-31', time: '08:00' })
+  assert(!!bkMorning.id, '09:00 可正常预约当天 08:00-12:00 时段')
+  Date.now = realNowPast
+  store.reset()
+}
 
 /* ------------------ 5. 汇总 ------------------ */
 console.log('\n' + '='.repeat(52))

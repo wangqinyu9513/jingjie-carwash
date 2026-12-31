@@ -1728,30 +1728,51 @@ function parseDayKey(s) {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
 }
 
+/** 某日期某时段的结束时刻（毫秒，北京时间）：08:00 段 → 当天 12:00；无效返回 0 */
+function bookingSlotEndAt(date, time) {
+  const start = slotMinutes(time)
+  const ds = parseDayKey(date)
+  if (start < 0 || !ds) return 0
+  return ds - 8 * 3600000 + (start + 240) * 60000
+}
+
+/** 时段是否已过（2026-12-31）：时段结束时刻 <= 当前时刻 → 已过，不可再预约（与云端同规则） */
+function isBookingSlotPast(date, time, nowTs) {
+  const end = bookingSlotEndAt(date, time)
+  if (!end) return false
+  const ts = nowTs == null ? now() : Number(nowTs)
+  return end <= ts
+}
+
 /**
  * 某日期各时段占用（2026-12-31）：固定 3 个时段；
  * 同一日期同一时段「门店已确认 / 进行中」置灰不可约（pending 不占）；
- * 已完成（done）后释放时段，取消也释放；门店设置禁止预约的日期范围整体置灰。
+ * 已完成（done）后释放时段，取消也释放；门店设置禁止预约的日期范围整体置灰；
+ * 时段结束时间已过（past）同样置灰不可约。
  */
-function bookingSlotsInfo(bookings, date, block) {
+function bookingSlotsInfo(bookings, date, block, nowTs) {
   const rows = bookings || []
   const blocked = isDateInBookingBlock(date, block)
+  const ts = nowTs == null ? now() : Number(nowTs)
   const slots = BOOKING_TIME_SLOTS.map((time) => {
+    const past = isBookingSlotPast(date, time, ts)
     const taken = blocked || rows.some((b) => {
       if (!b || b.date !== date) return false
       if (['confirmed', 'serving'].indexOf(b.status) < 0) return false
       return normalizeBookingSlot(b.time) === time
     })
-    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: taken ? 0 : 1, full: taken }
+    const full = !!(taken || past)
+    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: full ? 0 : 1, full, past }
   })
-  return { capacity: 1, blocked, slots }
+  const dayPast = slots.every((s) => s.past)
+  return { capacity: 1, blocked, dayPast, slots }
 }
 
 /** 某日期预约时段可用表（与云端 booking.slots 同构） */
 function bookingSlots(date) {
   const db = read()
   const block = getBookingBlock(db)
-  return clone(Object.assign({ date, block }, bookingSlotsInfo(db.bookings || [], date, block)))
+  return clone(Object.assign({ date, block, today: dayKeyToday() }, bookingSlotsInfo(db.bookings || [], date, block)))
 }
 
 /** 设置禁止预约日期范围（管理端）：已有有效范围时必须先恢复预约 */
@@ -1832,6 +1853,10 @@ function createBooking(p) {
   const block = getBookingBlock(db)
   if (isDateInBookingBlock(String(p.date), block)) {
     fail('DATE_BLOCKED', `该日期（${block.start} 至 ${block.end}）暂停预约，请选择其他日期`)
+  }
+  // 已过时段不可预约（2026-12-31）：时段结束时间已过
+  if (isBookingSlotPast(String(p.date), String(p.time), now())) {
+    fail('SLOT_PAST', '该预约时段已过，请选择其他时间')
   }
 
   // 同一日期同一时段的预约
