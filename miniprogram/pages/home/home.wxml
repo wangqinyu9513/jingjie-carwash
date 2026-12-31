@@ -3,7 +3,6 @@
   <!-- ============ hero：品牌头图（塔塔车 LOGO，整块可见，点击进「门店信息」） ============ -->
   <view class="hv" bindtap="goShopInfo">
     <image class="hv__bg" src="/images/home-hero-tata.jpg" mode="aspectFill"></image>
-
   </view>
 
   <!-- 滚动公告条：hero 下方独立胶囊（文案由店主在「门店信息 → 首页滚动公告」维护） -->
