@@ -38,7 +38,7 @@ const COLLECTIONS = [
 ]
 
 const SHOP = {
-  name: '净界自助洗车',
+  name: '塔塔车',
   branch: '城东旗舰店',
   address: '请在此填写门店真实地址',
   hours: '08:00 - 21:00',
@@ -155,7 +155,7 @@ const MESSAGES = [
     _id: 'msg_welcome',
     scope: 'all',
     type: 'notice',
-    title: '欢迎使用净界自助洗车',
+    title: '欢迎使用塔塔车',
     content: '绑定车牌后可一键开门、下单。储值充值享赠送，自助洗车低至 12 元。',
     time: Date.now(),
     read: false,

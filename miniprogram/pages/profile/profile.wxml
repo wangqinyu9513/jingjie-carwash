@@ -9,7 +9,7 @@
         <text wx:else>{{avatarText}}</text>
       </view>
       <view class="flex1">
-        <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '净界会员') : '未登录'}}</view>
+        <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '塔塔车会员') : '未登录'}}</view>
         <view class="profile-head__sub" wx:if="{{isLoggedIn}}">
           {{user.carNo ? user.carNo : '未绑定车牌'}}
         </view>
@@ -110,5 +110,5 @@
 
   <view class="btn-ghost logout" wx:if="{{isLoggedIn}}" bindtap="onLogout">退出登录</view>
 
-  <view class="t-tiny version">净界自助洗车 v1.0.0 · {{dataSourceText}}</view>
+  <view class="t-tiny version">塔塔车 v1.0.0 · {{dataSourceText}}</view>
 </view>

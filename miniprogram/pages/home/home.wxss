@@ -58,41 +58,6 @@
     #F5F6F3 100%);
 }
 
-/* 顶部定位胶囊：放在头图左上角留白处，不挡 LOGO */
-.hv__top {
-  position: relative;
-  z-index: 4;
-  padding: 20rpx 0 0 26rpx;
-}
-.hv__loc {
-  display: inline-flex;
-  align-items: center;
-  max-width: 170rpx;
-  height: 46rpx;
-  padding: 0 18rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.74);
-  box-shadow: 0 4rpx 12rpx rgba(45, 74, 61, 0.08);
-  font-size: 24rpx;
-  font-weight: 600;
-  color: #3F5A4B;
-}
-.hv__locico {
-  flex-shrink: 0;
-  width: 26rpx;
-  height: 26rpx;
-  margin-right: 6rpx;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.8 7-12.2A7 7 0 1 0 5 9.8C5 15.2 12 22 12 22z' fill='%235A7A4E'/%3E%3Ccircle cx='12' cy='9.8' r='2.8' fill='%23FFFFFF'/%3E%3C/svg%3E");
-}
-.hv__loctext {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* 滚动公告条（从 hero 内移出：贴到会员卡上方，放大为独立胶囊，淡绿渐变） */
 .notice-bar {
   position: relative;
@@ -420,7 +385,6 @@
 /* ================= 7. 矮屏（如 375×667）压缩：保证首页一屏不滚动 ================= */
 @media (max-height: 720px) {
   .hv { height: 340rpx; min-height: 0; }
-  .hv__top { padding-top: 14rpx; }
   .notice-bar { height: 68rpx; margin-top: 14rpx; }
   .notice-bar__horn { width: 52rpx; height: 52rpx; margin-right: 12rpx; }
   .notice-bar__hornico { width: 32rpx; height: 32rpx; }

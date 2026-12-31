@@ -22,7 +22,7 @@ App({
      */
     cloudEnv: 'typical-elephant-d6el8i5dd205766',
 
-    shopName: '净界自助洗车 · 城东旗舰店',
+    shopName: '塔塔车 · 城东旗舰店',
 
     /**
      * 订阅消息模板 ID（留空则不弹订阅授权，功能自动降级为轮询）

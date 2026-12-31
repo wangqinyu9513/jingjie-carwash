@@ -87,7 +87,7 @@ async function ensureUser(oid) {
   if (res.data.length) return res.data[0]
   const user = {
     _openid: oid,
-    nickName: '净界用户',
+    nickName: '塔塔车用户',
     avatarUrl: '',
     phone: '',
     carNo: '',
@@ -496,7 +496,7 @@ async function orderCreate(payload, user) {
       openid: user._openid,
       orderId,
       totalFee: Math.round(service.price * 100),
-      description: `净界洗车-${service.name}`,
+      description: `塔塔车-${service.name}`,
     })
     if (payment) return ok({ ...order, payment })
     // 统一下单失败：回滚订单与工位，避免留下无法支付的僵尸订单
@@ -1562,7 +1562,7 @@ async function gateFinish(payload, user) {
       openid: user._openid,
       orderId: settleOrderId,
       totalFee: Math.round(settle * 100),
-      description: `净界洗车-结束结算-¥${settle.toFixed(2)}`,
+      description: `塔塔车-结束结算-¥${settle.toFixed(2)}`,
     })
     if (!payment) return fail(502, '微信支付下单失败，请稍后重试或改用储值余额')
     // 记录待核销的 prepay 单：只有已付款的结算单才允许开门结算
@@ -2502,7 +2502,7 @@ async function rechargeCreate(payload, user) {
     openid: user._openid,
     orderId: rechargeId,
     totalFee: Math.round(amount * 100),
-    description: `净界储值-${amount}元`,
+    description: `塔塔车储值-${amount}元`,
   })
 
   if (!payment) {
@@ -2808,7 +2808,7 @@ async function adminShopSave(payload, user) {
   }
   const latitude = numOrNull(payload.latitude)
   const longitude = numOrNull(payload.longitude)
-  // 门店位置名称（地图选点返回的 POI 名称，如「净界自助洗车(城东店)」）
+  // 门店位置名称（地图选点返回的 POI 名称，如「塔塔车(城东店)」）
   const locationName = String(payload.locationName || '').trim().slice(0, 60)
 
   const t = now()

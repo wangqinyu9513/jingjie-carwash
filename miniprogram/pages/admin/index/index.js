@@ -6,7 +6,7 @@ Page({
   data: {
     ready: false,
     isDemo: false,
-    shopName: '净界自助洗车',
+    shopName: '塔塔车',
     roleText: '',
 
     today: {
@@ -37,7 +37,7 @@ Page({
     this.setData({
       ready: true,
       isDemo: !staff.isCloud(),
-      shopName: (app.globalData && app.globalData.shopName) || '净界自助洗车',
+      shopName: (app.globalData && app.globalData.shopName) || '塔塔车',
       roleText: staff.roleLabel(),
     })
     this.load()

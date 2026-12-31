@@ -278,7 +278,7 @@ Page({
 
   onShareAppMessage() {
     return {
-      title: '净界自助洗车 · 自己动手，一次只要 12 元',
+      title: '塔塔车 · 自己动手，一次只要 12 元',
       path: '/pages/home/home',
     }
   },

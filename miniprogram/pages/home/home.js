@@ -20,7 +20,7 @@ Page({
     heroKicker: '洗了一整年车',
     heroTitleTop: '一次洗车',
     heroTitleBottom: '亮晶晶出发',
-    heroSub: '（净界自助洗车 · 24 小时营业）',
+    heroSub: '（塔塔车 · 24 小时营业）',
     tickerText: DEFAULT_TICKER,
     feeText: DEFAULT_FEE,
     tickerX: 0,
@@ -76,7 +76,7 @@ Page({
           shop,
           bays,
           idleCount: bays.filter((b) => b.status === 'idle').length,
-          heroSub: `（${shop.name || '净界自助洗车'} · ${shop.hours || '24 小时营业'}）`,
+          heroSub: `（${shop.name || '塔塔车'} · ${shop.hours || '24 小时营业'}）`,
           tickerText: shop.ticker || DEFAULT_TICKER,
           feeText: shop.feeText || DEFAULT_FEE,
         },
@@ -224,7 +224,7 @@ Page({
     const shop = this.data.shop || {}
     wx.showModal({
       title: '收费标准',
-      content: `${fee}\n\n${shop.name || '净界自助洗车'}${shop.hours ? ' · 营业时间 ' + shop.hours : ''}`,
+      content: `${fee}\n\n${shop.name || '塔塔车'}${shop.hours ? ' · 营业时间 ' + shop.hours : ''}`,
       showCancel: false,
       confirmText: '我知道了',
       confirmColor: '#79933D',
@@ -295,7 +295,7 @@ Page({
     wx.openLocation({
       latitude: Number(shop.latitude),
       longitude: Number(shop.longitude),
-      name: `${shop.name || '净界自助洗车'}${shop.branch ? ' ' + shop.branch : ''}`,
+      name: `${shop.name || '塔塔车'}${shop.branch ? ' ' + shop.branch : ''}`,
       address: shop.address || '',
       scale: 18,
     })
@@ -482,7 +482,7 @@ Page({
 
   onShareAppMessage() {
     return {
-      title: '净界自助洗车 · 自己动手，一次只要 12 元',
+      title: '塔塔车 · 自己动手，一次只要 12 元',
       path: '/pages/home/home',
     }
   },

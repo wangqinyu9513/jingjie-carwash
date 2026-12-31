@@ -2,7 +2,7 @@
 
   <view class="login-hero">
     <view class="login-hero__logo">净</view>
-    <view class="login-hero__title">净界自助洗车</view>
+    <view class="login-hero__title">塔塔车</view>
     <view class="login-hero__sub">自己动手，一次只要 12 元</view>
   </view>
 
@@ -71,5 +71,5 @@
     </block>
   </view>
 
-  <view class="t-tiny footer">净界自助洗车 v1.0.0</view>
+  <view class="t-tiny footer">塔塔车 v1.0.0</view>
 </view>

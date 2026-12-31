@@ -72,7 +72,7 @@ function seed() {
     updatedAt: t,
     shop: {
       id: 'shop_cd_01',
-      name: '净界自助洗车',
+      name: '塔塔车',
       branch: '城东旗舰店',
       address: '📌 门店详细地址待配置（在 utils/store.js 的 shop 中修改）',
       hours: '08:00 - 21:00',

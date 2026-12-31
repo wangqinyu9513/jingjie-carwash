@@ -60,7 +60,7 @@ Page({
 
   onShareAppMessage() {
     return {
-      title: '净界自助洗车 · 自助 12 元起，人工 39 元起',
+      title: '塔塔车 · 自助 12 元起，人工 39 元起',
       path: '/pages/services/services',
     }
   },
