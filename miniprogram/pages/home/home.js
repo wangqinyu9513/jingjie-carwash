@@ -29,6 +29,8 @@ Page({
     washCountText: '已洗 0 次',
     nickName: '',
     avatarUrl: '',
+    // 2027-01-01：是否需要先同意隐私保护指引（头像/昵称能力前置）
+    needPrivacy: false,
   },
 
   onLoad() {
@@ -49,6 +51,7 @@ Page({
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 })
+    this.checkPrivacy()
     // 每次回到首页都刷新状态，但用节流避免频繁切 tab 时重复请求（错误对照 E-07）
     this.refreshThrottled = this.refreshThrottled || util.throttle(this.refresh, 1500)
     this.refreshThrottled()
@@ -231,39 +234,49 @@ Page({
     })
   },
 
-  /** 会员卡头像：可自己换（wx.chooseAvatar 选图 → 上传 → 存到用户资料） */
-  onAvatarTap() {
-    if (this.avatarPicking) return
-    this.avatarPicking = true
-    if (!wx.chooseAvatar) {
-      this.avatarPicking = false
-      util.toast('当前版本暂不支持更换头像')
+  /** 检查隐私授权状态（未同意时头像/昵称能力会被微信拦截） */
+  checkPrivacy() {
+    if (!wx.getPrivacySetting) return
+    try {
+      wx.getPrivacySetting({
+        success: (res) => this.setData({ needPrivacy: !!(res && res.needAuthorization) }),
+      })
+    } catch (e) {
+      // 低版本基础库忽略
+    }
+  },
+
+  /**
+   * 会员卡换头像（2027-01-01）：官方头像填写能力
+   * button open-type="chooseAvatar" → e.detail.avatarUrl 临时文件 → 上传云存储 → 存 users.avatarUrl
+   */
+  async onChooseAvatar(e) {
+    const path = (e && e.detail && e.detail.avatarUrl) || ''
+    if (!path) {
+      util.toast('未获取到头像图片，请重试')
       return
     }
-    wx.chooseAvatar({
-      success: async (res) => {
-        const path = (res && res.avatarUrl) || ''
-        if (!path) {
-          this.avatarPicking = false
-          return
-        }
-        wx.showLoading({ title: '正在保存头像', mask: true })
-        try {
-          await db.saveAvatar(path)
-          const url = await db.fileUrl(path)
-          this.setData({ avatarUrl: url })
-          util.toast('头像已更新')
-        } catch (e) {
-          util.toast((e && e.message) || '头像保存失败')
-        } finally {
-          this.avatarPicking = false
-          wx.hideLoading()
-        }
-      },
-      fail: () => {
-        this.avatarPicking = false
-      },
-    })
+    if (this.data.needPrivacy) {
+      util.toast('请先到「我的」页同意用户隐私保护指引')
+      return
+    }
+    if (this.avatarPicking) return
+    this.avatarPicking = true
+    wx.showLoading({ title: '正在保存头像', mask: true })
+    let okMsg = ''
+    let errMsg = ''
+    try {
+      const saved = await db.saveAvatar(path)
+      const fileID = (saved && saved.avatarUrl) || ''
+      const url = fileID ? await db.fileUrl(fileID) : path
+      this.setData({ avatarUrl: url })
+      okMsg = '头像已更新'
+    } catch (err) {
+      errMsg = (err && err.message) || '头像保存失败'
+    }
+    wx.hideLoading()
+    this.avatarPicking = false
+    util.toast(okMsg || errMsg)
   },
 
   /** 首页定位 / hero 文案 → 门店信息（店主可编辑，普通用户看门店简介） */

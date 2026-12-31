@@ -398,3 +398,15 @@
   .bay { height: 80rpx; }
   .fee-tip { height: 40rpx; margin-top: 6rpx; }
 }
+
+/* 2027-01-01：会员卡头像改用 button open-type="chooseAvatar"，重置 button 默认样式 */
+button.member__ava {
+  margin: 0 22rpx 0 0;
+  padding: 0;
+  border: none;
+  line-height: 1;
+  overflow: visible;
+  background: radial-gradient(circle at 50% 40%, #FFE3BE, #F7B467);
+  box-shadow: 0 0 0 5rpx #FDEBD3;
+}
+button.member__ava::after { border: none; }

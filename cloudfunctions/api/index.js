@@ -285,6 +285,21 @@ async function userAvatarSet(payload, user) {
   return ok(profileView(Object.assign({}, user, { avatarUrl })))
 }
 
+/**
+ * 保存用户昵称（2027-01-01）：前端 input type="nickname" 选用微信昵称或手动输入
+ * → 存到 users.nickName。校验：去控制字符、合并空白、去首尾空格；1-20 个字符（按码点计，兼容 emoji）。
+ */
+async function userNicknameSet(payload, user) {
+  const raw = String((payload && payload.nickName) || '')
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim()
+  if (!name) return fail(400, '昵称不能为空')
+  if (Array.from(name).length > 20) return fail(400, '昵称最多 20 个字')
+  await db.collection(C.USERS).doc(user._id).update({
+    data: { nickName: name, nicknameUpdatedAt: now(), updatedAt: now() },
+  })
+  return ok(profileView(Object.assign({}, user, { nickName: name })))
+}
+
 /* ------------------------------ 目录 ------------------------------ */
 
 async function catalogGet() {
@@ -4698,13 +4713,14 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261231.3', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20270101.1', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
   'user.profile': auth(userProfile),
   'user.plates.set': auth(userPlatesSet),
   'user.avatar.set': auth(userAvatarSet),
+  'user.nickname.set': auth(userNicknameSet),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),

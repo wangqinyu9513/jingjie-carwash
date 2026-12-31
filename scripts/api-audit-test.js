@@ -1258,6 +1258,24 @@ async function main() {
   assert(profAfter.code === 0 && profAfter.data.avatarUrl === 'cloud://env-1/avatar/1.png', 'user.profile 返回 avatarUrl')
   assert(coll('users').get('u_user').avatarUrl === 'cloud://env-1/avatar/1.png', '头像地址写入 users.avatarUrl')
 
+  section('【15c】用户昵称：user.nickname.set 保存、去空白、长度校验（2027-01-01）')
+  currentOpenid = 'oid_user'
+  const nkEmpty = await api.main({ action: 'user.nickname.set', payload: { nickName: '   ' } })
+  assert(nkEmpty.code === 400 && /不能为空/.test(nkEmpty.message || ''), '空昵称被拒（400）', nkEmpty.code + ' ' + nkEmpty.message)
+  const nkLong = await api.main({ action: 'user.nickname.set', payload: { nickName: '一二三四五六七八九十一二三四五六七八九十一' } })
+  assert(nkLong.code === 400 && /20/.test(nkLong.message || ''), '超过 20 个字的昵称被拒（400）', nkLong.code + ' ' + nkLong.message)
+  const nkOk = await api.main({ action: 'user.nickname.set', payload: { nickName: '  车神   小王  ' } })
+  assert(nkOk.code === 0 && nkOk.data.nickName === '车神 小王', '昵称保存成功：合并连续空白并去首尾空格', JSON.stringify(nkOk).slice(0, 160))
+  const nkProf = await api.main({ action: 'user.profile', payload: {} })
+  assert(nkProf.code === 0 && nkProf.data.nickName === '车神 小王', 'user.profile 返回新昵称', JSON.stringify(nkProf.data))
+  assert(coll('users').get('u_user').nickName === '车神 小王', '昵称写入 users.nickName')
+  const nkEmoji = await api.main({ action: 'user.nickname.set', payload: { nickName: '🚗'.repeat(20) } })
+  assert(nkEmoji.code === 0, '20 个 emoji 昵称按码点计长度允许保存', nkEmoji.code + ' ' + nkEmoji.message)
+  const nkEmojiLong = await api.main({ action: 'user.nickname.set', payload: { nickName: '🚗'.repeat(21) } })
+  assert(nkEmojiLong.code === 400, '21 个 emoji 昵称被拒（按码点计 21 字）', nkEmojiLong.code + ' ' + nkEmojiLong.message)
+  // 恢复原昵称，避免影响后续用例（随后 seed() 也会重置）
+  await api.main({ action: 'user.nickname.set', payload: { nickName: '用户老王' } })
+
   section('【16】备份导出接口 backup.export：令牌校验、分页、增量、集合白名单、不产生审计/访问记录')
   seed()
   process.env.BACKUP_TOKEN = 'test-backup-token'
@@ -1540,7 +1558,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261231.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20270101.1' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })

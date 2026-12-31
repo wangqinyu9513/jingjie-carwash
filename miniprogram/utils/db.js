@@ -315,6 +315,17 @@ async function savePlates(plates, carNo) {
   return store.savePlates('u_demo_001', plates, carNo)
 }
 
+/** 保存用户昵称：云端存 users.nickName（user.nickname.set）；本地演示更新本地资料 */
+async function saveNickname(nickName) {
+  const name = String(nickName || '').trim()
+  if (!name) throw new Error('昵称不能为空')
+  if (Array.from(name).length > 20) throw new Error('昵称最多 20 个字')
+  if (isCloud()) {
+    return call('api', { action: 'user.nickname.set', payload: { nickName: name } })
+  }
+  return store.saveNickname('u_demo_001', name)
+}
+
 /**
  * 保存用户头像：先把临时图片传到云存储，再把 fileID 存到用户档案。
  * 本地模式：直接把临时路径存起来（重启失效属正常）。
@@ -900,6 +911,7 @@ module.exports = {
   recharge,
   uploadPhotos,
   saveAvatar,
+  saveNickname,
   uploadServiceImage,
   fileUrl,
   markMessagesRead,

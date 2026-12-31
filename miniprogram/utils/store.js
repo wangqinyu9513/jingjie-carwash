@@ -577,6 +577,18 @@ function getProfile(userId) {
 }
 
 /** 保存用户头像（本地模式：直接把地址存进 users.avatarUrl） */
+/** 保存用户昵称（本地演示模式，与云端 user.nickname.set 同规则）：1-20 个字符（按码点计） */
+function saveNickname(userId, nickName) {
+  const name = String(nickName || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim()
+  if (!name) fail('VALIDATION', '昵称不能为空')
+  if (Array.from(name).length > 20) fail('VALIDATION', '昵称最多 20 个字')
+  const db = read()
+  const old = db.users[userId] || { id: userId, balance: 0, giftBalance: 0, createdAt: now() }
+  db.users[userId] = Object.assign({}, old, { nickName: name })
+  write(db)
+  return getProfile(userId)
+}
+
 function saveAvatar(userId, avatarUrl) {
   const v = String(avatarUrl || '').trim()
   if (!v) fail('VALIDATION', '头像地址不能为空')
@@ -3455,6 +3467,7 @@ module.exports = {
   getProfile,
   savePlates,
   saveAvatar,
+  saveNickname,
   getBalance,
   getGiftBalance,
   getTotalBalance,

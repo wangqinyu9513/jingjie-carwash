@@ -24,12 +24,50 @@ Page({
     roleText: '',
     plates: [],
     plateSummary: '未绑定',
+    // 2027-01-01：修改昵称弹层 + 隐私授权提示
+    editOpen: false,
+    nickDraft: '',
+    savingNick: false,
+    needPrivacy: false,
   },
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 })
+    this.checkPrivacy()
     this.load()
   },
+
+  /** 检查是否需要先同意《用户隐私保护指引》（头像/昵称等能力在未同意时会被微信拦截） */
+  checkPrivacy() {
+    if (!wx.getPrivacySetting) return
+    try {
+      wx.getPrivacySetting({
+        success: (res) => this.setData({ needPrivacy: !!(res && res.needAuthorization) }),
+      })
+    } catch (e) {
+      // 低版本基础库忽略
+    }
+  },
+
+  /** 同意隐私保护指引（官方隐私授权弹窗） */
+  onAgreePrivacy() {
+    if (wx.requirePrivacyAuthorize) {
+      wx.requirePrivacyAuthorize({
+        success: () => {
+          this.setData({ needPrivacy: false })
+          util.toast('已同意，可更换头像和昵称')
+        },
+        fail: () => {
+          util.toast('需要同意隐私保护指引后才能使用该功能')
+        },
+      })
+      return
+    }
+    this.setData({ needPrivacy: false })
+    util.toast('请重新点击头像或昵称重试')
+  },
+
+  noop() {},
 
   async load() {
     // 云端首次进入时角色缓存为空，拉一次再渲染，避免管理入口时隐时现
@@ -87,43 +125,98 @@ Page({
   },
 
 
-  /** 点头像换头像（与首页会员卡同一套：wx.chooseAvatar → 上传 → 存档案） */
-  onAvatarTap() {
-    if (!this.data.isLoggedIn) {
+  /**
+   * 更换头像（2027-01-01）：官方头像填写能力
+   * WXML 用 button open-type="chooseAvatar" 触发，用户可选「微信头像 / 从相册选择 / 拍照」，
+   * 回调 e.detail.avatarUrl 是临时文件 → db.saveAvatar 上传云存储并写 users.avatarUrl。
+   */
+  async onChooseAvatar(e) {
+    const path = (e && e.detail && e.detail.avatarUrl) || ''
+    if (!path) {
+      // 基础库 2.24.4 起：图片未通过微信内容安全检测时不会返回头像路径
+      util.toast('未获取到头像图片，请重试')
+      return
+    }
+    if (!auth.isLoggedIn()) {
       this.onLogin()
+      return
+    }
+    if (this.data.needPrivacy) {
+      util.toast('请先点上方「同意」隐私保护指引')
       return
     }
     if (this.avatarPicking) return
     this.avatarPicking = true
-    if (!wx.chooseAvatar) {
-      this.avatarPicking = false
-      util.toast('当前版本暂不支持更换头像')
+    wx.showLoading({ title: '正在保存头像', mask: true })
+    let okMsg = ''
+    let errMsg = ''
+    try {
+      const saved = await db.saveAvatar(path)
+      const fileID = (saved && saved.avatarUrl) || ''
+      const url = fileID ? await db.fileUrl(fileID) : path
+      this.setData({ avatarUrl: url })
+      okMsg = '头像已更新'
+    } catch (err) {
+      errMsg = (err && err.message) || '头像保存失败'
+    }
+    // 先关 loading 再 toast（hideLoading 会同时关闭 toast）
+    wx.hideLoading()
+    this.avatarPicking = false
+    util.toast(okMsg || errMsg)
+  },
+
+  /** 打开修改昵称弹层 */
+  onEditProfile() {
+    if (!auth.isLoggedIn()) {
+      this.onLogin()
       return
     }
-    wx.chooseAvatar({
-      success: async (res) => {
-        const path = (res && res.avatarUrl) || ''
-        if (!path) {
-          this.avatarPicking = false
-          return
-        }
-        wx.showLoading({ title: '正在保存头像', mask: true })
-        try {
-          await db.saveAvatar(path)
-          const url = await db.fileUrl(path)
-          this.setData({ avatarUrl: url })
-          util.toast('头像已更新')
-        } catch (e) {
-          util.toast((e && e.message) || '头像保存失败')
-        } finally {
-          this.avatarPicking = false
-          wx.hideLoading()
-        }
-      },
-      fail: () => {
-        this.avatarPicking = false
-      },
-    })
+    this.setData({ editOpen: true, nickDraft: (this.data.user && this.data.user.nickName) || '' })
+  },
+
+  onEditClose() {
+    if (this.data.savingNick) return
+    this.setData({ editOpen: false })
+  },
+
+  onNickInput(e) {
+    this.setData({ nickDraft: (e && e.detail && e.detail.value) || '' })
+  },
+
+  /** 保存昵称：form submit 取 input type="nickname" 的值（兼容微信安全检测异步清空） */
+  async onSaveNick(e) {
+    const fromForm = e && e.detail && e.detail.value ? e.detail.value.nickName : undefined
+    const raw = String(fromForm != null ? fromForm : (this.data.nickDraft || ''))
+    const name = raw.replace(/\s+/g, ' ').trim()
+    if (!name) {
+      util.toast('请输入昵称')
+      return
+    }
+    if (Array.from(name).length > 20) {
+      util.toast('昵称最多 20 个字')
+      return
+    }
+    if (name === ((this.data.user && this.data.user.nickName) || '')) {
+      this.setData({ editOpen: false })
+      return
+    }
+    if (this.data.savingNick) return
+    this.setData({ savingNick: true })
+    try {
+      const res = await db.saveNickname(name)
+      const finalName = (res && res.nickName) || name
+      this.setData({
+        'user.nickName': finalName,
+        avatarText: Array.from(finalName)[0] || '净',
+        nickDraft: finalName,
+        editOpen: false,
+        savingNick: false,
+      })
+      util.toast('昵称已更新')
+    } catch (err) {
+      this.setData({ savingNick: false })
+      util.toast((err && err.message) || '昵称保存失败')
+    }
   },
 
   onLogin() {
