@@ -185,6 +185,8 @@ def on_connect(c, userdata, flags, rc):
         c.subscribe(f'{TOPIC_PREFIX}/+/status', qos=1)
         for mac in sorted(MAC_TO_GATES.keys()):
             c.subscribe(DEVICE_TOPIC_UPDATE.format(mac=mac), qos=1)
+            # 兼容部分设备把设备 ID 追加在主题尾部（/croxnet/<MAC>/update<MAC>）
+            c.subscribe(DEVICE_TOPIC_UPDATE.format(mac=mac) + mac, qos=1)
         print('[mqtt] connected', flush=True)
     else:
         print('[mqtt] connect failed rc=', rc, flush=True)
@@ -237,7 +239,8 @@ def on_message(c, userdata, msg):
     # 1) 科星设备回执 / 状态：/croxnet/<MAC>/update
     mac = ''
     for d in DEVICES.values():
-        if msg.topic == DEVICE_TOPIC_UPDATE.format(mac=d['mac']):
+        base = DEVICE_TOPIC_UPDATE.format(mac=d['mac'])
+        if msg.topic == base or msg.topic == base + d['mac']:
             mac = d['mac']
             break
     if mac:
@@ -338,11 +341,14 @@ def mqtt_connect_loop():
 
 def publish_open(gate, bay, req_id, source, user_id):
     dev = DEVICES.get(gate)
+    alt_topic = ''
     if dev:
         # 科星 CX-6102E（一机一门）：点动该门控制器的 A01 继电器（毫秒）9CDDDD，C 固定 1，如 1000ms → 911000；res 由设备原样带回
         res = new_res_code(req_id)
         payload = {dev['relay']: '91' + str(PULSE_MS).zfill(4), 'res': res}
         topic = DEVICE_TOPIC_SET.format(mac=dev['mac'])
+        # 兼容把设备 ID 追加在主题尾部的设备（/croxnet/<MAC>/set<MAC>）
+        alt_topic = topic + dev['mac']
     else:
         payload = {
             'cmd': 'open',
@@ -355,7 +361,10 @@ def publish_open(gate, bay, req_id, source, user_id):
         if user_id:
             payload['user'] = user_id
         topic = f'{TOPIC_PREFIX}/{gate}/cmd'
-    info = client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=False)
+    raw_payload = json.dumps(payload, ensure_ascii=False)
+    info = client.publish(topic, raw_payload, qos=1, retain=False)
+    if alt_topic:
+        client.publish(alt_topic, raw_payload, qos=1, retain=False)
     ok = (info.rc == mqtt.MQTT_ERR_SUCCESS)
     if ok:
         try:

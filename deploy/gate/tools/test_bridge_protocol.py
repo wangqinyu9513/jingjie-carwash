@@ -283,10 +283,14 @@ result.clear()
 t = threading.Thread(target=do_post, args=({'gate': '2', 'bayId': 'bay_2', 'reqId': 'H-2'},))
 t.start()
 time.sleep(0.2)
-check(json.loads(published[-1]['payload']).get('A01') == '911000' and published[-1]['topic'] == f'/croxnet/{MAC2}/set',
-      '门2 下发到 MAC2 的 set 主题')
-last = json.loads(published[-1]['payload'])
-srv.client.on_message(srv.client, None, FakeMsg(f'/croxnet/{MAC2}/update',
+m2 = [p for p in published if p['topic'] == f'/croxnet/{MAC2}/set']
+m2_alt = [p for p in published if p['topic'] == f'/croxnet/{MAC2}/set{MAC2}']
+check(bool(m2) and json.loads(m2[-1]['payload']).get('A01') == '911000', '门2 下发到 MAC2 的 set 主题')
+check(bool(m2_alt) and json.loads(m2_alt[-1]['payload']) == json.loads(m2[-1]['payload']),
+      '门2 双发到 set+MAC 变体主题（兼容主题尾部追加设备 ID 的设备）')
+last = json.loads(m2[-1]['payload'])
+# 用「主题尾部追加设备 ID」的变体主题回执，验证 on_message 归一化兼容
+srv.client.on_message(srv.client, None, FakeMsg(f'/croxnet/{MAC2}/update{MAC2}',
                                                 json.dumps({'A01': 0, 'A02': 0, 'B01': 0, 'B02': 0, 'res': last['res']})))
 t.join(3)
 b = result['body']
