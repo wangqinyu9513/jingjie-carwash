@@ -93,13 +93,20 @@ docker compose up -d         # 更新配置后重建
 - 内存：MinIO 常驻约 70MB（服务器 3.5G 内存，很宽裕）。
 - 许可证：MinIO 社区版为 GNU AGPLv3，自用/内部使用无影响；如对外提供服务需注意 AGPL 义务。
 
-## 六、与小程序对接的注意点（待接）
+## 六、小程序接入（头像已按「方案 A」接入，2027-01-01）
 
-目前小程序头像/服务图片/洗车照片仍走微信云开发的 `wx.cloud.uploadFile`（云存储），它自带免域名、免鉴权、免费额度，直接可用。
-若要改存这台自建 MinIO，需注意：
+方案 A：**小程序 → 云函数 `api` 中转 → MinIO**（云函数服务端签名 PUT，绕开小程序正式版不能直传 `http://IP:9000` 的限制）。
 
-1. **小程序不能直传 `http://IP:9000`**：正式版要求 `wx.request/uploadFile/downloadFile` 的域名在后台白名单、HTTPS + 已备案域名。可选方案：
-   - **方案 A（推荐，改动小）**：云函数中转。小程序把图片以 base64 传给云函数（头像压缩后约 50–150KB），云函数用 `OSS_APP_ACCESS_KEY` 签名 PUT 到 MinIO（服务端之间 HTTP 即可，不受小程序域名限制），返回 `http://43.142.248.231:9000/tatache/avatars/xxx.jpg`。
-   - **方案 B**：给服务器绑已备案域名 + HTTPS 证书 + 反向代理，然后在小程序后台配 `uploadFile`/`downloadFile` 合法域名，小程序直传（MinIO 支持预签名 PUT）。
-2. **图片展示**：`<image src="http://43.142.248.231:9000/...">` 在正式版里是否被拦（要求 HTTPS）需要在真机确认；稳妥做法仍是上 HTTPS 域名，或继续用云存储 fileID（`cloud://` 自动换临时链接）。
-3. 目前**只是把服务装好了**，小程序代码未改，线上功能不受影响。要接入的话告诉我选方案 A 还是 B。
+| 环节 | 实现 |
+|---|---|
+| 小程序 `utils/db.js saveAvatar` | 压缩（宽 360、质量 75）→ 读成 base64 → 调云函数 `user.avatar.upload`；失败自动回退原微信云存储（`wx.cloud.uploadFile` + `user.avatar.set`） |
+| 云函数 `user.avatar.upload` | 校验 base64 大小（≤1MB）与文件头（仅 JPG/PNG/WEBP，挡 SVG/HTML）→ `oss.js` 用 AWS SigV4 PUT 到 MinIO → 返回公网 URL 并写 `users.avatarUrl`；旧头像若在同桶 `avatars/` 下自动 DELETE |
+| 对象 key | `avatars/<sha1(用户ID)前12位>_<时间36进制><随机>.<jpg|png|webp>` |
+| 云函数环境变量（`api`） | `OSS_ENDPOINT=http://43.142.248.231:9000`、`OSS_BUCKET=tatache`、`OSS_ACCESS_KEY=tatache-app`、`OSS_SECRET_KEY=<见服务器 .env>`（部署时由 cloudbaserc.json 的 envVariables 写入；`tcb fn detail api` 可核对） |
+| `oss.js` | `cloudfunctions/api/oss.js`，只用 Node 内置 `http/https/crypto` 实现 SigV4，无第三方依赖；**PUT 必须带 Content-Length**（MinIO 拒绝 chunked 上传，已显式加入签名头） |
+| `user.avatar.set` 白名单 | `cloud://…`、`https://…`、以及本站 OSS 的 `http://43.142.248.231:9000/tatache/…` |
+
+注意：
+- 浏览器/小程序展示头像用的是 `http://43.142.248.231:9000/tatache/avatars/…`（HTTP + IP）。`<image>` 组件在真机是否放行 HTTP 需实际验证；若被拦，需给服务器绑已备案域名 + HTTPS 反向代理（方案 B）再把 `OSS_PUBLIC_BASE` 换成 https 域名即可，代码不用改。
+- **服务说明图片、洗车照片仍走微信云开发云存储**（`db.uploadServiceImage` 等），未迁到 MinIO。
+- 云函数访问 MinIO 走公网（服务器无内网互通），延迟约几十毫秒，可接受。

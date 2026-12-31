@@ -196,16 +196,34 @@
 }
 
 /* ================= 2027-01-01：头像按钮 / 昵称编辑 / 隐私授权 ================= */
-/* 官方头像填写能力 button open-type="chooseAvatar"：重置 button 默认样式 */
+/* 官方头像填写能力 button open-type="chooseAvatar"：重置 button 默认样式。
+   微信内置样式 button:not([size="mini"]) 默认 width:184px / margin:auto / padding:0 14px，
+   权重比普通类选择器高，必须用 !important 压过，否则头像会被撑得异常大。 */
 button.avatar {
-  margin: 0 22rpx 0 0;
-  padding: 0;
-  border: none;
-  line-height: 1;
-  background: rgba(255, 255, 255, 0.22);
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100rpx !important;
+  height: 100rpx !important;
+  min-width: 0 !important;
+  margin: 0 22rpx 0 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  box-sizing: border-box !important;
+  line-height: 1 !important;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  overflow: hidden !important;
   position: relative;
+  background: rgba(255, 255, 255, 0.22) !important;
+  box-shadow: 0 0 0 4rpx rgba(255, 255, 255, 0.4) !important;
 }
-button.avatar::after { border: none; }
+button.avatar::after { border: none !important; display: none; }
+button.avatar .avatar__img { width: 100% !important; height: 100% !important; }
+button.avatar .avatar__edit { pointer-events: none; }
 .avatar__edit {
   position: absolute;
   right: 0;

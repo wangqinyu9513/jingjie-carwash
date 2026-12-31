@@ -5,7 +5,7 @@
     <view class="page-hero__ring"></view>
     <view class="profile-head">
       <!-- 2027-01-01：改用官方头像填写能力 button open-type="chooseAvatar"（微信头像 / 相册 / 拍照） -->
-      <button class="avatar" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" hover-class="none" aria-label="更换头像">
+      <button class="avatar" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar" bindtap="onAvatarTap" hover-class="none" aria-label="更换头像">
         <image class="avatar__img" wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill"></image>
         <text wx:else>{{avatarText}}</text>
         <view class="avatar__edit">换</view>

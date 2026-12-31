@@ -247,17 +247,46 @@ Page({
   },
 
   /**
+   * 点头像时先处理登录与隐私授权（2027-01-01）：
+   * 以前代码只在回调里拦截，用户点完没反应也不知道原因；这里同步检查，
+   * 未同意隐私指引时直接调起官方授权弹窗（requirePrivacyAuthorize），同意后再点头像即可选照片。
+   */
+  onAvatarTap() {
+    if (!auth.isLoggedIn()) {
+      util.toast('请先登录后再更换头像')
+      return
+    }
+    if (!this.data.needPrivacy) return
+    if (wx.requirePrivacyAuthorize) {
+      wx.requirePrivacyAuthorize({
+        success: () => {
+          this.setData({ needPrivacy: false })
+          util.toast('已同意，请再点一次头像选择照片')
+        },
+        fail: () => util.toast('需要同意《用户隐私保护指引》后才能更换头像'),
+      })
+    } else {
+      util.toast('请先到「我的」页同意《用户隐私保护指引》')
+    }
+  },
+
+  /**
    * 会员卡换头像（2027-01-01）：官方头像填写能力
-   * button open-type="chooseAvatar" → e.detail.avatarUrl 临时文件 → 上传云存储 → 存 users.avatarUrl
+   * button open-type="chooseAvatar" → e.detail.avatarUrl 临时文件 → 云函数中转上传自建 MinIO → 存 users.avatarUrl
    */
   async onChooseAvatar(e) {
+    // 基础库 2.24.4 起：图片未通过微信内容安全检测时不会返回头像路径
     const path = (e && e.detail && e.detail.avatarUrl) || ''
-    if (!path) {
-      util.toast('未获取到头像图片，请重试')
+    if (!auth.isLoggedIn()) {
+      util.toast('请先登录后再更换头像')
       return
     }
     if (this.data.needPrivacy) {
-      util.toast('请先到「我的」页同意用户隐私保护指引')
+      util.toast('请先同意《用户隐私保护指引》（点上方「同意」）')
+      return
+    }
+    if (!path) {
+      util.toast('未获取到头像图片，请重试')
       return
     }
     if (this.avatarPicking) return

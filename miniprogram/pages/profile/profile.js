@@ -126,23 +126,47 @@ Page({
 
 
   /**
-   * 更换头像（2027-01-01）：官方头像填写能力
-   * WXML 用 button open-type="chooseAvatar" 触发，用户可选「微信头像 / 从相册选择 / 拍照」，
-   * 回调 e.detail.avatarUrl 是临时文件 → db.saveAvatar 上传云存储并写 users.avatarUrl。
+   * 点头像时先处理登录与隐私授权（2027-01-01）：
+   * 以前只在回调里拦截，用户点完没反应也不知道原因；这里同步检查，
+   * 未同意隐私指引时直接调起官方授权弹窗，同意后再点头像即可选照片。
    */
-  async onChooseAvatar(e) {
-    const path = (e && e.detail && e.detail.avatarUrl) || ''
-    if (!path) {
-      // 基础库 2.24.4 起：图片未通过微信内容安全检测时不会返回头像路径
-      util.toast('未获取到头像图片，请重试')
+  onAvatarTap() {
+    if (!auth.isLoggedIn()) {
+      this.onLogin()
       return
     }
+    if (!this.data.needPrivacy) return
+    if (wx.requirePrivacyAuthorize) {
+      wx.requirePrivacyAuthorize({
+        success: () => {
+          this.setData({ needPrivacy: false })
+          util.toast('已同意，请再点一次头像选择照片')
+        },
+        fail: () => util.toast('需要同意《用户隐私保护指引》后才能更换头像'),
+      })
+    } else {
+      util.toast('请先点击上方「同意」后再换头像')
+    }
+  },
+
+  /**
+   * 更换头像（2027-01-01）：官方头像填写能力
+   * WXML 用 button open-type="chooseAvatar" 触发，用户可选「微信头像 / 从相册选择 / 拍照」，
+   * 回调 e.detail.avatarUrl 是临时文件 → db.saveAvatar 上传自建 MinIO 并写 users.avatarUrl。
+   */
+  async onChooseAvatar(e) {
+    // 基础库 2.24.4 起：图片未通过微信内容安全检测时不会返回头像路径
+    const path = (e && e.detail && e.detail.avatarUrl) || ''
     if (!auth.isLoggedIn()) {
       this.onLogin()
       return
     }
     if (this.data.needPrivacy) {
-      util.toast('请先点上方「同意」隐私保护指引')
+      util.toast('请先同意《用户隐私保护指引》（点上方「同意」）')
+      return
+    }
+    if (!path) {
+      util.toast('未获取到头像图片，请重试')
       return
     }
     if (this.avatarPicking) return
