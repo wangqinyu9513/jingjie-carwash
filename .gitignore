@@ -34,3 +34,7 @@ deploy/backup/logs/
 
 # tcb fn code download 的临时下载目录
 functions/
+
+# 自建对象存储（MinIO）部署：密钥与数据卷不进仓库
+deploy/oss/.env
+deploy/oss/data/
