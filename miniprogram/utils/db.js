@@ -711,12 +711,28 @@ async function adminBookingCancel(bookingId) {
   return store.adminBookingCancel(bookingId)
 }
 
-/** 开始服务（管理后台：pending/confirmed → serving，生成进行中订单） */
-async function adminBookingStart(bookingId) {
+/** 开始服务（管理后台：pending/confirmed → serving，生成进行中订单并占用所选工位） */
+async function adminBookingStart(bookingId, bayId) {
   if (isCloud()) {
-    return call('api', { action: 'admin.booking.start', payload: { bookingId } })
+    return call('api', { action: 'admin.booking.start', payload: { bookingId, bayId: bayId || '' } })
   }
-  return store.adminBookingStart(bookingId)
+  return store.adminBookingStart({ bookingId, bayId: bayId || '' })
+}
+
+/** 设置「禁止预约」日期范围（最长 7 天，仅一个有效范围） */
+async function adminBookingBlockSet(start, end) {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.block.set', payload: { start, end } })
+  }
+  return store.adminBookingBlockSet({ start, end })
+}
+
+/** 恢复预约（清除禁止预约日期范围） */
+async function adminBookingBlockClear() {
+  if (isCloud()) {
+    return call('api', { action: 'admin.booking.block.clear' })
+  }
+  return store.adminBookingBlockClear()
 }
 
 /** 完成服务（管理后台：serving → done；补录项目 + 余额优先扣 + 现场实付） */
@@ -909,6 +925,8 @@ module.exports = {
   adminBookingCancel,
   adminBookingStart,
   adminBookingFinish,
+  adminBookingBlockSet,
+  adminBookingBlockClear,
   adminBookingDelete,
   getRechargePlans,
   adminRechargePlans,

@@ -1540,7 +1540,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261231.1' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261231.2' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1728,6 +1728,78 @@ async function main() {
   assert(oMan.items.length === 2 && oMan.items.some((x) => x.custom === true && x.name === '发动机舱清洗'), '人工单 items 含自定义加项')
   const finAudit2 = auditRows().filter((r) => r.action === 'order.finish' && r.ok !== false)
   assert(!!finAudit2.length, '店员完成人工单写审计 order.finish')
+
+  // ========== 【25】预约选工位占用/完成释放 + 禁止预约 + 自助洗车不依赖服务目录（2026-12-31） ==========
+  section('【25】预约选工位占用/完成释放、禁止预约日期范围、自助洗车下架仍可开门')
+  coll('users').set('u_off', { _id: 'u_off', _openid: 'oid_off', nickName: '新用户', phone: '13800005555', carNo: '苏A00001', plates: ['苏A00001'], balance: 100, giftBalance: 0, createdAt: Date.now() })
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'disabled', sort: 2, gateId: '2', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'busy', sort: 3, gateId: '3', occupiedBy: 'u_x', orderId: 'o_x', startedAt: Date.now() })
+  // 自助精洗项目被下架（status=off）时，扫码/点工位开门仍可用，订单按固定起步价 5 元
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'off', sort: 1 })
+  currentOpenid = 'oid_off'
+  const gOff = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(gOff.code === 0 && gOff.data.opened === true && gOff.data.mode === 'start', '自助精洗项目下架后仍可正常开门（固定计费不依赖服务目录状态）', JSON.stringify(gOff).slice(0, 200))
+  const oOff = coll('orders').get(gOff.data.orderId)
+  assert(oOff && oOff.serviceName === '自助洗车' && oOff.price === 5 && oOff.gateBilling === true, '下架场景开门订单仍按自助洗车固定起步价 5 元计费', oOff && JSON.stringify([oOff.serviceName, oOff.price]))
+  coll('orders').delete(gOff.data.orderId)
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('users').set('u_off', Object.assign({}, coll('users').get('u_off'), { balance: 100 }))
+
+  // 禁止预约日期范围：最长 7 天 / 仅一个有效范围 / 恢复后可重设
+  currentOpenid = 'oid_staff'
+  const blkSet = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-01', end: '2027-05-07' } })
+  assert(blkSet.code === 0 && blkSet.data.block.days === 7, '设置禁止预约 7 天成功（2027-05-01 至 2027-05-07）', JSON.stringify(blkSet).slice(0, 160))
+  const blkDup = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-10', end: '2027-05-11' } })
+  assert(blkDup.code === 409 && /已有禁止预约/.test(blkDup.message || ''), '已有有效禁止范围时不能设置第二个（必须先恢复预约）', blkDup.code + ' ' + blkDup.message)
+  const blkLong = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-01', end: '2027-05-08' } })
+  assert(blkLong.code === 400 && /最长 7 天/.test(blkLong.message || ''), '禁止预约超过 7 天被拒（400）', blkLong.code + ' ' + blkLong.message)
+  const slBlocked = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slBlocked.code === 0 && slBlocked.data.blocked === true && slBlocked.data.slots.every((x) => x.full === true), '禁止预约范围内 booking.slots 返回 blocked 且所有时段置灰', JSON.stringify(slBlocked.data).slice(0, 200))
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  const bkBlocked = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  assert(bkBlocked.code === 409 && /暂停预约/.test(bkBlocked.message || ''), '禁止预约范围内用户无法提交预约（409）', bkBlocked.code + ' ' + bkBlocked.message)
+  currentOpenid = 'oid_staff'
+  const blkClear = await api.main({ action: 'admin.booking.block.clear', payload: {} })
+  assert(blkClear.code === 0 && blkClear.data.cleared === true, '恢复预约成功（清除禁止范围）', JSON.stringify(blkClear).slice(0, 160))
+  const slAfterClear = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slAfterClear.code === 0 && slAfterClear.data.blocked === false && slAfterClear.data.slots.every((x) => x.full === false), '恢复预约后日期与时段恢复可约', JSON.stringify(slAfterClear.data).slice(0, 200))
+
+  // 预约开始选工位：停用保养中的 2 号工位可安排，选中后占用 busy；使用中工位不可选；完成后释放并恢复原状态
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 100, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const bBay = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bBay.data._id } })
+  const stBay = await api.main({ action: 'admin.booking.start', payload: { bookingId: bBay.data._id, bayId: 'bay_2' } })
+  assert(stBay.code === 0 && stBay.data.bayId === 'bay_2' && stBay.data.bayName === '2号工位', '开始服务可选择停用保养中的工位（bay_2）', JSON.stringify(stBay).slice(0, 220))
+  const bay2Busy = coll('bays').get('bay_2')
+  assert(bay2Busy.status === 'busy' && bay2Busy.orderId === stBay.data.orderId && bay2Busy.occupiedBy === 'u_user' && bay2Busy.bookingPrevStatus === 'disabled', '所选工位立即占用：busy + 挂订单 + occupiedBy=预约用户，记录原状态 disabled', JSON.stringify(bay2Busy))
+  assert(coll('bookings').get(bBay.data._id).bayId === 'bay_2' && coll('bookings').get(bBay.data._id).status === 'serving', '预约记录写入所选工位并进入 serving')
+  currentOpenid = 'oid_off'
+  const gBookedBay = await api.main({ action: 'gate.open', payload: { bayId: 'bay_2', source: 'scan' } })
+  assert(gBookedBay.code === 403, '他人不能扫码打开被预约占用的工位（403）', gBookedBay.code + ' ' + gBookedBay.message)
+  currentOpenid = 'oid_user'
+  const b2 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '12:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: b2.data._id } })
+  const stBusy = await api.main({ action: 'admin.booking.start', payload: { bookingId: b2.data._id, bayId: 'bay_3' } })
+  assert(stBusy.code === 409 && /正在使用中/.test(stBusy.message || ''), '使用中的工位（bay_3）不能安排预约（409）', stBusy.code + ' ' + stBusy.message)
+  const stOccupied = await api.main({ action: 'admin.booking.start', payload: { bookingId: b2.data._id, bayId: 'bay_2' } })
+  assert(stOccupied.code === 409, '已被本次预约占用的工位不能重复安排给另一单（409）', stOccupied.code + ' ' + stOccupied.message)
+  // 完成 bBay：释放工位恢复停用，且时段释放可再约
+  const finBay = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bBay.data._id, cashAmount: 0 } })
+  assert(finBay.code === 0, '预约完成成功', JSON.stringify(finBay).slice(0, 160))
+  const bay2After = coll('bays').get('bay_2')
+  assert(bay2After.status === 'disabled' && (!bay2After.orderId || bay2After.orderId === null) && bay2After.occupiedBy === null, '预约完成后工位释放并恢复原状态（停用保养 → disabled）', JSON.stringify(bay2After))
+  const slReleased = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slReleased.code === 0 && slReleased.data.slots.find((x) => x.time === '08:00').full === false, '预约完成后原时段立即释放（08:00 不再置灰）', JSON.stringify(slReleased.data).slice(0, 200))
+  currentOpenid = 'oid_off'
+  const bkAgain = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  assert(bkAgain.code === 0 && !!bkAgain.data._id, '释放后其他用户可预约同一日期同一时段', bkAgain.code + ' ' + bkAgain.message)
+  currentOpenid = 'oid_staff'
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

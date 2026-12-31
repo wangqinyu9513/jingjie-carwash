@@ -417,3 +417,18 @@
 .svc-sheet__foot { display: flex; gap: 16rpx; }
 .svc-sheet__closebtn { flex: 1; }
 .svc-sheet__addbtn { flex: 1.4; }
+
+/* 门店禁止预约：日期条标灰 + 提示条（2026-12-31） */
+.date.is-blocked { opacity: 0.55; }
+.date__sub.is-blocked { color: #C2402A; font-size: 19rpx; }
+.date.is-active.is-blocked { opacity: 0.75; }
+.bk-blocked-tip {
+  margin: 12rpx 0 4rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: #FFF1EC;
+  border: 2rpx solid #F3C9BC;
+  color: #C2402A;
+  font-size: 23rpx;
+  line-height: 1.5;
+}

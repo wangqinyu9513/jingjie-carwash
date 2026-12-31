@@ -3,7 +3,7 @@
   <!-- 顶部深色页头卡（与首页 banner 同款 #79933D） -->
   <view class="page-hero">
     <view class="page-hero__ring"></view>
-    <view class="page-hero__title">我的记录</view>
+    <view class="page-hero__title">我的订单</view>
     <view class="page-hero__sub">{{tab === 'orders' ? heroSubOrders : heroSubBookings}}</view>
   </view>
 
@@ -59,7 +59,7 @@
       </view>
       <view class="row row--between order__meta">
         <text class="t-muted">{{item.carNo}}</text>
-        <text class="t-tiny">单号 {{item.id}}</text>
+        <text class="t-muted">单号 {{item.id}}</text>
       </view>
 
       <view class="order__actions" wx:if="{{item.status === 'unpaid'}}">
@@ -119,12 +119,8 @@
       </view>
       <view class="divider"></view>
       <view class="row row--between order__meta">
-        <text class="t-muted">{{item.bayName}}</text>
+        <text class="t-muted">预约号 {{item.noText}}</text>
         <text class="t-muted">{{item.timeText}}</text>
-      </view>
-      <!-- 预约号（上）与车牌号（下）上下排布，左对齐位置与洗车订单卡的「车牌 / 单号」一致 -->
-      <view class="order__meta">
-        <text class="t-tiny">预约号 {{item.noText}}</text>
       </view>
       <view class="order__meta">
         <text class="t-muted">{{item.carNo || '未填车牌'}}</text>

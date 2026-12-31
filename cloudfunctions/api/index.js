@@ -1287,10 +1287,11 @@ async function gateOpen(payload, user) {
   }
 
   if (bay.status === 'idle') {
+    // 自助洗车走固定计费（起步价 5 元含 5 分钟），不依赖服务目录里的「自助精洗」项目：
+    // 店主在服务管理里下架/删除该项目时，扫码开门仍应可用（2026-12-31 修复误报「已下架」）。
     const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
-    if (!svcRes || !svcRes.data || svcRes.data.deleted) return fail(404, '默认服务项目不存在，请先初始化数据')
-    const service = svcRes.data
-    if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
+    const svcDoc = svcRes && svcRes.data && !svcRes.data.deleted && svcRes.data.status === 'on' ? svcRes.data : null
+    const service = svcDoc || { _id: GATE_BILLING.serviceId, name: '自助洗车' }
 
     // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
@@ -1300,7 +1301,7 @@ async function gateOpen(payload, user) {
     const unpaidOrder = await findUserUnpaidOrder(user._id)
     if (unpaidOrder) {
       const owe = round2(Number(unpaidOrder.debt || unpaidOrder.totalPrice || unpaidOrder.price || 0))
-      return fail(409, `你有一笔未完成订单待支付 ¥${owe.toFixed(2)}（订单号 ${unpaidOrder._id || ''}），请先到「我的记录」补缴后再扫码开门`, { orderId: unpaidOrder._id || '', debt: owe })
+      return fail(409, `你有一笔未完成订单待支付 ¥${owe.toFixed(2)}（订单号 ${unpaidOrder._id || ''}），请先到「我的订单」补缴后再扫码开门`, { orderId: unpaidOrder._id || '', debt: owe })
     }
     // 有一笔待开始的订单（如预约/人工服务）也算占位：一个账号不能开两个门
     const active = await findUserActiveOrder(user._id)
@@ -2083,21 +2084,41 @@ function bookingCategoryOf(b) {
   return 'car'
 }
 
+/** 门店「禁止预约」设置：settings/booking_block，同一时间只允许一个有效日期范围 */
+const BOOKING_BLOCK_DOC = 'booking_block'
+const BOOKING_BLOCK_MAX_DAYS = 7
+
+async function getBookingBlock() {
+  const r = await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).get().catch(() => null)
+  const d = r && r.data
+  if (!d || !d.start || !d.end || d.active === false) return null
+  return { start: String(d.start), end: String(d.end), createdAt: d.createdAt || 0, createdBy: d.createdBy || '' }
+}
+
+function isDateInBookingBlock(date, block) {
+  const d = String(date || '')
+  return !!(block && block.start && block.end && d >= block.start && d <= block.end)
+}
+
 /**
- * 某时段是否已被占用：同一日期同一时段，只要有一单「门店已确认 / 进行中 / 已完成」就不可再约（置灰）。
- * 门店待确认（pending）不占名额 —— 等员工确认后才占用；取消类不占。
+ * 某时段是否已被占用（置灰）：
+ *   同一日期同一时段，只要有一单「门店已确认 / 进行中」就不可再约；
+ *   已完成（done）不再占用——订单在时段内结束后时段立刻释放，其他用户可继续预约（2026-12-31）；
+ *   待确认（pending）不占名额；取消类不占。
+ * 门店设置了「禁止预约」日期范围时，该范围内全部时段置灰。
  */
-function bookingSlotsInfo(bookings, date) {
+function bookingSlotsInfo(bookings, date, block) {
   const rows = bookings || []
+  const blocked = isDateInBookingBlock(date, block)
   const slots = BOOKING_TIME_SLOTS.map((time) => {
-    const taken = rows.some((b) => {
+    const taken = blocked || rows.some((b) => {
       if (!b || b.date !== date) return false
-      if (['confirmed', 'serving', 'done'].indexOf(b.status) < 0) return false
+      if (['confirmed', 'serving'].indexOf(b.status) < 0) return false
       return normalizeBookingSlot(b.time) === time
     })
     return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: taken ? 0 : 1, full: taken }
   })
-  return { capacity: 1, slots }
+  return { capacity: 1, blocked, slots }
 }
 
 function bookingNoOf(b) {
@@ -2116,6 +2137,12 @@ async function bookingCreate(payload, user) {
   if (BOOKING_TIME_SLOTS.indexOf(String(time)) < 0) return fail(400, '请选择到店时段（08:00-12:00 / 12:00-16:00 / 16:00-20:00）')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
+
+  // 门店「禁止预约」日期范围（如春节期间控量）：范围内一律不可预约
+  const block = await getBookingBlock()
+  if (isDateInBookingBlock(String(date), block)) {
+    return fail(409, `该日期（${block.start} 至 ${block.end}）暂停预约，请选择其他日期`)
+  }
 
   // 2026-12-29 晚：支持一次预约多个服务项目（左分类 + 右加号选购）
   // 兼容旧版单 serviceId 调用
@@ -2152,18 +2179,18 @@ async function bookingCreate(payload, user) {
     .limit(500)
     .get()
 
-  // 同一用户同一时段已有未取消的预约 → 不允许重复预约
+  // 同一用户同一时段已有未取消/未完成的预约 → 不允许重复预约（已完成的历史预约不拦）
   const dup = (dayRes.data || []).some(
     (b) =>
       b._openid === user._openid &&
-      ['pending', 'confirmed', 'serving', 'done'].indexOf(b.status) >= 0 &&
+      ['pending', 'confirmed', 'serving'].indexOf(b.status) >= 0 &&
       normalizeBookingSlot(b.time) === normalizeBookingSlot(time)
   )
   if (dup) return fail(409, '该时段你已有预约')
 
-  // 同一日期同一时段：门店已确认（或进行中/已完成）后不可再约（置灰）
+  // 同一日期同一时段：门店已确认或进行中不可再约（置灰）；已完成释放、取消释放
   const slotInfo = bookingSlotsInfo(dayRes.data || [], String(date)).slots.find((x) => x.time === time)
-  if (slotInfo && slotInfo.full) return fail(409, '该时段已被门店确认占用，请换个时段')
+  if (slotInfo && slotInfo.full) return fail(409, '该时段已被占用，请换个时段')
 
   const booking = {
     _openid: user._openid,
@@ -2214,7 +2241,47 @@ async function bookingSlots(payload) {
     .limit(500)
     .get()
     .catch(() => ({ data: [] }))
-  return ok(Object.assign({ date }, bookingSlotsInfo(res.data || [], date)))
+  const block = await getBookingBlock()
+  return ok(Object.assign({ date, block }, bookingSlotsInfo(res.data || [], date, block)))
+}
+
+/** 管理端设置「禁止预约」日期范围：最长 7 天；已有有效范围时必须先恢复预约才能重新设置 */
+async function adminBookingBlockSet(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const start = String((payload && payload.start) || '').trim()
+  const end = String((payload && payload.end) || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    return fail(400, '请选择禁止预约的开始和结束日期')
+  }
+  const s = dayStart(start)
+  const e = dayStart(end)
+  if (!s || !e || dayKey(s) !== start || dayKey(e) !== end) return fail(400, '日期格式不正确')
+  if (e < s) return fail(400, '结束日期不能早于开始日期')
+  const days = Math.round((e - s) / 86400000) + 1
+  if (days > BOOKING_BLOCK_MAX_DAYS) return fail(400, `禁止预约日期范围最长 ${BOOKING_BLOCK_MAX_DAYS} 天`)
+
+  const existing = await getBookingBlock()
+  if (existing) {
+    return fail(409, `当前已有禁止预约日期范围（${existing.start} 至 ${existing.end}），请先恢复预约后再重新设置`)
+  }
+  const t = now()
+  await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).set({
+    data: { start, end, days, active: true, createdAt: t, createdBy: user._id || '', updatedAt: t },
+  })
+  await audit(user, 'booking.block', `禁止预约 ${start} 至 ${end}（共 ${days} 天）`)
+  return ok({ block: { start, end, days } })
+}
+
+/** 管理端恢复预约：清除禁止预约日期范围 */
+async function adminBookingBlockClear(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const existing = await getBookingBlock()
+  if (!existing) return fail(400, '当前没有禁止预约的日期范围')
+  await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).remove().catch(() => {})
+  await audit(user, 'booking.block.clear', `恢复预约（原禁止范围 ${existing.start} 至 ${existing.end}）`)
+  return ok({ block: null, cleared: true })
 }
 
 async function bookingCancel(payload, user) {
@@ -3046,7 +3113,8 @@ async function adminBookings(payload, user) {
     )
   }
 
-  return ok({ list: rows, total: rows.length, counts })
+  const block = await getBookingBlock()
+  return ok({ list: rows, total: rows.length, counts, block })
 }
 
 /** 营业额查询允许的最长区间：1 年（366 天，含闰年） */
@@ -3225,7 +3293,7 @@ async function adminBookingDelete(payload, user) {
 async function adminBookingStart(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
-  const { bookingId } = payload || {}
+  const bookingId = (payload && payload.bookingId) || ''
   if (!bookingId) return fail(400, '缺少预约参数')
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '预约不存在')
@@ -3235,6 +3303,27 @@ async function adminBookingStart(payload, user) {
   if (b.status !== 'pending' && b.status !== 'confirmed') {
     return fail(400, '该预约已取消，不能开始服务')
   }
+
+  // 选择工位（2026-12-31）：空闲工位，或工位管理里「停用保养」让店员主动占用的工位；
+  // 使用中的工位不可选。未传 bayId 时自动挑一个可用工位（兼容旧客户端）。
+  const wan = String((payload && payload.bayId) || '').trim()
+  let bay = null
+  if (wan) {
+    const br = await db.collection(C.BAYS).doc(wan).get().catch(() => null)
+    bay = br && br.data ? br.data : null
+    if (!bay) return fail(404, '工位不存在')
+    if (bay.status !== 'idle' && bay.status !== 'disabled') {
+      return fail(409, `「${bay.name || '该工位'}」正在使用中，请选择空闲或停用保养中的工位`)
+    }
+  } else {
+    const br = await db.collection(C.BAYS).orderBy('sort', 'asc').limit(50).get().catch(() => ({ data: [] }))
+    const all = br.data || []
+    bay = all.find((x) => x.status === 'idle') || all.find((x) => x.status === 'disabled') || null
+    if (!bay) return fail(409, '当前没有可用工位（空闲或停用保养中），请先释放工位')
+  }
+  const bayId = bay._id
+  const bayName = bay.name || '门店安排'
+  const bayPrevStatus = bay.status === 'disabled' ? 'disabled' : 'idle'
 
   const t = now()
   const orderId = makeNo('JJ')
@@ -3251,8 +3340,8 @@ async function adminBookingStart(payload, user) {
     totalPrice: amount,
     amount,
     qty: items.reduce((s, x) => s + (Number(x.qty) || 1), 0) || 1,
-    bayId: b.bayId || '',
-    bayName: b.bayName || '门店安排',
+    bayId,
+    bayName,
     carNo: b.carNo || '',
     payMethod: 'balance',
     status: 'in_progress',
@@ -3268,17 +3357,48 @@ async function adminBookingStart(payload, user) {
     giftUsed: 0,
   }
   await db.collection(C.ORDERS).add({ data: order })
-  await db.collection(C.BOOKINGS).doc(bookingId).update({
-    data: {
-      status: 'serving',
-      orderId,
-      startedAt: t,
-      startedBy: user._id || '',
-      confirmedAt: b.confirmedAt || t,
-    },
-  })
-  await audit(user, 'booking.start', `预约开始服务 ${bookingId}（${b.date || ''} ${b.time || ''}）→ 订单 ${orderId}`)
-  return ok({ bookingId, status: 'serving', orderId, order })
+  // 原子占位：只有仍为所选状态（空闲/停用）才更新成功，防止并发把同一工位分给两单
+  const up = await db
+    .collection(C.BAYS)
+    .where({ _id: bayId, status: bayPrevStatus })
+    .update({
+      data: {
+        status: 'busy',
+        occupiedBy: b.userId,
+        orderId,
+        startedAt: t,
+        lastOpenAt: null,
+        lastOpenBy: null,
+        bookingId,
+        bookingPrevStatus: bayPrevStatus,
+      },
+    })
+  if (!up || !up.stats || up.stats.updated === 0) {
+    await db.collection(C.ORDERS).doc(orderId).remove().catch(() => {})
+    return fail(409, '该工位刚被占用，请重新选择工位')
+  }
+  try {
+    await db.collection(C.BOOKINGS).doc(bookingId).update({
+      data: {
+        status: 'serving',
+        orderId,
+        bayId,
+        bayName,
+        startedAt: t,
+        startedBy: user._id || '',
+        confirmedAt: b.confirmedAt || t,
+      },
+    })
+  } catch (e) {
+    // 预约更新失败：回滚工位与订单，避免工位被凭空占用
+    await db.collection(C.BAYS).doc(bayId).update({
+      data: { status: bayPrevStatus, occupiedBy: null, orderId: null, startedAt: null, bookingId: null, bookingPrevStatus: null },
+    }).catch(() => {})
+    await db.collection(C.ORDERS).doc(orderId).remove().catch(() => {})
+    throw e
+  }
+  await audit(user, 'booking.start', `预约开始服务 ${bookingId}（${b.date || ''} ${b.time || ''}）→ 订单 ${orderId}，工位 ${bayName}`)
+  return ok({ bookingId, status: 'serving', orderId, order, bayId, bayName, bayPrevStatus })
 }
 
 /**
@@ -3397,6 +3517,26 @@ async function adminBookingFinish(payload, user) {
       finishedBy: user._id || '',
     },
   })
+  // 预约完成：释放占用的工位（2026-12-31）。停用保养中的工位恢复为停用，空闲工位恢复为空闲
+  if (b.bayId) {
+    const br = await db.collection(C.BAYS).doc(b.bayId).get().catch(() => null)
+    const bay = br && br.data ? br.data : null
+    if (bay && bay.orderId === orderId) {
+      const restore = bay.bookingPrevStatus === 'disabled' ? 'disabled' : 'idle'
+      await db.collection(C.BAYS).doc(b.bayId).update({
+        data: {
+          status: restore,
+          orderId: null,
+          occupiedBy: null,
+          startedAt: null,
+          lastOpenAt: null,
+          lastOpenBy: null,
+          bookingId: null,
+          bookingPrevStatus: null,
+        },
+      }).catch(() => {})
+    }
+  }
   await audit(user, 'booking.finish', `预约完成 ${bookingId}（${serviceName} ¥${amount.toFixed(2)}，余额 ¥${useBalance.toFixed(2)} + 现场实付 ¥${cashActual.toFixed(2)}）`)
   return ok({
     bookingId, status: 'done', serviceName, amount,
@@ -3578,10 +3718,12 @@ async function adminBayRelease(payload, user) {
 
   const bay = res.data
   const orderId = bay.orderId
+  let releasedOrder = null
 
   if (orderId) {
     const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
     const order = or && or.data
+    releasedOrder = order || null
     if (order && ['paid', 'in_progress'].indexOf(order.status) >= 0) {
       await db.collection(C.ORDERS).doc(orderId).update({
         data: { status: 'cancelled', cancelReason: reason || '门店强制释放工位', cancelledAt: now() },
@@ -3604,11 +3746,24 @@ async function adminBayRelease(payload, user) {
           },
         })
       }
+      // 预约服务单被强制释放：预约同步取消，避免停在「进行中」无法结束
+      if (order.bookingId) {
+        const bkr = await db.collection(C.BOOKINGS).doc(order.bookingId).get().catch(() => null)
+        if (bkr && bkr.data && bkr.data.status === 'serving') {
+          await db.collection(C.BOOKINGS).doc(order.bookingId).update({
+            data: { status: 'shop_cancelled', cancelledAt: now(), cancelledBy: user._id || '', cancelTag: 'shop', cancelReason: reason || '门店强制释放工位' },
+          }).catch(() => {})
+        }
+      }
     }
   }
 
+  const restoreStatus = bay.bookingPrevStatus === 'disabled' ? 'disabled' : (bay.status === 'disabled' ? 'disabled' : 'idle')
   await db.collection(C.BAYS).doc(bayId).update({
-    data: { status: bay.status === 'disabled' ? 'disabled' : 'idle', orderId: null, occupiedBy: null, startedAt: null },
+    data: {
+      status: restoreStatus, orderId: null, occupiedBy: null, startedAt: null,
+      bookingId: null, bookingPrevStatus: null,
+    },
   })
   await audit(user, 'bay.release', `${bay.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
   return ok({ bayId, released: true })
@@ -4509,7 +4664,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261231.1', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261231.2', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
@@ -4581,6 +4736,9 @@ const ROUTES = {
   'admin.booking.cancel': auth(adminBookingCancel),
   'admin.booking.start': auth(adminBookingStart),
   'admin.booking.finish': auth(adminBookingFinish),
+  // 预约管理：一键禁止预约日期范围（最长 7 天，仅一个有效范围）与恢复预约
+  'admin.booking.block.set': auth(adminBookingBlockSet),
+  'admin.booking.block.clear': auth(adminBookingBlockClear),
   'admin.recharge.plans': auth(adminRechargePlans),
   'admin.recharge.plans.save': auth(adminRechargePlansSave),
   'admin.booking.delete': auth(adminBookingDelete),

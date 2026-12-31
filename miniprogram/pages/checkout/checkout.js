@@ -220,7 +220,7 @@ Page({
         const paid = await this.waitOrderPaid(order._id || order.id)
         wx.hideLoading()
         if (!paid) {
-          util.toast('支付结果确认中，请稍后在「我的记录」查看订单状态')
+          util.toast('支付结果确认中，请稍后在「我的订单」查看订单状态')
           this.setData({ submitting: false })
           return
         }

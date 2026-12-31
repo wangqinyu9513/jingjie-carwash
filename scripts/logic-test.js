@@ -394,7 +394,7 @@ store.adminBookingStart(c4.id)
 assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '12:00').full, true, '进行中的预约也占用该时段')
 store.upsertUser({ id: 'u_cap4', phone: '13800002224', balance: 100 })
 store.adminBookingFinish({ bookingId: c4.id, cashAmount: 0 })
-assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '12:00').full, true, '已完成的预约也占用该时段')
+assertEqual(store.bookingSlots(capDate).slots.find((x) => x.time === '12:00').full, false, '已完成的预约释放时段（不再置灰，可继续预约）')
 
 // 旧 30 分钟刻度（08:30）归属 08:00 时段
 const c5 = capBook('u_cap5', '16:00')
@@ -1098,6 +1098,89 @@ store.reset()
   assertEqual(finMan2.status, 'done', '补足实付后完成成功')
 }
 
+store.reset()
+
+/* ------------------ 16. 预约选工位占用 + 完成释放 + 禁止预约（2026-12-31） ------------------ */
+console.log('\n【16】预约开始选工位占用、完成释放时段、禁止预约日期范围（最长 7 天、唯一有效范围）')
+store.reset()
+{
+  store.upsertUser({ id: 'u_bk_bay', phone: '13800006666', balance: 200, giftBalance: 0 })
+  store.upsertUser({ id: 'u_other_x' })
+  // 工位：bay_1 空闲，bay_3 停用保养中（演示数据 bay_2 使用中）
+  const db0 = store.read()
+  db0.bays.find((b) => b.id === 'bay_3').status = 'disabled'
+  store.write(db0)
+
+  const b = store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2027-06-01', time: '08:00' })
+  store.adminBookingConfirm(b.id)
+  // 选择停用保养中的 3 号工位开始 → 占用 busy、停用前状态记录 disabled
+  const st = store.adminBookingStart({ bookingId: b.id, bayId: 'bay_3' })
+  assertEqual(st.bayId, 'bay_3', '预约开始选择工位 bay_3 成功')
+  assertEqual(store.adminBays().find((x) => x.id === 'bay_3').status, 'busy', '开始后所选工位变为使用中（被占用）')
+  const db1 = store.read()
+  assertEqual(db1.bays.find((x) => x.id === 'bay_3').occupiedBy, 'u_bk_bay', '工位 occupiedBy 记录预约用户')
+  assertEqual(db1.bays.find((x) => x.id === 'bay_3').orderId, st.orderId, '工位挂上预约生成的订单')
+  expectThrow(
+    () => store.gateOpen({ userId: 'u_other_x', bayId: 'bay_3' }),
+    'BAY_BUSY',
+    '他人不能扫码打开被预约占用的工位'
+  )
+  expectThrow(
+    () => store.gateOpen({ userId: 'u_bk_bay', bayId: 'bay_3' }),
+    'NOT_GATE_ORDER',
+    '预约本人也不能自行开门（预约单由门店安排）'
+  )
+  // 使用中的工位不能选
+  const b2 = store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2027-06-02', time: '08:00' })
+  store.adminBookingConfirm(b2.id)
+  expectThrow(() => store.adminBookingStart({ bookingId: b2.id, bayId: 'bay_2' }), 'BAY_BUSY', '使用中的工位不能安排预约')
+  // 未指定工位时自动挑空闲工位
+  const st2 = store.adminBookingStart({ bookingId: b2.id })
+  assertEqual(st2.bayId, 'bay_1', '未指定工位时自动占用空闲工位 bay_1')
+  store.adminBookingFinish({ bookingId: b2.id, cashAmount: 0 })
+  assertEqual(store.adminBays().find((x) => x.id === 'bay_1').status, 'idle', '空闲工位上的预约完成后释放为空闲')
+
+  // 完成 3 号工位上的预约：时段释放，工位恢复停用保养
+  store.adminBookingFinish({ bookingId: b.id, cashAmount: 0 })
+  assertEqual(store.adminBays().find((x) => x.id === 'bay_3').status, 'disabled', '停用保养中的工位被预约完成后恢复「已停用」')
+  const slotsAfter = store.bookingSlots('2027-06-01')
+  assertEqual(slotsAfter.slots.find((x) => x.time === '08:00').full, false, '预约完成后 08:00 时段立即释放（可再约）')
+  // 其他用户可再约同日期同时段
+  store.upsertUser({ id: 'u_bk_bay2', phone: '13800007777' })
+  const b3 = store.createBooking({ userId: 'u_bk_bay2', serviceId: 'svc_self', date: '2027-06-01', time: '08:00' })
+  assert(!!b3.id, '已完成释放后其他用户可预约同一时段')
+
+  // 禁止预约：最长 7 天、仅一个有效范围、恢复后可重新设置
+  const blk = store.adminBookingBlockSet({ start: '2027-06-10', end: '2027-06-16' })
+  assertEqual(blk.block.days, 7, '禁止预约日期范围 7 天（最长 7 天）')
+  const slB = store.bookingSlots('2027-06-12')
+  assertEqual(slB.blocked, true, '禁止预约范围内日期 blocked=true')
+  assert(slB.slots.every((x) => x.full === true), '禁止预约范围内所有时段置灰')
+  expectThrow(
+    () => store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2027-06-12', time: '08:00' }),
+    'DATE_BLOCKED',
+    '禁止预约范围内不可提交预约'
+  )
+  expectThrow(
+    () => store.adminBookingBlockSet({ start: '2027-06-20', end: '2027-06-21' }),
+    'BOOKING_BLOCK_EXISTS',
+    '已有有效禁止范围时不能直接再设置（必须先恢复预约）'
+  )
+  expectThrow(
+    () => store.adminBookingBlockSet({ start: '2027-07-01', end: '2027-07-08' }),
+    'DATE_RANGE_TOO_LONG',
+    '超过 7 天被拒'
+  )
+  assertEqual(store.bookingSlots('2027-06-09').blocked, false, '范围外日期不受影响')
+  store.adminBookingBlockClear()
+  assertEqual(store.bookingSlots('2027-06-12').blocked, false, '恢复预约后日期不再禁止')
+  const b4 = store.createBooking({ userId: 'u_bk_bay', serviceId: 'svc_self', date: '2027-06-12', time: '08:00' })
+  assert(!!b4.id, '恢复预约后该日期可正常预约')
+  const blk2 = store.adminBookingBlockSet({ start: '2027-08-01', end: '2027-08-02' })
+  assertEqual(blk2.block.days, 2, '恢复预约后可以重新选择新的禁止预约日期范围')
+  store.adminBookingBlockClear()
+  expectThrow(() => store.adminBookingBlockClear(), 'BOOKING_BLOCK_NOT_FOUND', '没有禁止范围时恢复预约被拒')
+}
 store.reset()
 
 /* ------------------ 5. 汇总 ------------------ */
