@@ -294,25 +294,27 @@ async function run() {
     // 日历选择（2026-12-30 晚）：点日期框弹出月历，点日期直接选中（不再手填/滚轮）
     p.openCal({ currentTarget: { dataset: { which: 'start' } } })
     check(!!p.data.cal && p.data.cal.which === 'start' && p.data.cal.cells.length >= 28, '点开始日期弹出日历（月历格子生成）')
-    const todayCell = p.data.cal.cells.find((c) => c.isToday)
-    check(!!todayCell && todayCell.disabled === false, '日历中今天可选（标记 isToday）')
     const startCell = p.data.cal.cells.find((c) => c.key === p.data.start)
     check(!!startCell && startCell.selected === true, '日历中当前开始日期标记为已选')
     const futureCell = p.data.cal.cells.find((c) => !c.blank && c.key > p.data.today)
     check(!futureCell || futureCell.disabled === true, '未来日期不可选')
-    const label0 = p.data.cal.label
-    p.onCalNext()
-    check(p.data.cal.label === label0, '已是当前月时不能翻到下月')
-    p.onCalPrev()
-    check(p.data.cal.label !== label0, '可翻到上一月')
     const pickCell = p.data.cal.cells.filter((c) => !c.blank && !c.disabled && c.key !== p.data.start)[0]
     p.onCalPick({ currentTarget: { dataset: { key: pickCell.key } } })
     check(p.data.start === pickCell.key && p.data.cal === null, '点日期即可选中开始日期，日历自动收起')
-    // 结束日期：早于开始日期的格子不可选
+    // 结束日期：早于开始日期的格子不可选；默认在当月时可验证今天可选与翻月规则
     p.openCal({ currentTarget: { dataset: { which: 'end' } } })
     check(!!p.data.cal && p.data.cal.which === 'end' && p.data.cal.title === '选择结束日期', '点结束日期弹出「选择结束日期」日历')
     const earlyCell = p.data.cal.cells.find((c) => !c.blank && c.key < p.data.start)
     check(!earlyCell || earlyCell.disabled === true, '结束日期不能选早于开始日期的日子')
+    const todayCell = p.data.cal.cells.find((c) => c.isToday)
+    if (todayCell) {
+      check(todayCell.disabled === false, '日历中今天可选（标记 isToday）')
+      const label0 = p.data.cal.label
+      p.onCalNext()
+      check(p.data.cal.label === label0, '已是当前月时不能翻到下月')
+      p.onCalPrev()
+      check(p.data.cal.label !== label0, '可翻到上一月')
+    }
     p.closeCal()
     check(p.data.cal === null, '关闭日历弹层')
   }

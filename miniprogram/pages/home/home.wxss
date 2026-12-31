@@ -21,125 +21,76 @@
 /* 只压缩顶部 hero，其余块保持既定尺寸，不被 flex 挤压 */
 .notice-bar, .member, .grid, .bays-card, .fee-tip { flex-shrink: 0; }
 
-/* ================= 1. hero（2026-12-29 晚 8：作为唯一弹性块，空间不足时先压缩顶部图片） ================= */
+/* ================= 1. hero（2027-01-01：换成品牌头图，LOGO 完整露出） =================
+   头图 1500×840 = 750×420rpx @2x，与 hero 同比例；用 aspectFill 居中裁切，
+   hero 高度在 320~618rpx 之间时 LOGO（含外围箭头/星星）都不会被切到 */
 .hv {
   position: relative;
   flex: 1 1 auto;
   height: 420rpx;
   min-height: 0;
   overflow: hidden;
-  background:
-    radial-gradient(420rpx 320rpx at 78% 30%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
-    linear-gradient(168deg, #C2E7DB 0%, #A8D8C8 42%, #93CCB9 72%, #8FC7B4 100%);
+  background: #D9E3DA;
 }
-.hv__hill1 {
+.hv__bg {
   position: absolute;
-  left: -62rpx;
-  bottom: -94rpx;
-  width: 656rpx;
-  height: 312rpx;
-  border-radius: 50% 50% 0 0;
-  background: rgba(255, 255, 255, 0.16);
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
 }
-.hv__hill2 {
-  position: absolute;
-  right: -125rpx;
-  bottom: -141rpx;
-  width: 656rpx;
-  height: 328rpx;
-  border-radius: 50% 50% 0 0;
-  background: rgba(121, 147, 61, 0.16);
-}
-/* 底部渐隐：hero 的绿色分层柔和过渡到页面底色 #F5F6F3（渐变过渡） */
+/* 底部短渐隐：头图底边浅绿柔和过渡到页面底色 #F5F6F3（只盖住底部留白，不压 LOGO） */
 .hv::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 220rpx;
+  height: 72rpx;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(180deg,
     rgba(245, 246, 243, 0) 0%,
-    rgba(245, 246, 243, 0.06) 22%,
-    rgba(245, 246, 243, 0.20) 44%,
-    rgba(245, 246, 243, 0.46) 66%,
-    rgba(245, 246, 243, 0.78) 85%,
+    rgba(245, 246, 243, 0.25) 45%,
+    rgba(245, 246, 243, 0.72) 82%,
     #F5F6F3 100%);
 }
 
-/* 顶部：定位 + 胶囊 */
+/* 顶部定位胶囊：放在头图左上角留白处，不挡 LOGO */
 .hv__top {
   position: relative;
   z-index: 4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 52rpx 41rpx 0;
-  color: #FFFFFF;
+  padding: 20rpx 0 0 26rpx;
 }
 .hv__loc {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  font-size: 30rpx;
-  font-weight: 800;
-  text-shadow: 0 3rpx 9rpx rgba(20, 80, 60, 0.25);
+  max-width: 170rpx;
+  height: 46rpx;
+  padding: 0 18rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 4rpx 12rpx rgba(45, 74, 61, 0.08);
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #3F5A4B;
 }
 .hv__locico {
-  width: 34rpx;
-  height: 34rpx;
-  margin-right: 9rpx;
+  flex-shrink: 0;
+  width: 26rpx;
+  height: 26rpx;
+  margin-right: 6rpx;
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.8 7-12.2A7 7 0 1 0 5 9.8C5 15.2 12 22 12 22z' fill='%23FFFFFF'/%3E%3Ccircle cx='12' cy='9.8' r='2.8' fill='%2391CBB8'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.8 7-12.2A7 7 0 1 0 5 9.8C5 15.2 12 22 12 22z' fill='%235A7A4E'/%3E%3Ccircle cx='12' cy='9.8' r='2.8' fill='%23FFFFFF'/%3E%3C/svg%3E");
 }
-.hv__caps {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 168rpx;
-  height: 52rpx;
-  border-radius: 999rpx;
-  background: rgba(30, 60, 45, 0.14);
-  color: #FFFFFF;
-}
-.hv__capsdot { flex: 1; text-align: center; font-size: 31rpx; font-weight: 800; letter-spacing: -2rpx; }
-.hv__capssep { width: 2rpx; height: 28rpx; background: rgba(255, 255, 255, 0.4); }
-
-/* 文案 */
-.hv__copy {
-  position: relative;
-  z-index: 4;
-  margin: 30rpx 0 0 41rpx;
-  color: #FFFFFF;
-}
-.hv__copy-kicker { font-size: 25rpx; font-weight: 500; letter-spacing: 2rpx; opacity: 0.95; }
-.hv__copy-title {
-  margin-top: 6rpx;
-  font-size: 44rpx;
-  line-height: 1.2;
-  letter-spacing: 3rpx;
-  font-weight: 800;
-  text-shadow: 0 5rpx 16rpx rgba(20, 80, 60, 0.25);
-}
-.hv__copy-sub { margin-top: 8rpx; font-size: 20rpx; opacity: 0.92; }
-
-/* 水枪插画（放大到 332×347rpx，垂直居中于 hero，随 hero 变高自然居中） */
-.hv__art {
-  position: absolute;
-  right: 26rpx;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 332rpx;
-  height: 347rpx;
-  z-index: 2;
-  pointer-events: none;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 100% 100%;
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20230%20240'%3E%20%3Cellipse%20cx='118'%20cy='226'%20rx='84'%20ry='12'%20fill='%23144637'%20fill-opacity='.14'/%3E%20%3Ccircle%20cx='54'%20cy='196'%20r='15'%20fill='%23FFFFFF'%20fill-opacity='.55'/%3E%20%3Ccircle%20cx='82'%20cy='208'%20r='10'%20fill='%23FFFFFF'%20fill-opacity='.5'/%3E%20%3Ccircle%20cx='36'%20cy='212'%20r='8'%20fill='%23FFFFFF'%20fill-opacity='.45'/%3E%20%3C!--%20水柱%20--%3E%20%3Cpath%20d='M190%2090%20q22%202%2026%2022'%20fill='none'%20stroke='%23CDEBE0'%20stroke-width='6'%20stroke-linecap='round'%20stroke-opacity='.95'/%3E%20%3Cpath%20d='M198%2082%20q26%204%2028%2030'%20fill='none'%20stroke='%2391CBB8'%20stroke-width='5'%20stroke-linecap='round'%20stroke-opacity='.7'/%3E%20%3Ccircle%20cx='216'%20cy='76'%20r='5'%20fill='%23FFFFFF'%20fill-opacity='.9'/%3E%20%3Ccircle%20cx='226'%20cy='94'%20r='3.5'%20fill='%23FFFFFF'%20fill-opacity='.8'/%3E%20%3C!--%20握把%20--%3E%20%3Cpath%20d='M70%20108%20L56%20174%20q-4%2016%2012%2016%20h26%20q13%200%2015%20-12%20l12%20-62%20z'%20fill='%232F4A3D'/%3E%20%3C!--%20枪身%20--%3E%20%3Crect%20x='40'%20y='52'%20width='120'%20height='58'%20rx='26'%20fill='%2379933D'/%3E%20%3Crect%20x='40'%20y='52'%20width='120'%20height='30'%20rx='15'%20fill='%2397AF59'/%3E%20%3C!--%20扳机护圈%20+%20扳机%20--%3E%20%3Cpath%20d='M120%20110%20q22%2010%2016%2036'%20fill='none'%20stroke='%232F4A3D'%20stroke-width='8'%20stroke-linecap='round'/%3E%20%3Cpath%20d='M124%20116%20q10%208%206%2024'%20fill='none'%20stroke='%23F58E3C'%20stroke-width='6'%20stroke-linecap='round'/%3E%20%3C!--%20枪口喷嘴%20--%3E%20%3Crect%20x='152'%20y='66'%20width='34'%20height='30'%20rx='9'%20fill='%2363792F'/%3E%20%3Crect%20x='172'%20y='72'%20width='14'%20height='18'%20rx='4'%20fill='%23CDEBE0'/%3E%20%3C!--%20顶部旋钮%20--%3E%20%3Ccircle%20cx='100'%20cy='54'%20r='12'%20fill='%23F58E3C'/%3E%20%3C!--%20底部水壶%20--%3E%20%3Cpath%20d='M150%20112%20L186%20106%20L190%20178%20q0%2012%20-12%2012%20h-14%20q-12%200%20-12%20-12%20z'%20fill='%2391CBB8'/%3E%20%3Crect%20x='152'%20y='98'%20width='34'%20height='14'%20rx='7'%20fill='%2379933D'/%3E%20%3Cpath%20d='M160%20130%20h24%20M160%20144%20h24'%20stroke='%23FFFFFF'%20stroke-width='4'%20stroke-linecap='round'%20stroke-opacity='.55'/%3E%20%3C/svg%3E");
+.hv__loctext {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 滚动公告条（从 hero 内移出：贴到会员卡上方，放大为独立胶囊，淡绿渐变） */
@@ -469,10 +420,7 @@
 /* ================= 7. 矮屏（如 375×667）压缩：保证首页一屏不滚动 ================= */
 @media (max-height: 720px) {
   .hv { height: 340rpx; min-height: 0; }
-  .hv__top { padding-top: 40rpx; }
-  .hv__copy { margin-top: 14rpx; }
-  .hv__copy-title { font-size: 40rpx; }
-  .hv__art { width: 286rpx; height: 299rpx; }
+  .hv__top { padding-top: 14rpx; }
   .notice-bar { height: 68rpx; margin-top: 14rpx; }
   .notice-bar__horn { width: 52rpx; height: 52rpx; margin-right: 12rpx; }
   .notice-bar__hornico { width: 32rpx; height: 32rpx; }

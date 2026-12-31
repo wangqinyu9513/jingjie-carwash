@@ -1,36 +1,16 @@
 <view class="home page-wrap page-wrap--tabbar" style="{{pageH ? 'height:' + pageH + 'px;' : ''}}">
 
-  <!-- ============ hero：绿色渐变头图 + 定位 + 插画 + 滚动公告 ============ -->
-  <view class="hv">
-    <view class="hv__hill1"></view>
-    <view class="hv__hill2"></view>
+  <!-- ============ hero：品牌头图（塔塔车 LOGO，整块可见）+ 定位胶囊 ============ -->
+  <view class="hv" bindtap="goShopInfo">
+    <image class="hv__bg" src="/images/home-hero-tata.jpg" mode="aspectFill"></image>
 
-    <!-- 顶部定位（门店名/城市）+ 小程序胶囊位 -->
+    <!-- 顶部定位（门店所在城市，点整块头图都可进「门店信息」） -->
     <view class="hv__top">
-      <view class="hv__loc" bindtap="goShopInfo">
+      <view class="hv__loc">
         <view class="hv__locico"></view>
-        <text>{{shop.city || '深圳'}}</text>
-      </view>
-      <view class="hv__caps">
-        <text class="hv__capsdot">···</text>
-        <text class="hv__capssep"></text>
-        <text class="hv__capsdot">◎</text>
+        <text class="hv__loctext">{{shop.city || '深圳'}}</text>
       </view>
     </view>
-
-    <!-- 文案（门店名与营业时间，可在「门店信息」里改） -->
-    <view class="hv__copy" bindtap="goShopInfo">
-      <view class="hv__copy-kicker">{{heroKicker}}</view>
-      <view class="hv__copy-title">
-        <view>{{heroTitleTop}}</view>
-        <view>{{heroTitleBottom}}</view>
-      </view>
-      <view class="hv__copy-sub">{{heroSub}}</view>
-    </view>
-
-    <!-- 洗车液瓶插画（定稿 SVG，样式里以背景图内联） -->
-    <view class="hv__art"></view>
-
   </view>
 
   <!-- 滚动公告条：hero 下方独立胶囊（文案由店主在「门店信息 → 首页滚动公告」维护） -->
