@@ -27,7 +27,7 @@
       <input
         class="field__input"
         value="{{name}}"
-        placeholder="例如：塔塔车(城东店)"
+        placeholder="例如：塔塔车(高新店)"
         maxlength="60"
         bindinput="onName"
       />

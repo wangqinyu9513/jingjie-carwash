@@ -39,7 +39,7 @@ const COLLECTIONS = [
 
 const SHOP = {
   name: '塔塔车',
-  branch: '城东旗舰店',
+  branch: '',
   address: '请在此填写门店真实地址',
   hours: '08:00 - 21:00',
   phone: '13451877452',

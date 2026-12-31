@@ -276,7 +276,7 @@ Page({
     wx.openLocation({
       latitude: Number(shop.latitude),
       longitude: Number(shop.longitude),
-      name: shop.name + ' ' + shop.branch,
+      name: [shop.name, shop.branch].filter(Boolean).join(' '),
       address: shop.address,
       scale: 18,
     })

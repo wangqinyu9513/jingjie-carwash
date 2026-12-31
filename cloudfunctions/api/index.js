@@ -2808,7 +2808,7 @@ async function adminShopSave(payload, user) {
   }
   const latitude = numOrNull(payload.latitude)
   const longitude = numOrNull(payload.longitude)
-  // 门店位置名称（地图选点返回的 POI 名称，如「塔塔车(城东店)」）
+  // 门店位置名称（地图选点返回的 POI 名称，如「塔塔车(高新店)」）
   const locationName = String(payload.locationName || '').trim().slice(0, 60)
 
   const t = now()

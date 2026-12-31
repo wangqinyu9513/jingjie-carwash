@@ -53,7 +53,7 @@ const APP = {
   globalData: {
     dataSource: 'local',
     userId: 'u_demo_001',
-    shopName: '净界自助洗车 · 城东旗舰店',
+    shopName: '塔塔车',
   },
 }
 global.getApp = () => APP
