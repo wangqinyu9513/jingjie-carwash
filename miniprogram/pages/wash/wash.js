@@ -221,7 +221,7 @@ Page({
 
   /**
    * 结束洗车（2026-12-28 改版）：
-   *   自助计时单 → 弹确认「确认结束？门开后 30 秒自动下落」→ 确定后直接 gate.finish 扣款结算
+   *   自助计时单 → 弹确认「确定开门吗？门开后 40 秒自动落下。」→ 确定后直接 gate.finish 先开门再扣款结算
    *     → 直接进入订单详情（结束）页；不再经过 settle「确认支付」页面
    *   普通订单 → 仍走原「确认完成」流程
    */
@@ -231,7 +231,7 @@ Page({
     const isGate = !!order.gateBilling
     if (isGate && order.bayId) {
       if (this.data.busy) return
-      const yes = await util.confirm('确认结束？门开后 30 秒自动下落', '结束洗车')
+      const yes = await util.confirm('确定开门吗？门开后 40 秒自动落下。', '结束洗车')
       if (!yes) return
       this.setData({ busy: true })
       wx.showLoading({ title: '正在结束并结算', mask: true })

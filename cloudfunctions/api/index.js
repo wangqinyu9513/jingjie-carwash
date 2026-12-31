@@ -622,6 +622,91 @@ async function createWxPayment({ openid: oid, orderId, totalFee, description }) 
   }
 }
 
+
+/** 32 位随机串（查单/退款 nonceStr） */
+function nonceStr32() {
+  return (Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 32)
+}
+
+/**
+ * 向微信支付查单核验（2026-12-31 安全加固）：
+ *   只有微信侧 tradeState=SUCCESS 且实付金额（分）与本地应收一致时才认为已付款。
+ *   pay-notify 回调、前端 gatePayConfirm、gateFinish 开门结算前一律以微信查单结果为准，
+ *   不再相信前端或回调事件里传入的 resultCode / totalFee（防伪造回调白拿余额或免费开门）。
+ * 返回 { paid, state: 'paid'|'unpaid'|'error'|'unconfigured', totalFee, transactionId, reason }
+ */
+async function queryWxOrderPaid(outTradeNo, expectFen) {
+  const mchId = process.env.WX_MCH_ID
+  if (!mchId) return { paid: false, state: 'unconfigured', reason: '微信支付未配置（WX_MCH_ID）' }
+  if (!outTradeNo) return { paid: false, state: 'unpaid', reason: '缺少商户订单号' }
+  if (!cloud.cloudPay || typeof cloud.cloudPay.queryOrder !== 'function') {
+    return { paid: false, state: 'error', reason: '当前 SDK 不支持 cloudPay.queryOrder' }
+  }
+  let res = null
+  try {
+    res = await cloud.cloudPay.queryOrder({ subMchId: mchId, outTradeNo, nonceStr: nonceStr32() })
+  } catch (e) {
+    return { paid: false, state: 'error', reason: (e && e.message) || '查单请求失败' }
+  }
+  const data = (res && (res.respdata || res.data)) || res || {}
+  const pick = (a, b) => (data[a] !== undefined ? data[a] : data[b])
+  const returnCode = String(pick('returnCode', 'return_code') || '')
+  const resultCode = String(pick('resultCode', 'result_code') || '')
+  const tradeState = String(pick('tradeState', 'trade_state') || '')
+  const totalFee = Number(pick('totalFee', 'total_fee'))
+  const transactionId = String(pick('transactionId', 'transaction_id') || '')
+  if ((returnCode && returnCode !== 'SUCCESS') || (resultCode && resultCode !== 'SUCCESS')) {
+    return {
+      paid: false, state: 'unpaid', totalFee, transactionId,
+      reason: String(pick('errCodeDes', 'err_code_des') || pick('returnMsg', 'return_msg') || '查单失败'),
+    }
+  }
+  if (tradeState !== 'SUCCESS') {
+    return { paid: false, state: 'unpaid', totalFee, transactionId, reason: '交易状态 ' + (tradeState || '未知') }
+  }
+  if (totalFee !== Number(expectFen)) {
+    return { paid: false, state: 'unpaid', totalFee, transactionId, reason: `实付 ${totalFee} 分与应收 ${expectFen} 分不一致` }
+  }
+  return { paid: true, state: 'paid', totalFee, transactionId, reason: '' }
+}
+
+/**
+ * 微信支付原路退款（2026-12-31 新增）：管理员对「微信支付」订单退款时必须真的调商户退款接口。
+ * 返回 { ok, refundId, message }；未配置商户号 / 微信返回失败时为 ok:false，由调用方中止退款流程。
+ */
+async function refundWxPayment({ outTradeNo, transactionId, totalFee, refundFee, outRefundNo, refundDesc }) {
+  const mchId = process.env.WX_MCH_ID
+  if (!mchId) return { ok: false, message: '微信支付未配置（WX_MCH_ID），无法原路退款' }
+  if (!cloud.cloudPay || typeof cloud.cloudPay.refund !== 'function') {
+    return { ok: false, message: '当前 SDK 不支持 cloudPay.refund' }
+  }
+  try {
+    const req = {
+      subMchId: mchId,
+      nonceStr: nonceStr32(),
+      outTradeNo,
+      outRefundNo,
+      totalFee: Math.round(Number(totalFee)),
+      refundFee: Math.round(Number(refundFee)),
+      refundDesc: refundDesc || '门店退款',
+    }
+    if (transactionId) req.transactionId = transactionId
+    const res = await cloud.cloudPay.refund(req)
+    const data = (res && (res.respdata || res.data)) || res || {}
+    const rc = String(data.returnCode || data.return_code || '')
+    const rsc = String(data.resultCode || data.result_code || '')
+    if (rc === 'SUCCESS' && rsc === 'SUCCESS') {
+      return { ok: true, refundId: String(data.refundId || data.refund_id || '') }
+    }
+    return {
+      ok: false,
+      message: String(data.errCodeDes || data.err_code_des || data.returnMsg || data.return_msg || '微信退款失败'),
+    }
+  } catch (e) {
+    return { ok: false, message: (e && e.message) || '微信退款请求失败' }
+  }
+}
+
 /**
  * 规整自定义服务项目（2026-12-30）：线下临时加项（不进服务目录），按填写的名称与金额计费。
  * 入参：[{ name, amount }] → 返回 [{ serviceId:'', custom:true, name, category:'other', price, duration:0, qty:1 }]
@@ -1202,10 +1287,11 @@ async function gateOpen(payload, user) {
   }
 
   if (bay.status === 'idle') {
+    // 自助洗车走固定计费（起步价 5 元含 5 分钟），不依赖服务目录里的「自助精洗」项目：
+    // 店主在服务管理里下架/删除该项目时，扫码开门仍应可用（2026-12-31 修复误报「已下架」）。
     const svcRes = await db.collection(C.SERVICES).doc(GATE_BILLING.serviceId).get().catch(() => null)
-    if (!svcRes || !svcRes.data || svcRes.data.deleted) return fail(404, '默认服务项目不存在，请先初始化数据')
-    const service = svcRes.data
-    if (service.status !== 'on') return fail(400, '自助洗车项目已下架，暂不能开门')
+    const svcDoc = svcRes && svcRes.data && !svcRes.data.deleted && svcRes.data.status === 'on' ? svcRes.data : null
+    const service = svcDoc || { _id: GATE_BILLING.serviceId, name: '自助洗车' }
 
     // 一个人只可占用一个工位（同一时间只能开一个门）
     const other = await findUserBusyBay(user._id, bayId)
@@ -1215,7 +1301,7 @@ async function gateOpen(payload, user) {
     const unpaidOrder = await findUserUnpaidOrder(user._id)
     if (unpaidOrder) {
       const owe = round2(Number(unpaidOrder.debt || unpaidOrder.totalPrice || unpaidOrder.price || 0))
-      return fail(409, `你有一笔未完成订单待支付 ¥${owe.toFixed(2)}（订单号 ${unpaidOrder._id || ''}），请先到「我的记录」补缴后再扫码开门`, { orderId: unpaidOrder._id || '', debt: owe })
+      return fail(409, `你有一笔未完成订单待支付 ¥${owe.toFixed(2)}（订单号 ${unpaidOrder._id || ''}），请先到「我的订单」补缴后再扫码开门`, { orderId: unpaidOrder._id || '', debt: owe })
     }
     // 有一笔待开始的订单（如预约/人工服务）也算占位：一个账号不能开两个门
     const active = await findUserActiveOrder(user._id)
@@ -1367,7 +1453,7 @@ async function gateOpen(payload, user) {
         ok: false, error: errMsg, time: t, ...gateAuditFields(bridge),
       },
     })
-    return fail(502, gateBridgeFailMsg(bridge))
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   const resp = {
@@ -1509,14 +1595,30 @@ async function gateFinish(payload, user) {
     })
   }
 
-  // 第二段：wxpay 且 settle>0 时，必须带上已付款的 settleOrderId（且服务端有 pending/paid 记录）
+  // 第二段：wxpay 且 settle>0 时，必须带上对应的 settleOrderId；是否已付款由服务端向微信查单核实
+  // 2026-12-31 安全加固：不再相信前端传的 paid:true，pending 记录必须查单确认（SUCCESS + 金额一致）后才核销并开门
   let wxpayOrderId = ''
   if (payMethod === 'wxpay' && settle > 0) {
     if (!payload.settleOrderId) return fail(400, '缺少微信支付结算单号，请重新发起支付')
-    const sr = await db.collection(C.SETTINGS).doc('wxpay_' + payload.settleOrderId).get().catch(() => null)
+    const settleRef = db.collection(C.SETTINGS).doc('wxpay_' + payload.settleOrderId)
+    const sr = await settleRef.get().catch(() => null)
     const sdoc = sr && sr.data ? sr.data : null
-    const okPay = !!(sdoc && sdoc.status === 'paid' && sdoc.userId === user._id && sdoc.bayId === bayId && round2(Number(sdoc.amount || 0)) === settle)
-    if (!okPay) return fail(402, '微信支付尚未完成确认，暂不能开门结算（请稍后重试或改用储值余额）')
+    const sameOrder = !!(
+      sdoc && sdoc.userId === user._id && sdoc.bayId === bayId &&
+      round2(Number(sdoc.amount || 0)) === settle
+    )
+    if (!sameOrder) return fail(402, '微信支付结算单无效或金额不一致，请重新发起支付')
+    if (sdoc.status === 'pending') {
+      const verified = await queryWxOrderPaid(payload.settleOrderId, Math.round(settle * 100))
+      if (!verified.paid) {
+        return fail(402, `微信支付尚未到账，暂不能开门结算（${verified.reason || '请稍后重试或改用储值余额'}）`)
+      }
+      await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + payload.settleOrderId, status: 'pending' })
+        .update({ data: { status: 'paid', paidAt: now(), paidBy: 'query', transactionId: verified.transactionId || '' } })
+        .catch(() => {})
+    } else if (sdoc.status !== 'paid') {
+      return fail(402, '微信支付结算单已使用或状态异常，请重新发起支付')
+    }
     wxpayOrderId = payload.settleOrderId
   }
 
@@ -1536,7 +1638,7 @@ async function gateFinish(payload, user) {
         },
       })
       .catch(() => {})
-    return fail(502, gateBridgeFailMsg(bridge))
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   // 结算：只扣本次新增（超时费 + 附加服务）；起步价开门时已扣
@@ -1748,8 +1850,8 @@ async function orderAddItem(payload, user) {
  * 微信支付结算确认（2026-12-27 新增）：前端 wx.requestPayment 成功后调用，核销 prepay 记录为 paid。
  * 说明：
  *   - 只认「服务端记录存在 + 金额一致 + 本人 + 同工位」的 prepay 单
- *   - 正常到账由 pay-notify 回调标记 paid；本接口直接置 paid（前端支付成功 = 用户已完成付款，云开发支付回调可靠但可能延迟）
- *     这样回调未到时用户不必等待；若回调晚到，pay-notify 看到 status=paid 会幂等跳过
+ *   - 正常到账由 pay-notify 回调标记 paid；本接口会在 pending 时向微信查单核验（tradeState=SUCCESS 且金额一致）后核销
+ *     不再直接把前端「支付成功」当作已付款（2026-12-31 安全加固，防伪造确认免费开门）
  *   - 调用后由前端再调 gate.finish(payMethod:'wxpay', settleOrderId, paid:true) 开门结算
  */
 async function gatePayConfirm(payload, user) {
@@ -1766,8 +1868,14 @@ async function gatePayConfirm(payload, user) {
     return fail(400, '该结算单状态异常，请重新发起支付')
   }
   if (doc.status === 'pending') {
+    // 2026-12-31 安全加固：前端「支付成功」回调不可信，必须向微信查单确认（SUCCESS + 金额一致）后才核销
+    const expectFen = Math.round(Number(doc.amount || 0) * 100)
+    const verified = await queryWxOrderPaid(settleOrderId, expectFen)
+    if (!verified.paid) {
+      return fail(402, `微信支付尚未到账，暂不能核销（${verified.reason || '请稍后重试'}）`)
+    }
     await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + settleOrderId, status: 'pending' })
-      .update({ data: { status: 'paid', paidAt: now(), paidBy: 'client_confirm' } })
+      .update({ data: { status: 'paid', paidAt: now(), paidBy: 'query', transactionId: verified.transactionId || '' } })
       .catch(() => {})
   }
   return ok({ settleOrderId, status: 'paid', amount: Number(doc.amount || 0) })
@@ -1976,21 +2084,69 @@ function bookingCategoryOf(b) {
   return 'car'
 }
 
+/** 门店「禁止预约」设置：settings/booking_block，同一时间只允许一个有效日期范围 */
+const BOOKING_BLOCK_DOC = 'booking_block'
+const BOOKING_BLOCK_MAX_DAYS = 7
+
+async function getBookingBlock() {
+  const r = await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).get().catch(() => null)
+  const d = r && r.data
+  if (!d || !d.start || !d.end || d.active === false) return null
+  return { start: String(d.start), end: String(d.end), createdAt: d.createdAt || 0, createdBy: d.createdBy || '' }
+}
+
+function isDateInBookingBlock(date, block) {
+  const d = String(date || '')
+  return !!(block && block.start && block.end && d >= block.start && d <= block.end)
+}
+
 /**
- * 某时段是否已被占用：同一日期同一时段，只要有一单「门店已确认 / 进行中 / 已完成」就不可再约（置灰）。
- * 门店待确认（pending）不占名额 —— 等员工确认后才占用；取消类不占。
+ * 某日期某预约时段的结束时刻（毫秒，北京时间）：
+ * 如 2026-12-31 08:00 段（08:00-12:00）→ 2026-12-31 12:00:00（+08:00）。
  */
-function bookingSlotsInfo(bookings, date) {
+function bookingSlotEndAt(date, time) {
+  const start = slotMinutes(time)
+  const ds = dayStart(date)
+  if (start < 0 || !ds) return 0
+  return ds + (start + 240) * 60000
+}
+
+/**
+ * 时段是否已过（2026-12-31）：时段结束时刻 <= 当前时刻 → 已过，不可再预约。
+ * 例：21:00 时当天 08:00-12:00 / 12:00-16:00 / 16:00-20:00 全部已过；
+ * 10:00 时当天 08:00-12:00 仍在进行中（12:00 结束），仍可预约。
+ */
+function isBookingSlotPast(date, time, nowTs) {
+  const end = bookingSlotEndAt(date, time)
+  if (!end) return false
+  const ts = nowTs == null ? now() : Number(nowTs)
+  return end <= ts
+}
+
+/**
+ * 某时段是否已被占用（置灰）：
+ *   同一日期同一时段，只要有一单「门店已确认 / 进行中」就不可再约；
+ *   已完成（done）不再占用——订单在时段内结束后时段立刻释放，其他用户可继续预约（2026-12-31）；
+ *   待确认（pending）不占名额；取消类不占。
+ *   时段结束时间已过（past）同样置灰不可约（2026-12-31）。
+ * 门店设置了「禁止预约」日期范围时，该范围内全部时段置灰。
+ */
+function bookingSlotsInfo(bookings, date, block, nowTs) {
   const rows = bookings || []
+  const blocked = isDateInBookingBlock(date, block)
+  const ts = nowTs == null ? now() : Number(nowTs)
   const slots = BOOKING_TIME_SLOTS.map((time) => {
-    const taken = rows.some((b) => {
+    const past = isBookingSlotPast(date, time, ts)
+    const taken = blocked || rows.some((b) => {
       if (!b || b.date !== date) return false
-      if (['confirmed', 'serving', 'done'].indexOf(b.status) < 0) return false
+      if (['confirmed', 'serving'].indexOf(b.status) < 0) return false
       return normalizeBookingSlot(b.time) === time
     })
-    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: taken ? 0 : 1, full: taken }
+    const full = !!(taken || past)
+    return { time, label: bookingSlotLabel(time), used: taken ? 1 : 0, remain: full ? 0 : 1, full, past }
   })
-  return { capacity: 1, slots }
+  const dayPast = slots.every((s) => s.past)
+  return { capacity: 1, blocked, dayPast, slots }
 }
 
 function bookingNoOf(b) {
@@ -2009,6 +2165,12 @@ async function bookingCreate(payload, user) {
   if (BOOKING_TIME_SLOTS.indexOf(String(time)) < 0) return fail(400, '请选择到店时段（08:00-12:00 / 12:00-16:00 / 16:00-20:00）')
   // 预约到店需先绑定手机号（门店/管理后台能看到并联系用户）
   if (!String(user.phone || '').trim()) return fail(400, '预约需要先绑定手机号')
+
+  // 门店「禁止预约」日期范围（如春节期间控量）：范围内一律不可预约
+  const block = await getBookingBlock()
+  if (isDateInBookingBlock(String(date), block)) {
+    return fail(409, `该日期（${block.start} 至 ${block.end}）暂停预约，请选择其他日期`)
+  }
 
   // 2026-12-29 晚：支持一次预约多个服务项目（左分类 + 右加号选购）
   // 兼容旧版单 serviceId 调用
@@ -2038,6 +2200,11 @@ async function bookingCreate(payload, user) {
   // 预约分类：取第一个项目的分类（管理端「完成」弹层按分类展示该分类全部服务）
   const category = list[0].category || 'car'
 
+  // 已过时段不可预约（2026-12-31）：该时段结束时间已过（如晚上 21 点约今天上午的时段）
+  if (isBookingSlotPast(String(date), String(time), now())) {
+    return fail(409, '该预约时段已过，请选择其他时间')
+  }
+
   // 当天预约（2026-12-30：固定 3 个时段，同一日期同一时段门店已确认后不可再约）
   const dayRes = await db
     .collection(C.BOOKINGS)
@@ -2045,18 +2212,18 @@ async function bookingCreate(payload, user) {
     .limit(500)
     .get()
 
-  // 同一用户同一时段已有未取消的预约 → 不允许重复预约
+  // 同一用户同一时段已有未取消/未完成的预约 → 不允许重复预约（已完成的历史预约不拦）
   const dup = (dayRes.data || []).some(
     (b) =>
       b._openid === user._openid &&
-      ['pending', 'confirmed', 'serving', 'done'].indexOf(b.status) >= 0 &&
+      ['pending', 'confirmed', 'serving'].indexOf(b.status) >= 0 &&
       normalizeBookingSlot(b.time) === normalizeBookingSlot(time)
   )
   if (dup) return fail(409, '该时段你已有预约')
 
-  // 同一日期同一时段：门店已确认（或进行中/已完成）后不可再约（置灰）
+  // 同一日期同一时段：门店已确认或进行中不可再约（置灰）；已完成释放、取消释放
   const slotInfo = bookingSlotsInfo(dayRes.data || [], String(date)).slots.find((x) => x.time === time)
-  if (slotInfo && slotInfo.full) return fail(409, '该时段已被门店确认占用，请换个时段')
+  if (slotInfo && slotInfo.full) return fail(409, '该时段已被占用，请换个时段')
 
   const booking = {
     _openid: user._openid,
@@ -2107,7 +2274,48 @@ async function bookingSlots(payload) {
     .limit(500)
     .get()
     .catch(() => ({ data: [] }))
-  return ok(Object.assign({ date }, bookingSlotsInfo(res.data || [], date)))
+  const block = await getBookingBlock()
+  const t = now()
+  return ok(Object.assign({ date, block, today: dayKey(t) }, bookingSlotsInfo(res.data || [], date, block, t)))
+}
+
+/** 管理端设置「禁止预约」日期范围：最长 7 天；已有有效范围时必须先恢复预约才能重新设置 */
+async function adminBookingBlockSet(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const start = String((payload && payload.start) || '').trim()
+  const end = String((payload && payload.end) || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    return fail(400, '请选择禁止预约的开始和结束日期')
+  }
+  const s = dayStart(start)
+  const e = dayStart(end)
+  if (!s || !e || dayKey(s) !== start || dayKey(e) !== end) return fail(400, '日期格式不正确')
+  if (e < s) return fail(400, '结束日期不能早于开始日期')
+  const days = Math.round((e - s) / 86400000) + 1
+  if (days > BOOKING_BLOCK_MAX_DAYS) return fail(400, `禁止预约日期范围最长 ${BOOKING_BLOCK_MAX_DAYS} 天`)
+
+  const existing = await getBookingBlock()
+  if (existing) {
+    return fail(409, `当前已有禁止预约日期范围（${existing.start} 至 ${existing.end}），请先恢复预约后再重新设置`)
+  }
+  const t = now()
+  await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).set({
+    data: { start, end, days, active: true, createdAt: t, createdBy: user._id || '', updatedAt: t },
+  })
+  await audit(user, 'booking.block', `禁止预约 ${start} 至 ${end}（共 ${days} 天）`)
+  return ok({ block: { start, end, days } })
+}
+
+/** 管理端恢复预约：清除禁止预约日期范围 */
+async function adminBookingBlockClear(payload, user) {
+  const deny = denyStaff(user)
+  if (deny) return deny
+  const existing = await getBookingBlock()
+  if (!existing) return fail(400, '当前没有禁止预约的日期范围')
+  await db.collection(C.SETTINGS).doc(BOOKING_BLOCK_DOC).remove().catch(() => {})
+  await audit(user, 'booking.block.clear', `恢复预约（原禁止范围 ${existing.start} 至 ${existing.end}）`)
+  return ok({ block: null, cleared: true })
 }
 
 async function bookingCancel(payload, user) {
@@ -2939,7 +3147,8 @@ async function adminBookings(payload, user) {
     )
   }
 
-  return ok({ list: rows, total: rows.length, counts })
+  const block = await getBookingBlock()
+  return ok({ list: rows, total: rows.length, counts, block })
 }
 
 /** 营业额查询允许的最长区间：1 年（366 天，含闰年） */
@@ -3118,7 +3327,7 @@ async function adminBookingDelete(payload, user) {
 async function adminBookingStart(payload, user) {
   const deny = denyStaff(user)
   if (deny) return deny
-  const { bookingId } = payload || {}
+  const bookingId = (payload && payload.bookingId) || ''
   if (!bookingId) return fail(400, '缺少预约参数')
   const res = await db.collection(C.BOOKINGS).doc(bookingId).get().catch(() => null)
   if (!res || !res.data) return fail(404, '预约不存在')
@@ -3128,6 +3337,27 @@ async function adminBookingStart(payload, user) {
   if (b.status !== 'pending' && b.status !== 'confirmed') {
     return fail(400, '该预约已取消，不能开始服务')
   }
+
+  // 选择工位（2026-12-31）：空闲工位，或工位管理里「停用保养」让店员主动占用的工位；
+  // 使用中的工位不可选。未传 bayId 时自动挑一个可用工位（兼容旧客户端）。
+  const wan = String((payload && payload.bayId) || '').trim()
+  let bay = null
+  if (wan) {
+    const br = await db.collection(C.BAYS).doc(wan).get().catch(() => null)
+    bay = br && br.data ? br.data : null
+    if (!bay) return fail(404, '工位不存在')
+    if (bay.status !== 'idle' && bay.status !== 'disabled') {
+      return fail(409, `「${bay.name || '该工位'}」正在使用中，请选择空闲或停用保养中的工位`)
+    }
+  } else {
+    const br = await db.collection(C.BAYS).orderBy('sort', 'asc').limit(50).get().catch(() => ({ data: [] }))
+    const all = br.data || []
+    bay = all.find((x) => x.status === 'idle') || all.find((x) => x.status === 'disabled') || null
+    if (!bay) return fail(409, '当前没有可用工位（空闲或停用保养中），请先释放工位')
+  }
+  const bayId = bay._id
+  const bayName = bay.name || '门店安排'
+  const bayPrevStatus = bay.status === 'disabled' ? 'disabled' : 'idle'
 
   const t = now()
   const orderId = makeNo('JJ')
@@ -3144,8 +3374,8 @@ async function adminBookingStart(payload, user) {
     totalPrice: amount,
     amount,
     qty: items.reduce((s, x) => s + (Number(x.qty) || 1), 0) || 1,
-    bayId: b.bayId || '',
-    bayName: b.bayName || '门店安排',
+    bayId,
+    bayName,
     carNo: b.carNo || '',
     payMethod: 'balance',
     status: 'in_progress',
@@ -3161,17 +3391,48 @@ async function adminBookingStart(payload, user) {
     giftUsed: 0,
   }
   await db.collection(C.ORDERS).add({ data: order })
-  await db.collection(C.BOOKINGS).doc(bookingId).update({
-    data: {
-      status: 'serving',
-      orderId,
-      startedAt: t,
-      startedBy: user._id || '',
-      confirmedAt: b.confirmedAt || t,
-    },
-  })
-  await audit(user, 'booking.start', `预约开始服务 ${bookingId}（${b.date || ''} ${b.time || ''}）→ 订单 ${orderId}`)
-  return ok({ bookingId, status: 'serving', orderId, order })
+  // 原子占位：只有仍为所选状态（空闲/停用）才更新成功，防止并发把同一工位分给两单
+  const up = await db
+    .collection(C.BAYS)
+    .where({ _id: bayId, status: bayPrevStatus })
+    .update({
+      data: {
+        status: 'busy',
+        occupiedBy: b.userId,
+        orderId,
+        startedAt: t,
+        lastOpenAt: null,
+        lastOpenBy: null,
+        bookingId,
+        bookingPrevStatus: bayPrevStatus,
+      },
+    })
+  if (!up || !up.stats || up.stats.updated === 0) {
+    await db.collection(C.ORDERS).doc(orderId).remove().catch(() => {})
+    return fail(409, '该工位刚被占用，请重新选择工位')
+  }
+  try {
+    await db.collection(C.BOOKINGS).doc(bookingId).update({
+      data: {
+        status: 'serving',
+        orderId,
+        bayId,
+        bayName,
+        startedAt: t,
+        startedBy: user._id || '',
+        confirmedAt: b.confirmedAt || t,
+      },
+    })
+  } catch (e) {
+    // 预约更新失败：回滚工位与订单，避免工位被凭空占用
+    await db.collection(C.BAYS).doc(bayId).update({
+      data: { status: bayPrevStatus, occupiedBy: null, orderId: null, startedAt: null, bookingId: null, bookingPrevStatus: null },
+    }).catch(() => {})
+    await db.collection(C.ORDERS).doc(orderId).remove().catch(() => {})
+    throw e
+  }
+  await audit(user, 'booking.start', `预约开始服务 ${bookingId}（${b.date || ''} ${b.time || ''}）→ 订单 ${orderId}，工位 ${bayName}`)
+  return ok({ bookingId, status: 'serving', orderId, order, bayId, bayName, bayPrevStatus })
 }
 
 /**
@@ -3290,6 +3551,26 @@ async function adminBookingFinish(payload, user) {
       finishedBy: user._id || '',
     },
   })
+  // 预约完成：释放占用的工位（2026-12-31）。停用保养中的工位恢复为停用，空闲工位恢复为空闲
+  if (b.bayId) {
+    const br = await db.collection(C.BAYS).doc(b.bayId).get().catch(() => null)
+    const bay = br && br.data ? br.data : null
+    if (bay && bay.orderId === orderId) {
+      const restore = bay.bookingPrevStatus === 'disabled' ? 'disabled' : 'idle'
+      await db.collection(C.BAYS).doc(b.bayId).update({
+        data: {
+          status: restore,
+          orderId: null,
+          occupiedBy: null,
+          startedAt: null,
+          lastOpenAt: null,
+          lastOpenBy: null,
+          bookingId: null,
+          bookingPrevStatus: null,
+        },
+      }).catch(() => {})
+    }
+  }
   await audit(user, 'booking.finish', `预约完成 ${bookingId}（${serviceName} ¥${amount.toFixed(2)}，余额 ¥${useBalance.toFixed(2)} + 现场实付 ¥${cashActual.toFixed(2)}）`)
   return ok({
     bookingId, status: 'done', serviceName, amount,
@@ -3471,10 +3752,12 @@ async function adminBayRelease(payload, user) {
 
   const bay = res.data
   const orderId = bay.orderId
+  let releasedOrder = null
 
   if (orderId) {
     const or = await db.collection(C.ORDERS).doc(orderId).get().catch(() => null)
     const order = or && or.data
+    releasedOrder = order || null
     if (order && ['paid', 'in_progress'].indexOf(order.status) >= 0) {
       await db.collection(C.ORDERS).doc(orderId).update({
         data: { status: 'cancelled', cancelReason: reason || '门店强制释放工位', cancelledAt: now() },
@@ -3497,11 +3780,24 @@ async function adminBayRelease(payload, user) {
           },
         })
       }
+      // 预约服务单被强制释放：预约同步取消，避免停在「进行中」无法结束
+      if (order.bookingId) {
+        const bkr = await db.collection(C.BOOKINGS).doc(order.bookingId).get().catch(() => null)
+        if (bkr && bkr.data && bkr.data.status === 'serving') {
+          await db.collection(C.BOOKINGS).doc(order.bookingId).update({
+            data: { status: 'shop_cancelled', cancelledAt: now(), cancelledBy: user._id || '', cancelTag: 'shop', cancelReason: reason || '门店强制释放工位' },
+          }).catch(() => {})
+        }
+      }
     }
   }
 
+  const restoreStatus = bay.bookingPrevStatus === 'disabled' ? 'disabled' : (bay.status === 'disabled' ? 'disabled' : 'idle')
   await db.collection(C.BAYS).doc(bayId).update({
-    data: { status: bay.status === 'disabled' ? 'disabled' : 'idle', orderId: null, occupiedBy: null, startedAt: null },
+    data: {
+      status: restoreStatus, orderId: null, occupiedBy: null, startedAt: null,
+      bookingId: null, bookingPrevStatus: null,
+    },
   })
   await audit(user, 'bay.release', `${bay.name} 强制释放${orderId ? '，订单 ' + orderId : ''}（${reason || '未填原因'}）`)
   return ok({ bayId, released: true })
@@ -3540,7 +3836,8 @@ async function adminBayOpen(payload, user) {
     source: 'admin',
     userId: user._id,
   })
-  const opened = !!(bridge && bridge.code === 0 && bridge.published)
+  // 与用户开门同一套判定：新桥接要求设备执行回执 ack===true，未接控制器（503）/设备未响应不算成功
+  const opened = gateBridgeConfirmed(bridge)
 
   if (!opened) {
     const errMsg = (bridge && bridge.msg) || '下发失败'
@@ -3550,10 +3847,11 @@ async function adminBayOpen(payload, user) {
         data: {
           _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
           userId: user._id, bayId, gateId, reqId, ok: false, error: errMsg, time: t,
+          ...gateAuditFields(bridge),
         },
       })
       .catch(() => {})
-    return fail(502, '开门指令发送失败，请稍后重试')
+    return fail(bridge && bridge.code === 503 ? 503 : 502, gateBridgeFailMsg(bridge))
   }
 
   await db.collection(C.BAYS).doc(bayId).update({ data: { lastManualOpenAt: t, lastManualOpenBy: user._id } })
@@ -3564,10 +3862,15 @@ async function adminBayOpen(payload, user) {
         _openid: user._openid, type: 'gate', mode: 'manual', source: 'admin',
         userId: user._id, bayId, gateId, reqId, ok: true, timeFee: 0,
         topic: (bridge && bridge.topic) || '', time: t,
+        ...gateAuditFields(bridge),
       },
     })
   await audit(user, 'bay.open', `${bay.name} 手动开门（不计费，门号 ${gateId}）`)
-  return ok({ bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true })
+  return ok({
+    bayId, bayName: bay.name, gateId, reqId, opened: true, manual: true,
+    deviceAck: bridge && bridge.ack !== undefined ? bridge.ack : null,
+    doorConfirmed: !!(bridge && bridge.doorOpened === true),
+  })
 }
 
 /* ---------- 排号 ---------- */
@@ -3965,34 +4268,60 @@ async function adminOrderRefund(payload, user) {
   if (!isFinite(refundAmount) || refundAmount <= 0) return fail(400, '退款金额需大于 0')
   if (refundAmount > total + 0.001) return fail(400, `退款金额不能超过订单金额 ¥${total.toFixed(2)}`)
 
-  const isBalance = order.payMethod === 'balance'
+  // 2026-12-31 修：微信支付订单必须真的调商户退款接口原路退回；混合支付（起步价储值 + 结算微信）按来源拆分
+  const wxPaidRaw = order.payMethod === 'wxpay'
+    ? Number(order.wxpayPaid != null ? order.wxpayPaid : total)
+    : Number(order.wxpayPaid || 0)
+  const wxPaid = round2(Math.max(0, Math.min(total, Number.isFinite(wxPaidRaw) ? wxPaidRaw : 0)))
+  const wxPart = round2(Math.min(refundAmount, wxPaid))
+  const balancePart = round2(refundAmount - wxPart)
+  let wxRefundId = ''
+  if (wxPart > 0) {
+    const outTradeNo = order.wxpayOrderId || (order.payMethod === 'wxpay' ? orderId : '')
+    if (!outTradeNo) return fail(400, '订单缺少微信支付单号，无法原路退款')
+    // 一个订单只允许退款一次：固定退款单号，微信侧幂等（重试不会重复退钱）
+    const r = await refundWxPayment({
+      outTradeNo,
+      // 注意：退款需要的是「原微信支付转账金额」而不是订单总额（结束结算单可能只付了超时费+附加服务）
+      totalFee: Math.round(wxPaid * 100),
+      refundFee: Math.round(wxPart * 100),
+      outRefundNo: 'RF' + orderId,
+      refundDesc: `订单${orderId}退款`,
+    })
+    if (!r.ok) return fail(502, `微信原路退款失败：${r.message}（订单未退款，可稍后重试）`)
+    wxRefundId = r.refundId || ''
+  }
+
   const wasDone = order.status === 'done'
+  const refundPatch = {
+    refunded: true,
+    refundAt: now(),
+    refundReason: reason || '门店退款',
+    refundAmount,
+    refundChannel: wxPart > 0 && balancePart > 0 ? 'mixed' : wxPart > 0 ? 'wxpay' : 'balance',
+    wxRefundFee: wxPart,
+    wxRefundId,
+  }
 
   if (wasDone) {
     // 已完成的订单保留完成状态，只标记退款，避免财务口径里「完成的单消失」
-    await db.collection(C.ORDERS).doc(orderId).update({
-      data: { refunded: true, refundAt: now(), refundReason: reason || '门店退款', refundAmount },
-    })
+    await db.collection(C.ORDERS).doc(orderId).update({ data: refundPatch })
   } else {
     await db.collection(C.ORDERS).doc(orderId).update({
-      data: {
-        status: 'cancelled',
-        cancelReason: reason || '门店退款',
-        cancelledAt: now(),
-        refunded: true,
-        refundAt: now(),
-        refundReason: reason || '门店退款',
-        refundAmount,
-      },
+      data: Object.assign({ status: 'cancelled', cancelReason: reason || '门店退款', cancelledAt: now() }, refundPatch),
     })
     await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
   }
 
-  if (isBalance) {
+  if (balancePart > 0) {
     // 按「先退本金、再退赠送」拆分，退回金额不超过原支付构成
-    const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
-    const backPrincipal = Math.min(refundAmount, Math.round((total - giftUsed) * 100) / 100)
-    const backGift = Math.round((refundAmount - backPrincipal) * 100) / 100
+    let backPrincipal = balancePart
+    let backGift = 0
+    if (wxPart === 0) {
+      const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
+      backPrincipal = Math.min(balancePart, Math.round((total - giftUsed) * 100) / 100)
+      backGift = Math.round((balancePart - backPrincipal) * 100) / 100
+    }
     await db.collection(C.USERS).doc(order.userId).update({
       data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
     })
@@ -4001,7 +4330,7 @@ async function adminOrderRefund(payload, user) {
         _openid: order._openid,
         userId: order.userId,
         type: 'refund',
-        amount: refundAmount,
+        amount: balancePart,
         title: `门店退款 · ${order.serviceName}`,
         orderId,
         time: now(),
@@ -4012,13 +4341,15 @@ async function adminOrderRefund(payload, user) {
   await audit(
     user,
     'order.refund',
-    `退款 ${orderId}（¥${refundAmount}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}，${reason || '未填原因'}）`
+    `退款 ${orderId}（¥${refundAmount}${wxPart > 0 ? '，微信原路退回 ¥' + wxPart.toFixed(2) : ''}${balancePart > 0 ? '，退回储值 ¥' + balancePart.toFixed(2) : ''}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}，${reason || '未填原因'}）`
   )
   return ok({
     orderId,
     refunded: true,
     refundAmount,
-    refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
+    wxRefundFee: wxPart,
+    balanceRefundFee: balancePart,
+    refundChannel: wxPart > 0 && balancePart > 0 ? '微信支付原路退回 + 储值余额' : wxPart > 0 ? '微信支付原路退回' : '储值余额',
   })
 }
 
@@ -4367,7 +4698,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.4', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261231.3', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
@@ -4439,6 +4770,9 @@ const ROUTES = {
   'admin.booking.cancel': auth(adminBookingCancel),
   'admin.booking.start': auth(adminBookingStart),
   'admin.booking.finish': auth(adminBookingFinish),
+  // 预约管理：一键禁止预约日期范围（最长 7 天，仅一个有效范围）与恢复预约
+  'admin.booking.block.set': auth(adminBookingBlockSet),
+  'admin.booking.block.clear': auth(adminBookingBlockClear),
   'admin.recharge.plans': auth(adminRechargePlans),
   'admin.recharge.plans.save': auth(adminRechargePlansSave),
   'admin.booking.delete': auth(adminBookingDelete),

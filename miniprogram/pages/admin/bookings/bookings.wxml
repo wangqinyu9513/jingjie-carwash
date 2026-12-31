@@ -34,6 +34,16 @@
     <text class="sum__hint">待确认 {{counts.pending}} · 已确认 {{counts.confirmed}} · 进行中 {{counts.serving}}</text>
   </view>
 
+  <!-- 预约管控：一键禁止预约（最长 7 天，仅一个有效范围）与恢复预约（2026-12-31） -->
+  <view class="block-bar {{block ? 'is-blocked' : ''}}">
+    <view class="block-bar__info">
+      <text class="block-bar__label">预约管控</text>
+      <text class="block-bar__text" wx:if="{{block}}">已禁止预约：{{block.start}} 至 {{block.end}}</text>
+      <text class="block-bar__text" wx:else>当前所有日期均可正常预约</text>
+    </view>
+    <view class="block-bar__btn {{block ? 'is-restore' : ''}}" bindtap="onBlockAction">{{block ? '恢复预约' : '禁止预约'}}</view>
+  </view>
+
   <!-- 预约列表 -->
   <view class="card bk-card" wx:for="{{list}}" wx:key="id">
     <view class="row row--between">
@@ -86,6 +96,82 @@
 
 <view class="page-wrap" wx:else>
   <view class="loading">正在校验权限…</view>
+</view>
+
+<!-- 开始服务：先选择工位（空闲 / 停用保养中），点选后立即开始并占用该工位 -->
+<view class="f-mask" wx:if="{{startPick}}" bindtap="closeStartPick">
+  <view class="f-sheet f-sheet--pick" catchtap="noop">
+    <view class="f-sheet__head">
+      <text class="f-sheet__title">选择工位 · 开始服务</text>
+      <text class="f-sheet__close" bindtap="closeStartPick">×</text>
+    </view>
+    <view class="pick-info">
+      <text class="pick-info__main">{{startPick.serviceName}}</text>
+      <text class="pick-info__sub">{{startPick.dateText}} · 预约号 {{startPick.bookingNo}}</text>
+    </view>
+    <scroll-view scroll-y class="f-sheet__body">
+      <view class="t-tiny f-sheet__tip">选择后立即开始服务并占用该工位，其他人不能再扫码开门；完成后自动释放（停用保养中的工位恢复为停用）。</view>
+      <view
+        class="pick-bay"
+        wx:for="{{startPick.bays}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onPickBay"
+      >
+        <view class="pick-bay__left">
+          <text class="pick-bay__name">{{item.name}}</text>
+          <text class="pick-bay__type">{{item.typeText}}</text>
+        </view>
+        <text class="pick-bay__tag pick-bay__tag--{{item.statusClass}}">{{item.statusText}}</text>
+        <text class="pick-bay__arrow">›</text>
+      </view>
+      <view class="pick-empty" wx:if="{{startPick.bays.length === 0}}">
+        暂无可用工位（空闲或停用保养中）。请先到「工位管理」释放占用的工位，或停用需要保留的工位。
+      </view>
+    </scroll-view>
+  </view>
+</view>
+
+<!-- 禁止预约：选择日期范围（最长 7 天；同一时间仅一个有效范围） -->
+<view class="f-mask" wx:if="{{showBlockModal}}" bindtap="closeBlockModal">
+  <view class="f-sheet f-sheet--block" catchtap="noop">
+    <view class="f-sheet__head">
+      <text class="f-sheet__title">禁止预约</text>
+      <text class="f-sheet__close" bindtap="closeBlockModal">×</text>
+    </view>
+    <view class="f-sheet__body">
+      <view class="t-tiny f-sheet__tip">选择需要禁止预约的日期范围（最长 7 天），范围内用户端全部时段置灰不可预约。同一时间只能设置一个范围，需先恢复预约后才能重新设置。</view>
+      <view class="block-row">
+        <text class="block-row__label">开始日期</text>
+        <picker
+          mode="date"
+          value="{{blockForm.start}}"
+          start="{{blockForm.minDate}}"
+          end="{{blockForm.maxDate}}"
+          bindchange="onBlockStartChange"
+        >
+          <view class="block-date">{{blockForm.start}} ›</view>
+        </picker>
+      </view>
+      <view class="block-row">
+        <text class="block-row__label">结束日期</text>
+        <picker
+          mode="date"
+          value="{{blockForm.end}}"
+          start="{{blockForm.start}}"
+          end="{{blockForm.maxEnd}}"
+          bindchange="onBlockEndChange"
+        >
+          <view class="block-date">{{blockForm.end}} ›</view>
+        </picker>
+      </view>
+      <view class="block-days">共 {{blockForm.days}} 天（最长 7 天）</view>
+    </view>
+    <view class="f-sheet__foot">
+      <view class="btn-ghost f-sheet__btn" bindtap="closeBlockModal">取消</view>
+      <view class="btn-primary f-sheet__btn" bindtap="onBlockSubmit">确认禁止预约</view>
+    </view>
+  </view>
 </view>
 
 <!-- 完成服务：补录本次实际服务项目 + 现场实付金额（余额优先扣，不足部分填实付） -->

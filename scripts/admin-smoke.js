@@ -264,6 +264,60 @@ async function run() {
     db1.orders = (db1.orders || []).filter((o) => o.bookingId !== bk.id)
     db1.bookings = (db1.bookings || []).filter((x) => x.id !== bk.id)
     store.write(db1)
+
+    // 开始前选择工位弹层 + 禁止预约弹层（2026-12-31）
+    const dbPick = store.read()
+    dbPick.bays.forEach((b) => {
+      if (b.id === 'bay_1') b.status = 'idle'
+      if (b.id === 'bay_2') b.status = 'busy'
+      if (b.id === 'bay_3') b.status = 'disabled'
+    })
+    store.write(dbPick)
+    const bkPick = store.createBooking({ userId: 'u_demo_001', serviceId: 'svc_self', date: '2027-02-03', time: '08:00' })
+    store.adminBookingConfirm(bkPick.id)
+    await p.load()
+    await p.onStart({ currentTarget: { dataset: { id: bkPick.id } } })
+    check(!!p.data.startPick && p.data.startPick.bookingId === bkPick.id, '点「开始」先弹出工位选择弹层')
+    check(
+      p.data.startPick.bays.some((b) => b.id === 'bay_1' && b.status === 'idle') &&
+        p.data.startPick.bays.some((b) => b.id === 'bay_3' && b.status === 'disabled'),
+      '可选工位包含空闲工位与停用保养中的工位'
+    )
+    check(!p.data.startPick.bays.some((b) => b.status === 'busy'), '使用中的工位不在可选列表')
+    await p.onPickBay({ currentTarget: { dataset: { id: 'bay_3' } } })
+    await new Promise((r) => setTimeout(r, 20))
+    const dbPick2 = store.read()
+    check(!p.data.startPick, '点选工位后关闭弹层并自动开始')
+    check(dbPick2.bays.find((b) => b.id === 'bay_3').status === 'busy', '选中的停用保养工位被占用（busy）')
+    check(dbPick2.bookings.find((b) => b.id === bkPick.id).status === 'serving', '预约进入进行中（serving）')
+
+    // 恢复弹窗为「确定」，测试禁止预约 / 恢复预约
+    const origModal = global.wx.showModal
+    global.wx.showModal = (opts) => {
+      if (opts && opts.success) opts.success({ confirm: true, cancel: false, content: '' })
+      if (opts && opts.complete) opts.complete()
+    }
+    await p.onBlockAction()
+    check(p.data.showBlockModal === true && p.data.blockForm.days === 1, '点「禁止预约」弹出日期范围弹层')
+    p.onBlockStartChange({ detail: { value: '2027-02-10' } })
+    p.onBlockEndChange({ detail: { value: '2027-02-16' } })
+    check(p.data.blockForm.days === 7 && p.data.blockForm.maxEnd === '2027-02-16', '选择 2027-02-10 至 2027-02-16 共 7 天（最多可选到开始后 6 天）')
+    await p.onBlockSubmit()
+    await new Promise((r) => setTimeout(r, 20))
+    check(
+      !p.data.showBlockModal && !!p.data.block && p.data.block.start === '2027-02-10' && p.data.block.end === '2027-02-16',
+      '设置后顶部显示已禁止预约的日期范围'
+    )
+    await p.onBlockAction()
+    await new Promise((r) => setTimeout(r, 20))
+    check(p.data.block === null, '点「恢复预约」后禁止范围被清除')
+    global.wx.showModal = origModal
+    // 清理本段测试数据
+    store.adminBookingFinish({ bookingId: bkPick.id, cashAmount: 12 })
+    const dbClean = store.read()
+    dbClean.orders = (dbClean.orders || []).filter((o) => o.bookingId !== bkPick.id)
+    dbClean.bookings = (dbClean.bookings || []).filter((x) => x.id !== bkPick.id)
+    store.write(dbClean)
   }
 
   console.log('\n【3.3】营业额查询 pages/admin/revenue')

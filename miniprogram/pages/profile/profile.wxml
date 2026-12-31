@@ -59,7 +59,7 @@
     </view>
     <view class="menu__item" data-tab="orders" bindtap="goRecords">
       <view class="menu__icon mico mico--records"></view>
-      <text class="menu__label">我的记录</text>
+      <text class="menu__label">我的订单</text>
       <text class="menu__arrow">›</text>
     </view>
     <view class="menu__item" bindtap="goMessages">

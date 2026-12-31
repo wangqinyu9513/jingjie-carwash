@@ -18,6 +18,26 @@ const TABS = [
  */
 const COUNT_TABS = ['pending', 'confirmed', 'serving']
 
+/** 本地日期 YYYY-MM-DD（避免 toISOString 的 UTC 跨天） */
+function dateKey(d) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+function addDays(dateStr, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''))
+  if (!m) return ''
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  d.setDate(d.getDate() + Number(n || 0))
+  return dateKey(d)
+}
+function daysBetween(start, end) {
+  if (!start || !end) return 0
+  const a = new Date(start.replace(/-/g, '/') + ' 00:00:00').getTime()
+  const b = new Date(end.replace(/-/g, '/') + ' 00:00:00').getTime()
+  if (!isFinite(a) || !isFinite(b) || b < a) return 0
+  return Math.round((b - a) / 86400000) + 1
+}
+
 /**
  * 预约状态 → 文案 / 标签样式（2026-12-30 六态）：
  *   pending 门店待确认 / confirmed 门店已确认 / shop_cancelled 门店已取消
@@ -45,6 +65,12 @@ Page({
     counts: { pending: 0, confirmed: 0, serving: 0, done: 0, cancelled: 0, active: 0 },
     // 完成服务弹层（点「完成」后赋值）
     finish: null,
+    // 开始服务前选择工位弹层（2026-12-31）：空闲或停用保养中的工位
+    startPick: null,
+    // 预约管控：禁止预约日期范围（同一时间仅一个）与设置弹层
+    block: null,
+    showBlockModal: false,
+    blockForm: { start: '', end: '', minDate: '', maxDate: '', maxEnd: '', days: 1 },
   },
 
   async onLoad() {
@@ -103,7 +129,7 @@ Page({
           createdText: util.formatDateTime(b.createdAt),
         }
       })
-      this.setData({ list, tabs, counts, total: active })
+      this.setData({ list, tabs, counts, total: active, block: res.block || null })
     } catch (e) {
       util.toast(e.message || '加载失败')
     }
@@ -183,16 +209,61 @@ Page({
     }
   },
 
-  /** 开始服务（员工/店主）：门店已确认 → 进行中，同时生成一笔订单 */
+  /**
+   * 开始服务（员工/店主）：先弹出工位选择（空闲工位 / 工位管理里「停用保养」的工位），
+   * 选中工位后直接开始服务并占用该工位，其他人不能再扫码开门（2026-12-31）。
+   */
   async onStart(e) {
     const id = e.currentTarget.dataset.id
     if (!id || this.starting) return
-    const yes = await util.confirm('开始服务后会生成一笔订单，预约状态变为「进行中」。确定开始吗？', '开始服务')
-    if (!yes) return
+    const item = this.data.list.find((x) => x.id === id)
+    if (!item) return
+    try {
+      const bays = await db.adminBays()
+      const options = (bays || [])
+        .filter((b) => b.status === 'idle' || b.status === 'disabled')
+        .map((b) => ({
+          id: b.id || b._id,
+          name: b.name || '未命名工位',
+          typeText: b.type === 'self' ? '自助' : '人工',
+          status: b.status,
+          statusText: b.status === 'disabled' ? '停用保养 · 可安排' : '空闲',
+          statusClass: b.status === 'disabled' ? 'warn' : 'ok',
+        }))
+      this.setData({
+        startPick: {
+          bookingId: id,
+          bookingNo: item.no || '',
+          serviceName: item.serviceName || '',
+          dateText: `${item.date || ''} ${item.timeLabel || ''}`.trim(),
+          bays: options,
+        },
+      })
+    } catch (err) {
+      util.toast((err && err.message) || '工位加载失败')
+    }
+  },
+
+  closeStartPick() {
+    if (this.starting) return
+    this.setData({ startPick: null })
+  },
+
+  /** 点选工位 → 自动进入开始逻辑并占用工位 */
+  async onPickBay(e) {
+    const bayId = e.currentTarget.dataset.id
+    const pick = this.data.startPick
+    if (!pick || !bayId || this.starting) return
+    await this.doStartBooking(pick.bookingId, bayId)
+  },
+
+  async doStartBooking(bookingId, bayId) {
+    if (!bookingId || !bayId || this.starting) return
     this.starting = true
     try {
-      await db.adminBookingStart(id)
-      util.toast('已开始服务，已生成订单')
+      const r = await db.adminBookingStart(bookingId, bayId)
+      util.toast(`已开始服务，已占用${(r && r.bayName) || '工位'}`)
+      this.setData({ startPick: null })
       this.load()
     } catch (err) {
       if (err && err.isOutdatedCloud) {
@@ -202,6 +273,113 @@ Page({
       util.toast((err && err.message) || '开始失败')
     } finally {
       this.starting = false
+    }
+  },
+
+  /** 预约管控按钮：未设置时打开日期范围弹层；已设置时确认恢复预约 */
+  async onBlockAction() {
+    if (this.data.block) {
+      const b = this.data.block
+      const yes = await util.confirm(
+        `当前已禁止预约：${b.start} 至 ${b.end}。恢复后用户可正常预约该时间段，确定恢复吗？`,
+        '恢复预约'
+      )
+      if (!yes) return
+      try {
+        await db.adminBookingBlockClear()
+        util.toast('已恢复预约')
+        this.load()
+      } catch (err) {
+        if (err && err.isOutdatedCloud) {
+          util.showDeployGuide(err.rawMessage || 'admin.booking.block.clear')
+          return
+        }
+        util.toast((err && err.message) || '恢复失败')
+      }
+      return
+    }
+    const today = dateKey(new Date())
+    const maxDate = addDays(today, 365)
+    this.setData({
+      showBlockModal: true,
+      blockForm: {
+        start: today,
+        end: today,
+        minDate: today,
+        maxDate,
+        maxEnd: addDays(today, 6),
+        days: 1,
+      },
+    })
+  },
+
+  onBlockStartChange(e) {
+    const start = e.detail.value
+    const f = this.data.blockForm
+    let end = f.end
+    if (!end || end < start) end = start
+    if (end > addDays(start, 6)) end = addDays(start, 6)
+    this.setData({
+      blockForm: Object.assign({}, f, {
+        start,
+        end,
+        maxEnd: addDays(start, 6),
+        days: daysBetween(start, end),
+      }),
+    })
+  },
+
+  onBlockEndChange(e) {
+    const end = e.detail.value
+    const f = this.data.blockForm
+    const start = f.start
+    if (end < start) {
+      util.toast('结束日期不能早于开始日期')
+      return
+    }
+    if (daysBetween(start, end) > 7) {
+      util.toast('禁止预约日期范围最长 7 天')
+      return
+    }
+    this.setData({
+      blockForm: Object.assign({}, f, { end, days: daysBetween(start, end) }),
+    })
+  },
+
+  closeBlockModal() {
+    this.setData({ showBlockModal: false })
+  },
+
+  async onBlockSubmit() {
+    const f = this.data.blockForm
+    if (!f.start || !f.end) {
+      util.toast('请选择日期范围')
+      return
+    }
+    if (f.end < f.start) {
+      util.toast('结束日期不能早于开始日期')
+      return
+    }
+    const days = daysBetween(f.start, f.end)
+    if (days > 7) {
+      util.toast('禁止预约日期范围最长 7 天')
+      return
+    }
+    if (this.blockSaving) return
+    this.blockSaving = true
+    try {
+      await db.adminBookingBlockSet(f.start, f.end)
+      util.toast(`已禁止预约 ${f.start} 至 ${f.end}`)
+      this.setData({ showBlockModal: false })
+      this.load()
+    } catch (err) {
+      if (err && err.isOutdatedCloud) {
+        util.showDeployGuide(err.rawMessage || 'admin.booking.block.set')
+        return
+      }
+      util.toast((err && err.message) || '设置失败')
+    } finally {
+      this.blockSaving = false
     }
   },
 

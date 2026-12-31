@@ -6,7 +6,7 @@
  *   普通链接二维码：onLoad(options.q) → q=encodeURIComponent('https://.../gate?bay=bay_1')
  *   小程序内跳转：/pages/gate/gate?bay=bay_1
  *
- * 流程：登录 → 判定工位状态 → 确认「请将车位摆正，门开后 30 秒自动下落」→ gate.open → MQTT 开门
+ * 流程：登录 → 判定工位状态 → 确认「请将车位摆正，门开后 40 秒自动下落」→ gate.open → MQTT 开门
  *   - 工位空闲：余额 ≥ 起步价 ¥5 → 扣起步价（含 5 分钟）→ 开始计时 → 跳「洗车中」页
  *   - 工位本人使用中：再次开门（只开门，计费不停止、不重新计时）
  *   - 他人使用中 / 已在别的工位洗车 / 余额不足 / 停用：拦截
@@ -140,8 +140,8 @@ Page({
 
       const isStart = s.mode === 'start'
       const content = isStart
-        ? '请将车位摆正，门开后 30 秒自动下落。确认开门并开始计费？'
-        : `确定开门？门开后 30 秒自动下落。当前已用 ${s.usedSeconds || 0} 秒，费用约 ¥${Number(s.totalPrice || s.currentFee || s.startFee || 5).toFixed(2)}（计费继续）。`
+        ? '请将车位摆正，门开后 40 秒自动下落。确认开门并开始计费？'
+        : `确定开门？门开后 40 秒自动下落。当前已用 ${s.usedSeconds || 0} 秒，费用约 ¥${Number(s.totalPrice || s.currentFee || s.startFee || 5).toFixed(2)}（计费继续）。`
       const title = isStart ? '是否开门？' : '再次开门'
       const yes = await util.confirm(content, title)
       if (!yes) {
@@ -195,7 +195,7 @@ Page({
       resultSub:
         r.mode === 'start'
           ? `门 ${this.data.gateId} 号已收到开门指令；起步价 ¥${Number(r.startFee || 5).toFixed(2)}（含 5 分钟），超出后 ¥${Number(r.ratePerMin || 0.5)}/分钟。`
-          : `门 ${this.data.gateId} 号已收到开门指令；门开后 30 秒自动下落。计费不变（当前约 ¥${Number(r.currentFee || 0).toFixed(2)}）。`,
+          : `门 ${this.data.gateId} 号已收到开门指令；门开后 40 秒自动下落。计费不变（当前约 ¥${Number(r.currentFee || 0).toFixed(2)}）。`,
     })
     this.setState('opened')
   },

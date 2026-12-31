@@ -52,7 +52,7 @@
       },
       {
         "pagePath": "pages/records/records",
-        "text": "记录"
+        "text": "订单"
       },
       {
         "pagePath": "pages/profile/profile",

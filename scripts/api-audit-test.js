@@ -216,6 +216,7 @@ global.fetch = async (url, opts) => {
 process.env.GATE_TOKEN = 'test-gate-token'
 
 const api = require(path.resolve(__dirname, '../cloudfunctions/api/index.js'))
+const payNotify = require(path.resolve(__dirname, '../cloudfunctions/pay-notify/index.js'))
 Module._load = origLoad
 
 /* ------------------ 3. 极简断言 ------------------ */
@@ -875,7 +876,16 @@ async function main() {
   // 配置商户号（模拟）+ 桩统一支付下单：完整两段式
   process.env.WX_MCH_ID = 'test_mch_1900000001'
   let unifiedCalls = 0
-  fakeCloud.cloudPay = { unifiedOrder: async (a) => { unifiedCalls++; return { payment: { timeStamp: '1700000000', nonceStr: 'n', package: 'prepay_id=p_' + a.outTradeNo, signType: 'RSA', paySign: 'sig' } } } }
+  const wxPaidOrders = new Map() // outTradeNo -> { tradeState, totalFee, transactionId }（模拟微信侧支付结果）
+  let wxRefundCalls = []
+  fakeCloud.cloudPay = {
+    unifiedOrder: async (a) => { unifiedCalls++; return { payment: { timeStamp: '1700000000', nonceStr: 'n', package: 'prepay_id=p_' + a.outTradeNo, signType: 'RSA', paySign: 'sig' } } },
+    queryOrder: async (a) => {
+      const r = wxPaidOrders.get(a.outTradeNo) || { tradeState: 'NOTPAY', totalFee: 0, transactionId: '' }
+      return { returnCode: 'SUCCESS', resultCode: 'SUCCESS', tradeState: r.tradeState, totalFee: r.totalFee, transactionId: r.transactionId || '' }
+    },
+    refund: async (a) => { wxRefundCalls.push(a); return { returnCode: 'SUCCESS', resultCode: 'SUCCESS', refundId: 'WXR_' + a.outRefundNo } },
+  }
 
   const pre1 = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay' } })
   assert(pre1.code === 0 && pre1.data.mode === 'prepay' && pre1.data.payMethod === 'wxpay' && pre1.data.payment && pre1.data.settleOrderId, '配置商户号后第一段：返回 prepay + payment 参数', JSON.stringify(pre1.data && { mode: pre1.data.mode, settleOrderId: pre1.data.settleOrderId }))
@@ -887,11 +897,17 @@ async function main() {
   const preClaim = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay', settleOrderId: pre1.data.settleOrderId, paid: true } })
   assert(preClaim.code === 402, 'prepay 未核销（pending）不能开门结算（402）', preClaim.code)
 
+  // 2026-12-31 安全加固：payConfirm 也必须向微信查单——未付款（NOTPAY）不能核销，防前端伪造「支付成功」免费开门
+  const confirmUnpaid = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
+  assert(confirmUnpaid.code === 402 && coll('settings').get('wxpay_' + pre1.data.settleOrderId).status === 'pending', '未付款（微信查单 NOTPAY）：gate.payConfirm 拒绝核销（402，仍 pending）', JSON.stringify([confirmUnpaid.code, coll('settings').get('wxpay_' + pre1.data.settleOrderId).status]))
+
+  // 模拟微信侧确认已付款（金额 129.50 → 12950 分）
+  wxPaidOrders.set(pre1.data.settleOrderId, { tradeState: 'SUCCESS', totalFee: 12950, transactionId: 'wx_tx_001' })
   // 支付回调前先调 payConfirm 核销：记录 pending → paid
   const confirm = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
-  assert(confirm.code === 0 && confirm.data.status === 'paid' && confirm.data.amount === 129.5, 'gate.payConfirm 核销 prepay → paid', JSON.stringify(confirm.data))
+  assert(confirm.code === 0 && confirm.data.status === 'paid' && confirm.data.amount === 129.5, 'gate.payConfirm 查单确认后核销 prepay → paid', JSON.stringify(confirm.data))
   const sdocPaid = coll('settings').get('wxpay_' + pre1.data.settleOrderId)
-  assert(sdocPaid.status === 'paid' && sdocPaid.amount === 129.5 && sdocPaid.userId === 'u_user' && sdocPaid.bayId === 'bay_1', 'settings 记录 prepay 核销为 paid（本人/工位/金额）', JSON.stringify(sdocPaid && { status: sdocPaid.status, amount: sdocPaid.amount }))
+  assert(sdocPaid.status === 'paid' && sdocPaid.amount === 129.5 && sdocPaid.userId === 'u_user' && sdocPaid.bayId === 'bay_1' && sdocPaid.paidBy === 'query' && sdocPaid.transactionId === 'wx_tx_001', 'settings 记录 prepay 核销为 paid（本人/工位/金额 + 查单核验标记）', JSON.stringify(sdocPaid && { status: sdocPaid.status, amount: sdocPaid.amount, paidBy: sdocPaid.paidBy }))
   const confirmOther = await (async () => { currentOpenid = 'oid_other'; const r = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } }); currentOpenid = 'oid_user'; return r })()
   assert(confirmOther.code === 403, '他人不能核销我的结算单（403）', confirmOther.code)
 
@@ -907,6 +923,75 @@ async function main() {
   assert(coll('settings').get('wxpay_' + pre1.data.settleOrderId).status === 'done', '已结算的 prepay 记录标记 done（防重用）')
   const reuse = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
   assert(reuse.code === 0 && reuse.data.status === 'done', '已 done 的结算单 payConfirm 幂等返回 done')
+
+  // ---- 2026-12-31 微信支付安全加固：伪造回调不入账 / 普通订单回调 / 退款原路退回 ----
+  section('【14d】微信支付安全加固：查单核验防伪造回调、普通订单支付回调、微信原路退款')
+  seed()
+  currentOpenid = 'oid_user'
+  process.env.WX_MCH_ID = 'test_mch_1900000001'
+  wxPaidOrders.clear()
+  wxRefundCalls = []
+
+  // 1) 充值：伪造回调（微信侧 NOTPAY）不能加余额
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 100, giftBalance: 0 }))
+  const rcCreate = await api.main({ action: 'recharge.create', payload: { amount: 100 } })
+  assert(rcCreate.code === 0 && rcCreate.data.rechargeId && rcCreate.data.payment, '充值下单返回 rechargeId + payment', JSON.stringify(rcCreate.code))
+  const rcId = rcCreate.data.rechargeId
+  const rcLog = () => Array.from(coll('balance_logs').values()).find((x) => x.rechargeId === rcId)
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000, transactionId: 'fake' })
+  assert(coll('users').get('u_user').balance === 100 && rcLog().status === 'pending', '伪造充值回调（微信查单 NOTPAY）：不加余额，记录仍 pending', JSON.stringify([coll('users').get('u_user').balance, rcLog().status]))
+
+  // 微信实付金额与下单金额不一致：拒绝入账
+  wxPaidOrders.set(rcId, { tradeState: 'SUCCESS', totalFee: 9999, transactionId: 'wx_rc_bad' })
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 9999, transactionId: 'wx_rc_bad' })
+  assert(coll('users').get('u_user').balance === 100 && rcLog().status === 'pending', '微信实付金额与充值单不一致：拒绝入账', JSON.stringify([coll('users').get('u_user').balance, rcLog().status]))
+
+  // 查单确认已付且金额一致：才加余额
+  wxPaidOrders.set(rcId, { tradeState: 'SUCCESS', totalFee: 10000, transactionId: 'wx_rc_ok' })
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000, transactionId: 'wx_rc_ok' })
+  assert(coll('users').get('u_user').balance === 200 && rcLog().status === 'success' && rcLog().transactionId === 'wx_rc_ok', '查单确认已付：充值到账 ¥100（余额 100 → 200）', JSON.stringify([coll('users').get('u_user').balance, rcLog().status, rcLog().transactionId]))
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000 })
+  assert(coll('users').get('u_user').balance === 200, '重复充值回调幂等：不重复加余额', coll('users').get('u_user').balance)
+
+  // 2) 洗车结算单：伪造回调不核销；查单确认后才核销
+  coll('settings').set('wxpay_GS_NOTIFY', { _id: 'wxpay_GS_NOTIFY', type: 'gate_settle', settleOrderId: 'GS_NOTIFY', bayId: 'bay_1', orderId: '', userId: 'u_user', amount: 0.5, status: 'pending', createdAt: Date.now() })
+  await payNotify.main({ outTradeNo: 'GS_NOTIFY', returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 50, transactionId: 'fake' })
+  assert(coll('settings').get('wxpay_GS_NOTIFY').status === 'pending', '洗车结算伪造回调：不核销（仍 pending）')
+  wxPaidOrders.set('GS_NOTIFY', { tradeState: 'SUCCESS', totalFee: 50, transactionId: 'wx_gs_1' })
+  await payNotify.main({ outTradeNo: 'GS_NOTIFY', returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 50, transactionId: 'wx_gs_1' })
+  const gsDoc = coll('settings').get('wxpay_GS_NOTIFY')
+  assert(gsDoc.status === 'paid' && gsDoc.transactionId === 'wx_gs_1', '洗车结算回调查单确认后：pending → paid', JSON.stringify([gsDoc.status, gsDoc.transactionId]))
+
+  // 3) 普通服务订单微信支付：下单 unpaid，回调查单确认后 paid
+  const ordWx = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1', payMethod: 'wxpay' } })
+  assert(ordWx.code === 0 && ordWx.data.status === 'unpaid' && ordWx.data.payment, '普通订单微信支付：下单 unpaid + 返回 payment', JSON.stringify([ordWx.code, ordWx.data && ordWx.data.status]))
+  const oidWx = ordWx.data._id
+  await payNotify.main({ outTradeNo: oidWx, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'fake' })
+  assert(coll('orders').get(oidWx).status === 'unpaid', '普通订单伪造回调（未付款）：仍 unpaid')
+  wxPaidOrders.set(oidWx, { tradeState: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_1' })
+  await payNotify.main({ outTradeNo: oidWx, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_1' })
+  const oWxPaid = coll('orders').get(oidWx)
+  assert(oWxPaid.status === 'paid' && oWxPaid.wxpayPaid === 12 && oWxPaid.wxpayOrderId === oidWx && oWxPaid.transactionId === 'wx_o_1', '普通订单回调查单确认：unpaid → paid 并记录 wxpayPaid=12', JSON.stringify([oWxPaid.status, oWxPaid.wxpayPaid]))
+
+  // 4) 管理端退款：微信支付订单必须走商户退款接口原路退回（不再只写本地标记）
+  currentOpenid = 'oid_owner'
+  const rfWx = await api.main({ action: 'admin.order.refund', payload: { orderId: oidWx, amount: 12, reason: '测试退款' } })
+  assert(rfWx.code === 0 && rfWx.data.refundChannel === '微信支付原路退回' && rfWx.data.wxRefundFee === 12, '微信支付订单退款：调用商户退款接口原路退回', JSON.stringify(rfWx.data || rfWx))
+  assert(wxRefundCalls.length === 1 && wxRefundCalls[0].outTradeNo === oidWx && wxRefundCalls[0].totalFee === 1200 && wxRefundCalls[0].refundFee === 1200 && wxRefundCalls[0].outRefundNo === 'RF' + oidWx, '退款参数正确（原支付 1200 分、退款 1200 分、固定退款单号幂等）', JSON.stringify(wxRefundCalls[0]))
+  const oRefunded = coll('orders').get(oidWx)
+  assert(oRefunded.refunded === true && oRefunded.refundChannel === 'wxpay' && oRefunded.wxRefundFee === 12 && oRefunded.wxRefundId === 'WXR_RF' + oidWx, '订单记录微信退款金额与退款单号', JSON.stringify([oRefunded.refunded, oRefunded.wxRefundFee, oRefunded.wxRefundId]))
+
+  // 退款接口失败：订单不能标记已退款、余额不能动
+  currentOpenid = 'oid_user'
+  const ordWx2 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1', payMethod: 'wxpay' } })
+  wxPaidOrders.set(ordWx2.data._id, { tradeState: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_2' })
+  await payNotify.main({ outTradeNo: ordWx2.data._id, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_2' })
+  const okRefund = fakeCloud.cloudPay.refund
+  fakeCloud.cloudPay.refund = async () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCodeDes: '余额不足' })
+  currentOpenid = 'oid_owner'
+  const rfFail = await api.main({ action: 'admin.order.refund', payload: { orderId: ordWx2.data._id, amount: 12, reason: '测试失败' } })
+  assert(rfFail.code === 502 && coll('orders').get(ordWx2.data._id).refunded !== true && coll('users').get('u_user').balance === 200, '微信退款失败：返回 502，订单不标记已退款、余额不变', JSON.stringify([rfFail.code, coll('orders').get(ordWx2.data._id).refunded, coll('users').get('u_user').balance]))
+  fakeCloud.cloudPay.refund = okRefund
 
   // 清理：恢复商户号与 clock
   delete process.env.WX_MCH_ID
@@ -1455,7 +1540,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.4' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261231.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
@@ -1643,6 +1728,117 @@ async function main() {
   assert(oMan.items.length === 2 && oMan.items.some((x) => x.custom === true && x.name === '发动机舱清洗'), '人工单 items 含自定义加项')
   const finAudit2 = auditRows().filter((r) => r.action === 'order.finish' && r.ok !== false)
   assert(!!finAudit2.length, '店员完成人工单写审计 order.finish')
+
+  // ========== 【25】预约选工位占用/完成释放 + 禁止预约 + 自助洗车不依赖服务目录（2026-12-31） ==========
+  section('【25】预约选工位占用/完成释放、禁止预约日期范围、自助洗车下架仍可开门')
+  coll('users').set('u_off', { _id: 'u_off', _openid: 'oid_off', nickName: '新用户', phone: '13800005555', carNo: '苏A00001', plates: ['苏A00001'], balance: 100, giftBalance: 0, createdAt: Date.now() })
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_2', { _id: 'bay_2', name: '2号工位', status: 'disabled', sort: 2, gateId: '2', occupiedBy: null, orderId: null, startedAt: null })
+  coll('bays').set('bay_3', { _id: 'bay_3', name: '3号工位', status: 'busy', sort: 3, gateId: '3', occupiedBy: 'u_x', orderId: 'o_x', startedAt: Date.now() })
+  // 自助精洗项目被下架（status=off）时，扫码/点工位开门仍可用，订单按固定起步价 5 元
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'off', sort: 1 })
+  currentOpenid = 'oid_off'
+  const gOff = await api.main({ action: 'gate.open', payload: { bayId: 'bay_1', source: 'click' } })
+  assert(gOff.code === 0 && gOff.data.opened === true && gOff.data.mode === 'start', '自助精洗项目下架后仍可正常开门（固定计费不依赖服务目录状态）', JSON.stringify(gOff).slice(0, 200))
+  const oOff = coll('orders').get(gOff.data.orderId)
+  assert(oOff && oOff.serviceName === '自助洗车' && oOff.price === 5 && oOff.gateBilling === true, '下架场景开门订单仍按自助洗车固定起步价 5 元计费', oOff && JSON.stringify([oOff.serviceName, oOff.price]))
+  coll('orders').delete(gOff.data.orderId)
+  coll('bays').set('bay_1', { _id: 'bay_1', name: '1号工位', status: 'idle', sort: 1, gateId: '1', occupiedBy: null, orderId: null, startedAt: null })
+  coll('users').set('u_off', Object.assign({}, coll('users').get('u_off'), { balance: 100 }))
+
+  // 禁止预约日期范围：最长 7 天 / 仅一个有效范围 / 恢复后可重设
+  currentOpenid = 'oid_staff'
+  const blkSet = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-01', end: '2027-05-07' } })
+  assert(blkSet.code === 0 && blkSet.data.block.days === 7, '设置禁止预约 7 天成功（2027-05-01 至 2027-05-07）', JSON.stringify(blkSet).slice(0, 160))
+  const blkDup = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-10', end: '2027-05-11' } })
+  assert(blkDup.code === 409 && /已有禁止预约/.test(blkDup.message || ''), '已有有效禁止范围时不能设置第二个（必须先恢复预约）', blkDup.code + ' ' + blkDup.message)
+  const blkLong = await api.main({ action: 'admin.booking.block.set', payload: { start: '2027-05-01', end: '2027-05-08' } })
+  assert(blkLong.code === 400 && /最长 7 天/.test(blkLong.message || ''), '禁止预约超过 7 天被拒（400）', blkLong.code + ' ' + blkLong.message)
+  const slBlocked = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slBlocked.code === 0 && slBlocked.data.blocked === true && slBlocked.data.slots.every((x) => x.full === true), '禁止预约范围内 booking.slots 返回 blocked 且所有时段置灰', JSON.stringify(slBlocked.data).slice(0, 200))
+  currentOpenid = 'oid_user'
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
+  const bkBlocked = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  assert(bkBlocked.code === 409 && /暂停预约/.test(bkBlocked.message || ''), '禁止预约范围内用户无法提交预约（409）', bkBlocked.code + ' ' + bkBlocked.message)
+  currentOpenid = 'oid_staff'
+  const blkClear = await api.main({ action: 'admin.booking.block.clear', payload: {} })
+  assert(blkClear.code === 0 && blkClear.data.cleared === true, '恢复预约成功（清除禁止范围）', JSON.stringify(blkClear).slice(0, 160))
+  const slAfterClear = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slAfterClear.code === 0 && slAfterClear.data.blocked === false && slAfterClear.data.slots.every((x) => x.full === false), '恢复预约后日期与时段恢复可约', JSON.stringify(slAfterClear.data).slice(0, 200))
+
+  // 预约开始选工位：停用保养中的 2 号工位可安排，选中后占用 busy；使用中工位不可选；完成后释放并恢复原状态
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234', balance: 100, giftBalance: 0 }))
+  currentOpenid = 'oid_user'
+  const bBay = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: bBay.data._id } })
+  const stBay = await api.main({ action: 'admin.booking.start', payload: { bookingId: bBay.data._id, bayId: 'bay_2' } })
+  assert(stBay.code === 0 && stBay.data.bayId === 'bay_2' && stBay.data.bayName === '2号工位', '开始服务可选择停用保养中的工位（bay_2）', JSON.stringify(stBay).slice(0, 220))
+  const bay2Busy = coll('bays').get('bay_2')
+  assert(bay2Busy.status === 'busy' && bay2Busy.orderId === stBay.data.orderId && bay2Busy.occupiedBy === 'u_user' && bay2Busy.bookingPrevStatus === 'disabled', '所选工位立即占用：busy + 挂订单 + occupiedBy=预约用户，记录原状态 disabled', JSON.stringify(bay2Busy))
+  assert(coll('bookings').get(bBay.data._id).bayId === 'bay_2' && coll('bookings').get(bBay.data._id).status === 'serving', '预约记录写入所选工位并进入 serving')
+  currentOpenid = 'oid_off'
+  const gBookedBay = await api.main({ action: 'gate.open', payload: { bayId: 'bay_2', source: 'scan' } })
+  assert(gBookedBay.code === 403, '他人不能扫码打开被预约占用的工位（403）', gBookedBay.code + ' ' + gBookedBay.message)
+  currentOpenid = 'oid_user'
+  const b2 = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '12:00' } })
+  currentOpenid = 'oid_staff'
+  await api.main({ action: 'admin.booking.confirm', payload: { bookingId: b2.data._id } })
+  const stBusy = await api.main({ action: 'admin.booking.start', payload: { bookingId: b2.data._id, bayId: 'bay_3' } })
+  assert(stBusy.code === 409 && /正在使用中/.test(stBusy.message || ''), '使用中的工位（bay_3）不能安排预约（409）', stBusy.code + ' ' + stBusy.message)
+  const stOccupied = await api.main({ action: 'admin.booking.start', payload: { bookingId: b2.data._id, bayId: 'bay_2' } })
+  assert(stOccupied.code === 409, '已被本次预约占用的工位不能重复安排给另一单（409）', stOccupied.code + ' ' + stOccupied.message)
+  // 完成 bBay：释放工位恢复停用，且时段释放可再约
+  const finBay = await api.main({ action: 'admin.booking.finish', payload: { bookingId: bBay.data._id, cashAmount: 0 } })
+  assert(finBay.code === 0, '预约完成成功', JSON.stringify(finBay).slice(0, 160))
+  const bay2After = coll('bays').get('bay_2')
+  assert(bay2After.status === 'disabled' && (!bay2After.orderId || bay2After.orderId === null) && bay2After.occupiedBy === null, '预约完成后工位释放并恢复原状态（停用保养 → disabled）', JSON.stringify(bay2After))
+  const slReleased = await api.main({ action: 'booking.slots', payload: { date: '2027-05-03' } })
+  assert(slReleased.code === 0 && slReleased.data.slots.find((x) => x.time === '08:00').full === false, '预约完成后原时段立即释放（08:00 不再置灰）', JSON.stringify(slReleased.data).slice(0, 200))
+  currentOpenid = 'oid_off'
+  const bkAgain = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2027-05-03', time: '08:00' } })
+  assert(bkAgain.code === 0 && !!bkAgain.data._id, '释放后其他用户可预约同一日期同一时段', bkAgain.code + ' ' + bkAgain.message)
+  currentOpenid = 'oid_staff'
+
+  // ========== 【26】已过预约时段置灰与拦截（2026-12-31） ==========
+  section('【26】已过预约时段置灰与拦截（当天已结束时段 / 历史日期不可预约）')
+  // 固定「北京时间 2026-12-31 21:00」（UTC 13:00）：当天三个时段全部已过
+  const realNow26 = Date.now
+  const bjTs = (y, m, d, h, mi) => Date.UTC(y, m - 1, d, h - 8, mi, 0)
+  Date.now = () => bjTs(2026, 12, 31, 21, 0)
+  coll('services').set('svc_self', { _id: 'svc_self', name: '自助精洗', price: 12, duration: 15, status: 'on', sort: 1 })
+  coll('users').set('u_off', Object.assign({}, coll('users').get('u_off'), { phone: '13800005555' }))
+  currentOpenid = 'oid_off'
+  const slNightToday = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  assert(slNightToday.code === 0 && slNightToday.data.today === '2026-12-31' && slNightToday.data.dayPast === true, '21:00 查询今天：返回 today=2026-12-31 且 dayPast=true', JSON.stringify(slNightToday.data).slice(0, 200))
+  assert(slNightToday.data.slots.every((x) => x.past === true && x.full === true && x.remain === 0 && x.used === 0), '21:00 时今天 3 个时段全部 past=true、full=true、remain=0', JSON.stringify(slNightToday.data.slots))
+  const bkNightToday = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkNightToday.code === 409 && /已过/.test(bkNightToday.message || ''), '21:00 提交今天 08:00-12:00 被拒（409 已过）', bkNightToday.code + ' ' + bkNightToday.message)
+  const bkYesterday = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-30', time: '16:00' } })
+  assert(bkYesterday.code === 409 && /已过/.test(bkYesterday.message || ''), '提交历史日期（昨天 16:00）被拒（409 已过）', bkYesterday.code + ' ' + bkYesterday.message)
+  const slTomorrow = await api.main({ action: 'booking.slots', payload: { date: '2027-01-01' } })
+  assert(slTomorrow.code === 0 && slTomorrow.data.dayPast === false && slTomorrow.data.slots.every((x) => x.past === false), '明天各时段不受影响（past=false）', JSON.stringify(slTomorrow.data).slice(0, 200))
+
+  // 北京时间 2026-12-31 12:00 整：08:00-12:00 时段刚结束 → 已过；12:00-16:00 / 16:00-20:00 仍可约
+  Date.now = () => bjTs(2026, 12, 31, 12, 0)
+  const slNoon = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  const noonPast = {}
+  slNoon.data.slots.forEach((x) => { noonPast[x.time] = x.past })
+  assert(slNoon.code === 0 && noonPast['08:00'] === true && noonPast['12:00'] === false && noonPast['16:00'] === false && slNoon.data.dayPast === false, '12:00 整：今天 08:00-12:00 已过置灰，12:00 / 16:00 段仍可约', JSON.stringify(slNoon.data.slots))
+  const bkNoonPast = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkNoonPast.code === 409 && /已过/.test(bkNoonPast.message || ''), '12:00 后不能再约当天 08:00-12:00 时段', bkNoonPast.code + ' ' + bkNoonPast.message)
+
+  // 北京时间 2026-12-31 09:00：08:00-12:00 仍在进行中（12:00 结束）→ 可约；当天可正常提交
+  Date.now = () => bjTs(2026, 12, 31, 9, 0)
+  const slMorning = await api.main({ action: 'booking.slots', payload: { date: '2026-12-31' } })
+  assert(slMorning.code === 0 && slMorning.data.slots.every((x) => x.past === false) && slMorning.data.dayPast === false, '09:00 时今天 08:00-12:00 仍在进行中，三个时段均可约', JSON.stringify(slMorning.data.slots))
+  currentOpenid = 'oid_off'
+  const bkMorning = await api.main({ action: 'booking.create', payload: { serviceId: 'svc_self', date: '2026-12-31', time: '08:00' } })
+  assert(bkMorning.code === 0 && !!bkMorning.data._id, '09:00 可正常预约当天 08:00-12:00 时段', bkMorning.code + ' ' + bkMorning.message)
+  if (bkMorning.code === 0) coll('bookings').delete(bkMorning.data._id)
+  currentOpenid = 'oid_staff'
+  Date.now = realNow26
 
   console.log('\n====================================================')
   console.log(`通过 ${pass} 项，失败 ${fail} 项`)

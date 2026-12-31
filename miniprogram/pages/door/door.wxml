@@ -27,7 +27,7 @@
     <view class="guide__title">开门方式</view>
     <view class="guide__step"><text class="guide__idx">1</text>请回到首页，点「扫码洗车」扫工位门上的二维码</view>
     <view class="guide__step"><text class="guide__idx">2</text>或在首页「实时工位状态」里直接点要用的工位</view>
-    <view class="guide__step"><text class="guide__idx">3</text>确认后门自动升起，30 秒后自动下落；预约/人工项目不能自己开门</view>
+    <view class="guide__step"><text class="guide__idx">3</text>确认后门自动升起，40 秒后自动下落；预约/人工项目不能自己开门</view>
     <view class="guide__tip">{{statusText}}</view>
   </view>
 

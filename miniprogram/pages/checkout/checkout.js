@@ -203,11 +203,31 @@ Page({
 
       if (this.data.payWay === 'wxpay') {
         // ⚠️ cloud 模式下，createOrder 返回 payment 参数，这里统一走支付拉起
-        await this.payIfNeeded(order)
+        try {
+          await this.payIfNeeded(order)
+        } catch (payErr) {
+          const msg = (payErr && (payErr.errMsg || payErr.message)) || ''
+          // 用户取消支付：订单保持待支付，不跳转
+          if (/cancel/i.test(msg)) {
+            util.toast('已取消支付，订单暂未支付')
+            this.setData({ submitting: false })
+            return
+          }
+          throw payErr
+        }
+        // 2026-12-31：支付成功后等服务端查单确认（pay-notify 核验后把订单置为 paid），再进入下一步
+        wx.showLoading({ title: '确认支付结果', mask: true })
+        const paid = await this.waitOrderPaid(order._id || order.id)
+        wx.hideLoading()
+        if (!paid) {
+          util.toast('支付结果确认中，请稍后在「我的订单」查看订单状态')
+          this.setData({ submitting: false })
+          return
+        }
       }
 
       // 无门口令：下单后进入工位开门（扫码 / 点工位统一走 gate 流程）
-      wx.showToast({ title: '下单成功', icon: 'success' })
+      wx.showToast({ title: this.data.payWay === 'wxpay' ? '支付成功' : '下单成功', icon: 'success' })
       setTimeout(() => {
         wx.redirectTo({ url: `/pages/gate/gate?bay=${order.bayId || this.data.bayId}` })
       }, 700)
@@ -249,6 +269,21 @@ Page({
       this.setData({ submitting: false })
       util.toast((e && e.message) || '追加失败')
     }
+  },
+
+  /** 轮询订单是否已被服务端确认支付（微信支付回调/查单有 1-2 秒延迟；最多等约 4 秒） */
+  async waitOrderPaid(orderId) {
+    if (!orderId) return false
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 700))
+      try {
+        const o = await db.getOrder(orderId)
+        if (o && (o.status === 'paid' || o.status === 'in_progress' || o.status === 'done')) return true
+      } catch (e) {
+        // 单次查询失败继续重试
+      }
+    }
+    return false
   },
 
   /**

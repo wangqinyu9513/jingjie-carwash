@@ -16,12 +16,14 @@
   status topic  jingjie/gate/<gate>/status     payload {"online":true}
 
 科星 CX-6102E（MQTT 对接版，网口 IO 控制器）协议适配（配了 DEVICE_MAP 后生效）：
+  部署拓扑（2026-12-30 起）：一机一门 —— 每台控制器只管一个门，共 3 台控制器对应门 1/2/3；
+    每台只使用第 1 路继电器 A01（点动开门）+ 第 1 路门磁 B01，A02/B02 留空不用。
   设备侧（厂商「MQTT对接网络参数配置软件 V3.0.7」）：
     工作模式 = 自建 MQTT 服务器对接；服务器 = 43.142.248.231:1883；用户名/密码 = gate/<.env MQTT_PASS>
     发布主题（设备→云）= /croxnet/<MAC>/update；订阅主题（云→设备）= /croxnet/<MAC>/set；设备 ID = <MAC 大写 12 位>
   云 → 设备：publish /croxnet/<MAC>/set
      payload {"A01":"911000","res":"100123"}
-       A01/A02 = 第 1/2 路继电器；9CDDDD = 点动(毫秒)，C 固定 1，DDDD 为 4 位毫秒（911000 = 点动 1000ms）
+       A01 = 第 1 路继电器；9CDDDD = 点动(毫秒)，C 固定 1，DDDD 为 4 位毫秒（911000 = 点动 1000ms）
        res = 6 位数字码，设备执行成功会原样带回，用于把回执对回 reqId
   设备 → 云：subscribe /croxnet/<MAC>/update
      payload {"A01":0,"A02":0,"B01":0,"B02":0,"res":"100123"}
@@ -52,7 +54,10 @@ LOG_MAX_BYTES = int(os.environ.get('LOG_MAX_BYTES', str(5 * 1024 * 1024)))
 ACK_TIMEOUT_SEC = float(os.environ.get('ACK_TIMEOUT_SEC', '0'))  # >0 时同步等设备回执
 
 # ---- 科星 CX-6102E 等网口 IO 控制器协议适配（DEVICE_MAP 为空时全部走旧协议，行为不变）----
-# DEVICE_MAP="1=MAC:A01,2=MAC:A02"（gate=MAC[:relay]，逗号分隔；relay 缺省 A01）
+# 拓扑：一机一门（一台控制器只管一个门，共 3 台 → 门 1/2/3），每台默认第 1 路继电器 A01 + 第 1 路门磁 B01
+# DEVICE_MAP="1=<MAC1>,2=<MAC2>,3=<MAC3>" 等价于 "1=<MAC1>:A01:B01,2=<MAC2>:A01:B01,3=<MAC3>:A01:B01"
+# 四段写法 gate=MAC[:relay[:di[:val]]]：relay 缺省 A01；di 缺省 B01，写 "-" 表示该门不接门磁；
+# val 为继电器指令值的 JSON 类型，缺省 str（新固件 "911000" 可用）；老固件（如 CX-5204E 旧固件）只认数字，写 num。
 DEVICE_MAP_RAW = os.environ.get('DEVICE_MAP', '')
 PULSE_MS = max(100, min(9999, int(os.environ.get('PULSE_MS', '1000'))))  # 点动开门脉冲毫秒
 DEVICE_ONLINE_SEC = int(os.environ.get('DEVICE_ONLINE_SEC', '180'))       # 最近一次上报在此时长内算在线
@@ -60,13 +65,20 @@ DEVICE_TOPIC_SET = os.environ.get('DEVICE_TOPIC_SET', '/croxnet/{mac}/set')
 DEVICE_TOPIC_UPDATE = os.environ.get('DEVICE_TOPIC_UPDATE', '/croxnet/{mac}/update')
 DI_ACTIVE = str(os.environ.get('DI_ACTIVE', '1')).strip()          # 门磁触发时的开关量电平（1=闭合导通）
 STRICT_UNMAPPED = os.environ.get('STRICT_UNMAPPED', '1') != '0'     # 门未绑设备时直接拒绝（避免假成功）
+CONFIG_WARNINGS = []                                                # 配置告警（/health 里可见）
 
 
 def parse_device_map(raw):
-    """'1=0090B2B90508:A01:B01,2=0090B2B90508:A02:B02'
-    -> {gate: {'mac': '0090B2B90508', 'relay': 'A01', 'di': 'B01'}}
-    三段 gate=MAC:继电器[:门磁DI]；DI 可省略（省略则该门只做执行回执、不做门磁确认）。"""
+    """解析门→控制器映射（一机一门）：
+       '1=0090B2B90508,2=001122334455'
+       -> {'1': {'mac': '0090B2B90508', 'relay': 'A01', 'di': 'B01', 'val': 'str'},
+           '2': {'mac': '001122334455', 'relay': 'A01', 'di': 'B01', 'val': 'str'}}
+    四段 gate=MAC[:relay[:di[:val]]]：MAC 必填；relay 缺省 A01；di 缺省 B01，显式写 '-' 表示该门不接门磁；
+    val 缺省 str（下发布 {"A01":"911000"}），写 num 时下发布 {"A01":911000}（老固件只认数字）。
+    一机一门：同一台设备（MAC）只允许绑定一个门，重复绑定的后一条会被忽略并记入 CONFIG_WARNINGS，
+    避免两个门共用同一路继电器（开 A 门实际开了 B 门）。"""
     out = {}
+    seen = {}
     for part in (raw or '').split(','):
         part = part.strip()
         if not part or '=' not in part:
@@ -76,9 +88,23 @@ def parse_device_map(raw):
         segs = spec.strip().split(':')
         mac = segs[0].replace('-', '').replace(':', '').strip().upper()
         relay = (segs[1] if len(segs) > 1 and segs[1].strip() else 'A01').strip().upper()
-        di = (segs[2] if len(segs) > 2 else '').strip().upper()
-        if gate and len(mac) == 12:
-            out[gate] = {'mac': mac, 'relay': relay, 'di': di}
+        if len(segs) > 2:
+            di = segs[2].strip().upper()
+            if di in ('-', 'NONE', '0'):
+                di = ''
+        else:
+            di = 'B01'
+        val = 'num' if len(segs) > 3 and segs[3].strip().lower() in ('num', 'number', 'int') else 'str'
+        if not gate or len(mac) != 12:
+            continue
+        if mac in seen:
+            msg = f'DEVICE_MAP：设备 {mac} 已绑定门 {seen[mac]}，门 {gate} 重复绑定同一台设备被忽略（一机一门）'
+            if msg not in CONFIG_WARNINGS:
+                CONFIG_WARNINGS.append(msg)
+            print('[config] ' + msg, flush=True)
+            continue
+        seen[mac] = gate
+        out[gate] = {'mac': mac, 'relay': relay, 'di': di, 'val': val}
     return out
 
 
@@ -162,6 +188,8 @@ def on_connect(c, userdata, flags, rc):
         c.subscribe(f'{TOPIC_PREFIX}/+/status', qos=1)
         for mac in sorted(MAC_TO_GATES.keys()):
             c.subscribe(DEVICE_TOPIC_UPDATE.format(mac=mac), qos=1)
+            # 兼容部分设备把设备 ID 追加在主题尾部（/croxnet/<MAC>/update<MAC>）
+            c.subscribe(DEVICE_TOPIC_UPDATE.format(mac=mac) + mac, qos=1)
         print('[mqtt] connected', flush=True)
     else:
         print('[mqtt] connect failed rc=', rc, flush=True)
@@ -214,7 +242,8 @@ def on_message(c, userdata, msg):
     # 1) 科星设备回执 / 状态：/croxnet/<MAC>/update
     mac = ''
     for d in DEVICES.values():
-        if msg.topic == DEVICE_TOPIC_UPDATE.format(mac=d['mac']):
+        base = DEVICE_TOPIC_UPDATE.format(mac=d['mac'])
+        if msg.topic == base or msg.topic == base + d['mac']:
             mac = d['mac']
             break
     if mac:
@@ -225,7 +254,14 @@ def on_message(c, userdata, msg):
             with _res_lock:
                 pend = _pending_res.pop(str(res), None)
             if pend:
-                req_id = pend['reqId']
+                # 只认本设备（同一 MAC）的等待者：一机一门，其它控制器回显同一个 res 不算数
+                with _ack_lock:
+                    w0 = _ack_waiters.get(pend['reqId'])
+                if w0 is None or not w0.get('mac') or w0.get('mac') == mac:
+                    req_id = pend['reqId']
+                else:
+                    with _res_lock:
+                        _pending_res[str(res)] = pend
         relays = {k: v for k, v in data.items() if k.startswith('A') and k[1:].isdigit()}
         di = {k: v for k, v in data.items() if k.startswith('B') and k[1:].isdigit()}
         device_state[mac] = {'lastSeen': now_ms(), 'relays': relays, 'di': di, 'gates': gates}
@@ -308,11 +344,18 @@ def mqtt_connect_loop():
 
 def publish_open(gate, bay, req_id, source, user_id):
     dev = DEVICES.get(gate)
+    alt_topic = ''
     if dev:
-        # 科星 CX-6102E：点动继电器（毫秒）9CDDDD，C 固定 1，如 1000ms → 911000；res 由设备原样带回
+        # 科星（一机一门）：点动该门控制器的 A01 继电器（毫秒）9CDDDD，C 固定 1，如 1000ms → 911000；res 由设备原样带回
+        # 新固件值可为字符串；老固件（CX-5204E 旧固件）只认数字，DEVICE_MAP 第四段写 num 时下发数字
         res = new_res_code(req_id)
-        payload = {dev['relay']: '91' + str(PULSE_MS).zfill(4), 'res': res}
+        value = '91' + str(PULSE_MS).zfill(4)
+        if dev.get('val') == 'num':
+            value = int(value)
+        payload = {dev['relay']: value, 'res': res}
         topic = DEVICE_TOPIC_SET.format(mac=dev['mac'])
+        # 兼容把设备 ID 追加在主题尾部的设备（/croxnet/<MAC>/set<MAC>）
+        alt_topic = topic + dev['mac']
     else:
         payload = {
             'cmd': 'open',
@@ -325,7 +368,10 @@ def publish_open(gate, bay, req_id, source, user_id):
         if user_id:
             payload['user'] = user_id
         topic = f'{TOPIC_PREFIX}/{gate}/cmd'
-    info = client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=False)
+    raw_payload = json.dumps(payload, ensure_ascii=False)
+    info = client.publish(topic, raw_payload, qos=1, retain=False)
+    if alt_topic:
+        client.publish(alt_topic, raw_payload, qos=1, retain=False)
     ok = (info.rc == mqtt.MQTT_ERR_SUCCESS)
     if ok:
         try:
@@ -373,6 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                 last = st.get('lastSeen') or 0
                 devs.append({
                     'gate': g, 'mac': d['mac'], 'relay': d['relay'], 'diChannel': d.get('di') or '',
+                    'valueType': d.get('val') or 'str',
                     'online': bool(last and now - last <= DEVICE_ONLINE_SEC * 1000),
                     'lastSeen': last, 'relays': st.get('relays') or {}, 'di': st.get('di') or {},
                 })
@@ -382,7 +429,9 @@ class Handler(BaseHTTPRequestHandler):
                 'pulseMs': PULSE_MS, 'devices': devs,
                 'ackTimeoutSec': ACK_TIMEOUT_SEC, 'diActive': DI_ACTIVE,
                 'strictUnmapped': STRICT_UNMAPPED,
+                'topology': 'one-device-per-gate',
                 'mappedGates': sorted(DEVICES.keys()),
+                'configWarnings': CONFIG_WARNINGS,
             })
         if path == '/api/logs':
             if not self._auth():
@@ -491,7 +540,8 @@ def main():
     print(f'[http] listening 0.0.0.0:{HTTP_PORT}', flush=True)
     write_log({
         'type': 'start', 'httpPort': HTTP_PORT, 'topicPrefix': TOPIC_PREFIX, 'gates': sorted(GATES),
-        'devices': {g: d['mac'] + ':' + d['relay'] for g, d in DEVICES.items()}, 'pulseMs': PULSE_MS,
+        'devices': {g: d['mac'] + ':' + d['relay'] + ':' + d['di'] + ':' + d.get('val', 'str') for g, d in DEVICES.items()}, 'pulseMs': PULSE_MS,
+        'topology': 'one-device-per-gate', 'configWarnings': CONFIG_WARNINGS,
     })
     srv.serve_forever()
 
