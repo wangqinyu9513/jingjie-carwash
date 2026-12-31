@@ -216,6 +216,7 @@ global.fetch = async (url, opts) => {
 process.env.GATE_TOKEN = 'test-gate-token'
 
 const api = require(path.resolve(__dirname, '../cloudfunctions/api/index.js'))
+const payNotify = require(path.resolve(__dirname, '../cloudfunctions/pay-notify/index.js'))
 Module._load = origLoad
 
 /* ------------------ 3. 极简断言 ------------------ */
@@ -875,7 +876,16 @@ async function main() {
   // 配置商户号（模拟）+ 桩统一支付下单：完整两段式
   process.env.WX_MCH_ID = 'test_mch_1900000001'
   let unifiedCalls = 0
-  fakeCloud.cloudPay = { unifiedOrder: async (a) => { unifiedCalls++; return { payment: { timeStamp: '1700000000', nonceStr: 'n', package: 'prepay_id=p_' + a.outTradeNo, signType: 'RSA', paySign: 'sig' } } } }
+  const wxPaidOrders = new Map() // outTradeNo -> { tradeState, totalFee, transactionId }（模拟微信侧支付结果）
+  let wxRefundCalls = []
+  fakeCloud.cloudPay = {
+    unifiedOrder: async (a) => { unifiedCalls++; return { payment: { timeStamp: '1700000000', nonceStr: 'n', package: 'prepay_id=p_' + a.outTradeNo, signType: 'RSA', paySign: 'sig' } } },
+    queryOrder: async (a) => {
+      const r = wxPaidOrders.get(a.outTradeNo) || { tradeState: 'NOTPAY', totalFee: 0, transactionId: '' }
+      return { returnCode: 'SUCCESS', resultCode: 'SUCCESS', tradeState: r.tradeState, totalFee: r.totalFee, transactionId: r.transactionId || '' }
+    },
+    refund: async (a) => { wxRefundCalls.push(a); return { returnCode: 'SUCCESS', resultCode: 'SUCCESS', refundId: 'WXR_' + a.outRefundNo } },
+  }
 
   const pre1 = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay' } })
   assert(pre1.code === 0 && pre1.data.mode === 'prepay' && pre1.data.payMethod === 'wxpay' && pre1.data.payment && pre1.data.settleOrderId, '配置商户号后第一段：返回 prepay + payment 参数', JSON.stringify(pre1.data && { mode: pre1.data.mode, settleOrderId: pre1.data.settleOrderId }))
@@ -887,11 +897,17 @@ async function main() {
   const preClaim = await api.main({ action: 'gate.finish', payload: { bayId: 'bay_1', payMethod: 'wxpay', settleOrderId: pre1.data.settleOrderId, paid: true } })
   assert(preClaim.code === 402, 'prepay 未核销（pending）不能开门结算（402）', preClaim.code)
 
+  // 2026-12-31 安全加固：payConfirm 也必须向微信查单——未付款（NOTPAY）不能核销，防前端伪造「支付成功」免费开门
+  const confirmUnpaid = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
+  assert(confirmUnpaid.code === 402 && coll('settings').get('wxpay_' + pre1.data.settleOrderId).status === 'pending', '未付款（微信查单 NOTPAY）：gate.payConfirm 拒绝核销（402，仍 pending）', JSON.stringify([confirmUnpaid.code, coll('settings').get('wxpay_' + pre1.data.settleOrderId).status]))
+
+  // 模拟微信侧确认已付款（金额 129.50 → 12950 分）
+  wxPaidOrders.set(pre1.data.settleOrderId, { tradeState: 'SUCCESS', totalFee: 12950, transactionId: 'wx_tx_001' })
   // 支付回调前先调 payConfirm 核销：记录 pending → paid
   const confirm = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
-  assert(confirm.code === 0 && confirm.data.status === 'paid' && confirm.data.amount === 129.5, 'gate.payConfirm 核销 prepay → paid', JSON.stringify(confirm.data))
+  assert(confirm.code === 0 && confirm.data.status === 'paid' && confirm.data.amount === 129.5, 'gate.payConfirm 查单确认后核销 prepay → paid', JSON.stringify(confirm.data))
   const sdocPaid = coll('settings').get('wxpay_' + pre1.data.settleOrderId)
-  assert(sdocPaid.status === 'paid' && sdocPaid.amount === 129.5 && sdocPaid.userId === 'u_user' && sdocPaid.bayId === 'bay_1', 'settings 记录 prepay 核销为 paid（本人/工位/金额）', JSON.stringify(sdocPaid && { status: sdocPaid.status, amount: sdocPaid.amount }))
+  assert(sdocPaid.status === 'paid' && sdocPaid.amount === 129.5 && sdocPaid.userId === 'u_user' && sdocPaid.bayId === 'bay_1' && sdocPaid.paidBy === 'query' && sdocPaid.transactionId === 'wx_tx_001', 'settings 记录 prepay 核销为 paid（本人/工位/金额 + 查单核验标记）', JSON.stringify(sdocPaid && { status: sdocPaid.status, amount: sdocPaid.amount, paidBy: sdocPaid.paidBy }))
   const confirmOther = await (async () => { currentOpenid = 'oid_other'; const r = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } }); currentOpenid = 'oid_user'; return r })()
   assert(confirmOther.code === 403, '他人不能核销我的结算单（403）', confirmOther.code)
 
@@ -907,6 +923,75 @@ async function main() {
   assert(coll('settings').get('wxpay_' + pre1.data.settleOrderId).status === 'done', '已结算的 prepay 记录标记 done（防重用）')
   const reuse = await api.main({ action: 'gate.payConfirm', payload: { bayId: 'bay_1', settleOrderId: pre1.data.settleOrderId } })
   assert(reuse.code === 0 && reuse.data.status === 'done', '已 done 的结算单 payConfirm 幂等返回 done')
+
+  // ---- 2026-12-31 微信支付安全加固：伪造回调不入账 / 普通订单回调 / 退款原路退回 ----
+  section('【14d】微信支付安全加固：查单核验防伪造回调、普通订单支付回调、微信原路退款')
+  seed()
+  currentOpenid = 'oid_user'
+  process.env.WX_MCH_ID = 'test_mch_1900000001'
+  wxPaidOrders.clear()
+  wxRefundCalls = []
+
+  // 1) 充值：伪造回调（微信侧 NOTPAY）不能加余额
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { balance: 100, giftBalance: 0 }))
+  const rcCreate = await api.main({ action: 'recharge.create', payload: { amount: 100 } })
+  assert(rcCreate.code === 0 && rcCreate.data.rechargeId && rcCreate.data.payment, '充值下单返回 rechargeId + payment', JSON.stringify(rcCreate.code))
+  const rcId = rcCreate.data.rechargeId
+  const rcLog = () => Array.from(coll('balance_logs').values()).find((x) => x.rechargeId === rcId)
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000, transactionId: 'fake' })
+  assert(coll('users').get('u_user').balance === 100 && rcLog().status === 'pending', '伪造充值回调（微信查单 NOTPAY）：不加余额，记录仍 pending', JSON.stringify([coll('users').get('u_user').balance, rcLog().status]))
+
+  // 微信实付金额与下单金额不一致：拒绝入账
+  wxPaidOrders.set(rcId, { tradeState: 'SUCCESS', totalFee: 9999, transactionId: 'wx_rc_bad' })
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 9999, transactionId: 'wx_rc_bad' })
+  assert(coll('users').get('u_user').balance === 100 && rcLog().status === 'pending', '微信实付金额与充值单不一致：拒绝入账', JSON.stringify([coll('users').get('u_user').balance, rcLog().status]))
+
+  // 查单确认已付且金额一致：才加余额
+  wxPaidOrders.set(rcId, { tradeState: 'SUCCESS', totalFee: 10000, transactionId: 'wx_rc_ok' })
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000, transactionId: 'wx_rc_ok' })
+  assert(coll('users').get('u_user').balance === 200 && rcLog().status === 'success' && rcLog().transactionId === 'wx_rc_ok', '查单确认已付：充值到账 ¥100（余额 100 → 200）', JSON.stringify([coll('users').get('u_user').balance, rcLog().status, rcLog().transactionId]))
+  await payNotify.main({ outTradeNo: rcId, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 10000 })
+  assert(coll('users').get('u_user').balance === 200, '重复充值回调幂等：不重复加余额', coll('users').get('u_user').balance)
+
+  // 2) 洗车结算单：伪造回调不核销；查单确认后才核销
+  coll('settings').set('wxpay_GS_NOTIFY', { _id: 'wxpay_GS_NOTIFY', type: 'gate_settle', settleOrderId: 'GS_NOTIFY', bayId: 'bay_1', orderId: '', userId: 'u_user', amount: 0.5, status: 'pending', createdAt: Date.now() })
+  await payNotify.main({ outTradeNo: 'GS_NOTIFY', returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 50, transactionId: 'fake' })
+  assert(coll('settings').get('wxpay_GS_NOTIFY').status === 'pending', '洗车结算伪造回调：不核销（仍 pending）')
+  wxPaidOrders.set('GS_NOTIFY', { tradeState: 'SUCCESS', totalFee: 50, transactionId: 'wx_gs_1' })
+  await payNotify.main({ outTradeNo: 'GS_NOTIFY', returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 50, transactionId: 'wx_gs_1' })
+  const gsDoc = coll('settings').get('wxpay_GS_NOTIFY')
+  assert(gsDoc.status === 'paid' && gsDoc.transactionId === 'wx_gs_1', '洗车结算回调查单确认后：pending → paid', JSON.stringify([gsDoc.status, gsDoc.transactionId]))
+
+  // 3) 普通服务订单微信支付：下单 unpaid，回调查单确认后 paid
+  const ordWx = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1', payMethod: 'wxpay' } })
+  assert(ordWx.code === 0 && ordWx.data.status === 'unpaid' && ordWx.data.payment, '普通订单微信支付：下单 unpaid + 返回 payment', JSON.stringify([ordWx.code, ordWx.data && ordWx.data.status]))
+  const oidWx = ordWx.data._id
+  await payNotify.main({ outTradeNo: oidWx, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'fake' })
+  assert(coll('orders').get(oidWx).status === 'unpaid', '普通订单伪造回调（未付款）：仍 unpaid')
+  wxPaidOrders.set(oidWx, { tradeState: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_1' })
+  await payNotify.main({ outTradeNo: oidWx, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_1' })
+  const oWxPaid = coll('orders').get(oidWx)
+  assert(oWxPaid.status === 'paid' && oWxPaid.wxpayPaid === 12 && oWxPaid.wxpayOrderId === oidWx && oWxPaid.transactionId === 'wx_o_1', '普通订单回调查单确认：unpaid → paid 并记录 wxpayPaid=12', JSON.stringify([oWxPaid.status, oWxPaid.wxpayPaid]))
+
+  // 4) 管理端退款：微信支付订单必须走商户退款接口原路退回（不再只写本地标记）
+  currentOpenid = 'oid_owner'
+  const rfWx = await api.main({ action: 'admin.order.refund', payload: { orderId: oidWx, amount: 12, reason: '测试退款' } })
+  assert(rfWx.code === 0 && rfWx.data.refundChannel === '微信支付原路退回' && rfWx.data.wxRefundFee === 12, '微信支付订单退款：调用商户退款接口原路退回', JSON.stringify(rfWx.data || rfWx))
+  assert(wxRefundCalls.length === 1 && wxRefundCalls[0].outTradeNo === oidWx && wxRefundCalls[0].totalFee === 1200 && wxRefundCalls[0].refundFee === 1200 && wxRefundCalls[0].outRefundNo === 'RF' + oidWx, '退款参数正确（原支付 1200 分、退款 1200 分、固定退款单号幂等）', JSON.stringify(wxRefundCalls[0]))
+  const oRefunded = coll('orders').get(oidWx)
+  assert(oRefunded.refunded === true && oRefunded.refundChannel === 'wxpay' && oRefunded.wxRefundFee === 12 && oRefunded.wxRefundId === 'WXR_RF' + oidWx, '订单记录微信退款金额与退款单号', JSON.stringify([oRefunded.refunded, oRefunded.wxRefundFee, oRefunded.wxRefundId]))
+
+  // 退款接口失败：订单不能标记已退款、余额不能动
+  currentOpenid = 'oid_user'
+  const ordWx2 = await api.main({ action: 'order.create', payload: { serviceId: 'svc_self', bayId: 'bay_1', payMethod: 'wxpay' } })
+  wxPaidOrders.set(ordWx2.data._id, { tradeState: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_2' })
+  await payNotify.main({ outTradeNo: ordWx2.data._id, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1200, transactionId: 'wx_o_2' })
+  const okRefund = fakeCloud.cloudPay.refund
+  fakeCloud.cloudPay.refund = async () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCodeDes: '余额不足' })
+  currentOpenid = 'oid_owner'
+  const rfFail = await api.main({ action: 'admin.order.refund', payload: { orderId: ordWx2.data._id, amount: 12, reason: '测试失败' } })
+  assert(rfFail.code === 502 && coll('orders').get(ordWx2.data._id).refunded !== true && coll('users').get('u_user').balance === 200, '微信退款失败：返回 502，订单不标记已退款、余额不变', JSON.stringify([rfFail.code, coll('orders').get(ordWx2.data._id).refunded, coll('users').get('u_user').balance]))
+  fakeCloud.cloudPay.refund = okRefund
 
   // 清理：恢复商户号与 clock
   delete process.env.WX_MCH_ID
@@ -1455,7 +1540,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261230.5' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20261231.1' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })

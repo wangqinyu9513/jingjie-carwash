@@ -218,13 +218,13 @@ const DEPLOY_STEPS = [
 
 function showDeployGuide(detail, version) {
   const head = version
-    ? `线上云函数 api 版本为 ${version}，需要 20261230.5。`
+    ? `线上云函数 api 版本为 ${version}，需要 20261231.1。`
     : detail
       ? `线上云函数缺少 ${detail}。`
       : '线上云函数 api 版本过旧。'
   wx.showModal({
     title: '请重新部署云函数 api',
-    content: `${head}最新版本 20261230.5 已包含工位开门、充值档位、门店保存、预约取消、服务图文说明等接口。\n\n请在电脑微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，等上传成功后重新编译小程序。`,
+    content: `${head}最新版本 20261231.1 已包含工位开门、充值档位、门店保存、预约取消、服务图文说明、微信支付查单核验等接口。\n\n请在电脑微信开发者工具中右键 cloudfunctions/api →「上传并部署：云端安装依赖」，等上传成功后重新编译小程序。`,
     confirmText: '复制步骤',
     cancelText: '知道了',
     success(res) {

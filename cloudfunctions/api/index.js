@@ -622,6 +622,91 @@ async function createWxPayment({ openid: oid, orderId, totalFee, description }) 
   }
 }
 
+
+/** 32 位随机串（查单/退款 nonceStr） */
+function nonceStr32() {
+  return (Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 32)
+}
+
+/**
+ * 向微信支付查单核验（2026-12-31 安全加固）：
+ *   只有微信侧 tradeState=SUCCESS 且实付金额（分）与本地应收一致时才认为已付款。
+ *   pay-notify 回调、前端 gatePayConfirm、gateFinish 开门结算前一律以微信查单结果为准，
+ *   不再相信前端或回调事件里传入的 resultCode / totalFee（防伪造回调白拿余额或免费开门）。
+ * 返回 { paid, state: 'paid'|'unpaid'|'error'|'unconfigured', totalFee, transactionId, reason }
+ */
+async function queryWxOrderPaid(outTradeNo, expectFen) {
+  const mchId = process.env.WX_MCH_ID
+  if (!mchId) return { paid: false, state: 'unconfigured', reason: '微信支付未配置（WX_MCH_ID）' }
+  if (!outTradeNo) return { paid: false, state: 'unpaid', reason: '缺少商户订单号' }
+  if (!cloud.cloudPay || typeof cloud.cloudPay.queryOrder !== 'function') {
+    return { paid: false, state: 'error', reason: '当前 SDK 不支持 cloudPay.queryOrder' }
+  }
+  let res = null
+  try {
+    res = await cloud.cloudPay.queryOrder({ subMchId: mchId, outTradeNo, nonceStr: nonceStr32() })
+  } catch (e) {
+    return { paid: false, state: 'error', reason: (e && e.message) || '查单请求失败' }
+  }
+  const data = (res && (res.respdata || res.data)) || res || {}
+  const pick = (a, b) => (data[a] !== undefined ? data[a] : data[b])
+  const returnCode = String(pick('returnCode', 'return_code') || '')
+  const resultCode = String(pick('resultCode', 'result_code') || '')
+  const tradeState = String(pick('tradeState', 'trade_state') || '')
+  const totalFee = Number(pick('totalFee', 'total_fee'))
+  const transactionId = String(pick('transactionId', 'transaction_id') || '')
+  if ((returnCode && returnCode !== 'SUCCESS') || (resultCode && resultCode !== 'SUCCESS')) {
+    return {
+      paid: false, state: 'unpaid', totalFee, transactionId,
+      reason: String(pick('errCodeDes', 'err_code_des') || pick('returnMsg', 'return_msg') || '查单失败'),
+    }
+  }
+  if (tradeState !== 'SUCCESS') {
+    return { paid: false, state: 'unpaid', totalFee, transactionId, reason: '交易状态 ' + (tradeState || '未知') }
+  }
+  if (totalFee !== Number(expectFen)) {
+    return { paid: false, state: 'unpaid', totalFee, transactionId, reason: `实付 ${totalFee} 分与应收 ${expectFen} 分不一致` }
+  }
+  return { paid: true, state: 'paid', totalFee, transactionId, reason: '' }
+}
+
+/**
+ * 微信支付原路退款（2026-12-31 新增）：管理员对「微信支付」订单退款时必须真的调商户退款接口。
+ * 返回 { ok, refundId, message }；未配置商户号 / 微信返回失败时为 ok:false，由调用方中止退款流程。
+ */
+async function refundWxPayment({ outTradeNo, transactionId, totalFee, refundFee, outRefundNo, refundDesc }) {
+  const mchId = process.env.WX_MCH_ID
+  if (!mchId) return { ok: false, message: '微信支付未配置（WX_MCH_ID），无法原路退款' }
+  if (!cloud.cloudPay || typeof cloud.cloudPay.refund !== 'function') {
+    return { ok: false, message: '当前 SDK 不支持 cloudPay.refund' }
+  }
+  try {
+    const req = {
+      subMchId: mchId,
+      nonceStr: nonceStr32(),
+      outTradeNo,
+      outRefundNo,
+      totalFee: Math.round(Number(totalFee)),
+      refundFee: Math.round(Number(refundFee)),
+      refundDesc: refundDesc || '门店退款',
+    }
+    if (transactionId) req.transactionId = transactionId
+    const res = await cloud.cloudPay.refund(req)
+    const data = (res && (res.respdata || res.data)) || res || {}
+    const rc = String(data.returnCode || data.return_code || '')
+    const rsc = String(data.resultCode || data.result_code || '')
+    if (rc === 'SUCCESS' && rsc === 'SUCCESS') {
+      return { ok: true, refundId: String(data.refundId || data.refund_id || '') }
+    }
+    return {
+      ok: false,
+      message: String(data.errCodeDes || data.err_code_des || data.returnMsg || data.return_msg || '微信退款失败'),
+    }
+  } catch (e) {
+    return { ok: false, message: (e && e.message) || '微信退款请求失败' }
+  }
+}
+
 /**
  * 规整自定义服务项目（2026-12-30）：线下临时加项（不进服务目录），按填写的名称与金额计费。
  * 入参：[{ name, amount }] → 返回 [{ serviceId:'', custom:true, name, category:'other', price, duration:0, qty:1 }]
@@ -1509,14 +1594,30 @@ async function gateFinish(payload, user) {
     })
   }
 
-  // 第二段：wxpay 且 settle>0 时，必须带上已付款的 settleOrderId（且服务端有 pending/paid 记录）
+  // 第二段：wxpay 且 settle>0 时，必须带上对应的 settleOrderId；是否已付款由服务端向微信查单核实
+  // 2026-12-31 安全加固：不再相信前端传的 paid:true，pending 记录必须查单确认（SUCCESS + 金额一致）后才核销并开门
   let wxpayOrderId = ''
   if (payMethod === 'wxpay' && settle > 0) {
     if (!payload.settleOrderId) return fail(400, '缺少微信支付结算单号，请重新发起支付')
-    const sr = await db.collection(C.SETTINGS).doc('wxpay_' + payload.settleOrderId).get().catch(() => null)
+    const settleRef = db.collection(C.SETTINGS).doc('wxpay_' + payload.settleOrderId)
+    const sr = await settleRef.get().catch(() => null)
     const sdoc = sr && sr.data ? sr.data : null
-    const okPay = !!(sdoc && sdoc.status === 'paid' && sdoc.userId === user._id && sdoc.bayId === bayId && round2(Number(sdoc.amount || 0)) === settle)
-    if (!okPay) return fail(402, '微信支付尚未完成确认，暂不能开门结算（请稍后重试或改用储值余额）')
+    const sameOrder = !!(
+      sdoc && sdoc.userId === user._id && sdoc.bayId === bayId &&
+      round2(Number(sdoc.amount || 0)) === settle
+    )
+    if (!sameOrder) return fail(402, '微信支付结算单无效或金额不一致，请重新发起支付')
+    if (sdoc.status === 'pending') {
+      const verified = await queryWxOrderPaid(payload.settleOrderId, Math.round(settle * 100))
+      if (!verified.paid) {
+        return fail(402, `微信支付尚未到账，暂不能开门结算（${verified.reason || '请稍后重试或改用储值余额'}）`)
+      }
+      await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + payload.settleOrderId, status: 'pending' })
+        .update({ data: { status: 'paid', paidAt: now(), paidBy: 'query', transactionId: verified.transactionId || '' } })
+        .catch(() => {})
+    } else if (sdoc.status !== 'paid') {
+      return fail(402, '微信支付结算单已使用或状态异常，请重新发起支付')
+    }
     wxpayOrderId = payload.settleOrderId
   }
 
@@ -1748,8 +1849,8 @@ async function orderAddItem(payload, user) {
  * 微信支付结算确认（2026-12-27 新增）：前端 wx.requestPayment 成功后调用，核销 prepay 记录为 paid。
  * 说明：
  *   - 只认「服务端记录存在 + 金额一致 + 本人 + 同工位」的 prepay 单
- *   - 正常到账由 pay-notify 回调标记 paid；本接口直接置 paid（前端支付成功 = 用户已完成付款，云开发支付回调可靠但可能延迟）
- *     这样回调未到时用户不必等待；若回调晚到，pay-notify 看到 status=paid 会幂等跳过
+ *   - 正常到账由 pay-notify 回调标记 paid；本接口会在 pending 时向微信查单核验（tradeState=SUCCESS 且金额一致）后核销
+ *     不再直接把前端「支付成功」当作已付款（2026-12-31 安全加固，防伪造确认免费开门）
  *   - 调用后由前端再调 gate.finish(payMethod:'wxpay', settleOrderId, paid:true) 开门结算
  */
 async function gatePayConfirm(payload, user) {
@@ -1766,8 +1867,14 @@ async function gatePayConfirm(payload, user) {
     return fail(400, '该结算单状态异常，请重新发起支付')
   }
   if (doc.status === 'pending') {
+    // 2026-12-31 安全加固：前端「支付成功」回调不可信，必须向微信查单确认（SUCCESS + 金额一致）后才核销
+    const expectFen = Math.round(Number(doc.amount || 0) * 100)
+    const verified = await queryWxOrderPaid(settleOrderId, expectFen)
+    if (!verified.paid) {
+      return fail(402, `微信支付尚未到账，暂不能核销（${verified.reason || '请稍后重试'}）`)
+    }
     await db.collection(C.SETTINGS).where({ _id: 'wxpay_' + settleOrderId, status: 'pending' })
-      .update({ data: { status: 'paid', paidAt: now(), paidBy: 'client_confirm' } })
+      .update({ data: { status: 'paid', paidAt: now(), paidBy: 'query', transactionId: verified.transactionId || '' } })
       .catch(() => {})
   }
   return ok({ settleOrderId, status: 'paid', amount: Number(doc.amount || 0) })
@@ -3972,34 +4079,60 @@ async function adminOrderRefund(payload, user) {
   if (!isFinite(refundAmount) || refundAmount <= 0) return fail(400, '退款金额需大于 0')
   if (refundAmount > total + 0.001) return fail(400, `退款金额不能超过订单金额 ¥${total.toFixed(2)}`)
 
-  const isBalance = order.payMethod === 'balance'
+  // 2026-12-31 修：微信支付订单必须真的调商户退款接口原路退回；混合支付（起步价储值 + 结算微信）按来源拆分
+  const wxPaidRaw = order.payMethod === 'wxpay'
+    ? Number(order.wxpayPaid != null ? order.wxpayPaid : total)
+    : Number(order.wxpayPaid || 0)
+  const wxPaid = round2(Math.max(0, Math.min(total, Number.isFinite(wxPaidRaw) ? wxPaidRaw : 0)))
+  const wxPart = round2(Math.min(refundAmount, wxPaid))
+  const balancePart = round2(refundAmount - wxPart)
+  let wxRefundId = ''
+  if (wxPart > 0) {
+    const outTradeNo = order.wxpayOrderId || (order.payMethod === 'wxpay' ? orderId : '')
+    if (!outTradeNo) return fail(400, '订单缺少微信支付单号，无法原路退款')
+    // 一个订单只允许退款一次：固定退款单号，微信侧幂等（重试不会重复退钱）
+    const r = await refundWxPayment({
+      outTradeNo,
+      // 注意：退款需要的是「原微信支付转账金额」而不是订单总额（结束结算单可能只付了超时费+附加服务）
+      totalFee: Math.round(wxPaid * 100),
+      refundFee: Math.round(wxPart * 100),
+      outRefundNo: 'RF' + orderId,
+      refundDesc: `订单${orderId}退款`,
+    })
+    if (!r.ok) return fail(502, `微信原路退款失败：${r.message}（订单未退款，可稍后重试）`)
+    wxRefundId = r.refundId || ''
+  }
+
   const wasDone = order.status === 'done'
+  const refundPatch = {
+    refunded: true,
+    refundAt: now(),
+    refundReason: reason || '门店退款',
+    refundAmount,
+    refundChannel: wxPart > 0 && balancePart > 0 ? 'mixed' : wxPart > 0 ? 'wxpay' : 'balance',
+    wxRefundFee: wxPart,
+    wxRefundId,
+  }
 
   if (wasDone) {
     // 已完成的订单保留完成状态，只标记退款，避免财务口径里「完成的单消失」
-    await db.collection(C.ORDERS).doc(orderId).update({
-      data: { refunded: true, refundAt: now(), refundReason: reason || '门店退款', refundAmount },
-    })
+    await db.collection(C.ORDERS).doc(orderId).update({ data: refundPatch })
   } else {
     await db.collection(C.ORDERS).doc(orderId).update({
-      data: {
-        status: 'cancelled',
-        cancelReason: reason || '门店退款',
-        cancelledAt: now(),
-        refunded: true,
-        refundAt: now(),
-        refundReason: reason || '门店退款',
-        refundAmount,
-      },
+      data: Object.assign({ status: 'cancelled', cancelReason: reason || '门店退款', cancelledAt: now() }, refundPatch),
     })
     await db.collection(C.BAYS).where({ orderId }).update({ data: { status: 'idle', orderId: null, occupiedBy: null, startedAt: null } })
   }
 
-  if (isBalance) {
+  if (balancePart > 0) {
     // 按「先退本金、再退赠送」拆分，退回金额不超过原支付构成
-    const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
-    const backPrincipal = Math.min(refundAmount, Math.round((total - giftUsed) * 100) / 100)
-    const backGift = Math.round((refundAmount - backPrincipal) * 100) / 100
+    let backPrincipal = balancePart
+    let backGift = 0
+    if (wxPart === 0) {
+      const giftUsed = Math.min(Math.max(Number(order.giftUsed || 0), 0), total)
+      backPrincipal = Math.min(balancePart, Math.round((total - giftUsed) * 100) / 100)
+      backGift = Math.round((balancePart - backPrincipal) * 100) / 100
+    }
     await db.collection(C.USERS).doc(order.userId).update({
       data: { balance: _.inc(backPrincipal), giftBalance: _.inc(backGift) },
     })
@@ -4008,7 +4141,7 @@ async function adminOrderRefund(payload, user) {
         _openid: order._openid,
         userId: order.userId,
         type: 'refund',
-        amount: refundAmount,
+        amount: balancePart,
         title: `门店退款 · ${order.serviceName}`,
         orderId,
         time: now(),
@@ -4019,13 +4152,15 @@ async function adminOrderRefund(payload, user) {
   await audit(
     user,
     'order.refund',
-    `退款 ${orderId}（¥${refundAmount}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}，${reason || '未填原因'}）`
+    `退款 ${orderId}（¥${refundAmount}${wxPart > 0 ? '，微信原路退回 ¥' + wxPart.toFixed(2) : ''}${balancePart > 0 ? '，退回储值 ¥' + balancePart.toFixed(2) : ''}${Math.abs(refundAmount - total) > 0.001 ? ' / 原单 ¥' + total.toFixed(2) : ''}，${reason || '未填原因'}）`
   )
   return ok({
     orderId,
     refunded: true,
     refundAmount,
-    refundChannel: isBalance ? '储值余额' : '微信支付（需调商户退款接口）',
+    wxRefundFee: wxPart,
+    balanceRefundFee: balancePart,
+    refundChannel: wxPart > 0 && balancePart > 0 ? '微信支付原路退回 + 储值余额' : wxPart > 0 ? '微信支付原路退回' : '储值余额',
   })
 }
 
@@ -4374,7 +4509,7 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261230.5', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20261231.1', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),

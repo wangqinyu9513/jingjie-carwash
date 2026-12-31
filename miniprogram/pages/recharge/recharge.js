@@ -35,6 +35,8 @@ Page({
     const userId = auth.userId() || 'u_demo_001'
     try {
       const summary = await db.getHomeSummary(userId)
+      // 记录支付前余额合计：支付成功后轮询到账，避免回调延迟时误报「到账 ¥0.00」
+      this.beforeTotal = Number(summary.balance || 0) + Number(summary.giftBalance || 0)
       this.setData({
         balanceText: util.money(summary.balance),
         giftBalanceText: util.money(summary.giftBalance),
@@ -43,6 +45,28 @@ Page({
       // 余额加载失败不影响充值流程，静默处理
     }
     this.calc()
+  },
+
+  /** 支付成功后等余额到账（服务端查单核验后入账，通常 1-2 秒；最多等约 4 秒），返回到账金额（0=还没到） */
+  async waitArrive(userId) {
+    const before = Number(this.beforeTotal || 0)
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 700))
+      try {
+        const s = await db.getHomeSummary(userId)
+        const nowTotal = Number(s.balance || 0) + Number(s.giftBalance || 0)
+        if (nowTotal > before + 0.001) {
+          this.setData({
+            balanceText: util.money(s.balance),
+            giftBalanceText: util.money(s.giftBalance),
+          })
+          return Math.round((nowTotal - before) * 100) / 100
+        }
+      } catch (e) {
+        // 单次查询失败继续重试
+      }
+    }
+    return 0
   },
 
   /** 充值档位：店主在「门店管理 → 充值管理」设置的固定金额和赠送金额 */
@@ -106,17 +130,25 @@ Page({
     try {
       const res = await db.recharge({ userId, amount: Number(this.data.amount) })
 
-      // 云端模式返回 payment 参数，需拉起微信支付，支付结果以服务端回调为准
+      // 云端模式返回 payment 参数，需拉起微信支付；到账由服务端查单核验（pay-notify）后入账
       if (res && res.payment) {
         await new Promise((resolve, reject) => {
           wx.requestPayment({ ...res.payment, success: resolve, fail: reject })
         })
+        wx.showLoading({ title: '确认到账中', mask: true })
+        const arrived = await this.waitArrive(userId)
+        wx.hideLoading()
+        wx.showToast({
+          title: arrived > 0 ? `充值成功，到账 ¥${util.money(arrived)}` : '支付成功，余额稍后到账，请稍后刷新',
+          icon: 'none',
+        })
+      } else {
+        // 本地演示模式 / 无支付参数：按原有逻辑提示
+        wx.showToast({
+          title: `到账 ¥${util.money((res && res.balance) || 0)}`,
+          icon: 'none',
+        })
       }
-
-      wx.showToast({
-        title: `到账 ¥${util.money((res && res.balance) || 0)}`,
-        icon: 'none',
-      })
       this.setData({ submitting: false })
       setTimeout(() => wx.navigateBack(), 1000)
     } catch (e) {
@@ -126,7 +158,7 @@ Page({
         util.toast('已取消支付')
         return
       }
-      util.toast(e.message || '充值失败')
+      util.toast((e && (e.message || e.errMsg)) || '充值失败')
     }
   },
 })

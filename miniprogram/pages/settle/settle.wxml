@@ -53,7 +53,7 @@
     <view class="t-muted" wx:if="{{!balanceEnough}}">余额不足，还需充值 ¥{{shortText}}</view>
   </view>
 
-  <view class="t-tiny policy">确认后门自动打开（门开后 30 秒自动下落）；结算完成后可在订单详情查看明细。</view>
+  <view class="t-tiny policy">确认后门自动打开（门开后 40 秒自动落下）；结算完成后可在订单详情查看明细。</view>
 </view>
 
 <view class="bar" wx:if="{{loaded}}">
