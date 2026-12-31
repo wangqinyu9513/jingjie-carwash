@@ -132,21 +132,21 @@ def post_open(body, timeout=6):
 
 print('[1] 一机一门映射解析：默认 A01+B01，mac 规范化')
 check(srv.DEVICES == {
-    '1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01'},
-    '2': {'mac': MAC2, 'relay': 'A01', 'di': ''},
+    '1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01', 'val': 'str'},
+    '2': {'mac': MAC2, 'relay': 'A01', 'di': '', 'val': 'str'},
 }, '门1 只写 MAC → 默认 A01+B01；门2 显式 A01 且 "-" 关闭门磁')
 check(srv.MAC_TO_GATES == {MAC1: ['1'], MAC2: ['2']}, '每台控制器只绑定一个门（一机一门）')
-check(srv.parse_device_map('1=BADMAC,3=001122334455') == {'3': {'mac': MAC2, 'relay': 'A01', 'di': 'B01'}},
+check(srv.parse_device_map('1=BADMAC,3=001122334455') == {'3': {'mac': MAC2, 'relay': 'A01', 'di': 'B01', 'val': 'str'}},
       '非法 MAC 丢弃；relay/di 缺省 A01/B01')
-check(srv.parse_device_map('1=0090-B2-B9-05-08:a01:b01') == {'1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01'}},
+check(srv.parse_device_map('1=0090-B2-B9-05-08:a01:b01') == {'1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01', 'val': 'str'}},
       '带横线/小写 MAC 与 relay/di 规范化')
-check(srv.parse_device_map('1=0090B2B90508:A01:-') == {'1': {'mac': MAC1, 'relay': 'A01', 'di': ''}},
+check(srv.parse_device_map('1=0090B2B90508:A01:-') == {'1': {'mac': MAC1, 'relay': 'A01', 'di': '', 'val': 'str'}},
       '第三段写 "-" 表示该门不接门磁')
 
 # 防止两个门共用同一台控制器（否则开 A 门实际开了 B 门）
 srv.CONFIG_WARNINGS.clear()
 dup = srv.parse_device_map(f'1={MAC1},2={MAC1},3={MAC2}')
-check(dup == {'1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01'}, '3': {'mac': MAC2, 'relay': 'A01', 'di': 'B01'}},
+check(dup == {'1': {'mac': MAC1, 'relay': 'A01', 'di': 'B01', 'val': 'str'}, '3': {'mac': MAC2, 'relay': 'A01', 'di': 'B01', 'val': 'str'}},
       '同一 MAC 重复绑定两个门：只保留先出现的门')
 check(len(srv.CONFIG_WARNINGS) == 1 and MAC1 in srv.CONFIG_WARNINGS[0] and '一机一门' in srv.CONFIG_WARNINGS[0],
       '重复绑定记录配置告警（/health 可见）')
@@ -180,6 +180,17 @@ srv.PULSE_MS = 500
 _, _, p3 = srv.publish_open('1', 'bay_1', 'GO-REQ-3', 'scan', 'u_1')
 check(p3.get('A01') == '910500', 'PULSE_MS=500 → 910500')
 srv.PULSE_MS = 1000
+
+print('[5.1] DEVICE_MAP 第四段 val=num：老固件（CX-5204E）下发布数字型指令')
+check(srv.parse_device_map(f'2={MAC2}:A01:B01:num') == {'2': {'mac': MAC2, 'relay': 'A01', 'di': 'B01', 'val': 'num'}},
+      '第四段写 num 解析为数字型指令值')
+_dev2 = srv.DEVICES['2']
+srv.DEVICES['2'] = {'mac': MAC2, 'relay': 'A01', 'di': 'B01', 'val': 'num'}
+_, _, pnum = srv.publish_open('2', 'bay_2', 'GO-REQ-N', 'click', 'u_2')
+check(pnum.get('A01') == 911000 and isinstance(pnum.get('A01'), int), 'val=num → A01 下发数字 911000（非字符串）')
+check(json.loads(published[-1]['payload']).get('A01') == 911000, '线上 JSON 里 A01 为数字')
+srv.DEVICES['2'] = _dev2
+srv._pending_res.pop(pnum['res'], None)
 
 print('[6] 设备 update：按 MAC 隔离；无门磁的门收 res 即完成；有门磁的门等 B01 触发')
 # 门2（无门磁）：MAC2 的回执唤醒
