@@ -10,7 +10,7 @@ Page({
   data: {
     isLoggedIn: false,
     user: {},
-    avatarText: '净',
+    avatarText: '塔',
     avatarUrl: '',
     totalBalanceText: '0.00',
     orderCount: 0,
@@ -103,7 +103,7 @@ Page({
         user,
         plates,
         plateSummary: plates.length > 1 ? `${carNo} 等 ${plates.length} 辆` : (carNo || '未绑定'),
-        avatarText: (user.nickName || '净').slice(0, 1),
+        avatarText: (user.nickName || '塔').slice(0, 1),
         avatarUrl,
         totalBalanceText: util.money(
           summary.totalBalance != null
@@ -207,7 +207,7 @@ Page({
       const finalName = (res && res.nickName) || name
       this.setData({
         'user.nickName': finalName,
-        avatarText: Array.from(finalName)[0] || '净',
+        avatarText: Array.from(finalName)[0] || '塔',
         nickDraft: finalName,
         editOpen: false,
         savingNick: false,
