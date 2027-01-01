@@ -18,7 +18,9 @@
  */
 
 const cloud = require('wx-server-sdk')
+const crypto = require('crypto')
 const subscribe = require('./subscribe')
+const oss = require('./oss')
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 
@@ -276,13 +278,95 @@ async function userPlatesSet(payload, user) {
  * user-avatar/<userId>/<ts>.<ext> → 把 fileID 存到 users.avatarUrl。
  * 只接受云存储 fileID（cloud://...）或 https 链接，禁止任意字符串。
  */
+/** 头像地址白名单：云存储 fileID / https 链接 / 本站自建 OSS 的 http 链接 */
+function isAllowedAvatarUrl(u) {
+  if (/^cloud:\/\//.test(u) || /^https:\/\//.test(u)) return true
+  const cfg = oss.getConfig()
+  return !!(cfg && u.indexOf(cfg.publicBase + '/') === 0)
+}
+
 async function userAvatarSet(payload, user) {
   const avatarUrl = String(payload.avatarUrl || '').trim()
   if (!avatarUrl) return fail(400, '头像地址不能为空')
   if (avatarUrl.length > 500) return fail(400, '头像地址过长')
-  if (!/^(cloud:\/\/|https:\/\/)/.test(avatarUrl)) return fail(400, '头像地址不合法')
+  if (!isAllowedAvatarUrl(avatarUrl)) return fail(400, '头像地址不合法')
   await db.collection(C.USERS).doc(user._id).update({ data: { avatarUrl, updatedAt: now() } })
   return ok(profileView(Object.assign({}, user, { avatarUrl })))
+}
+
+/* ---------------------- 头像上传到自建 OSS（MinIO，2027-01-01 方案 A） ---------------------- */
+
+const AVATAR_MAX_BYTES = 1024 * 1024 // 解码后最大 1MB
+const AVATAR_BASE64_MAX = 1500 * 1024 // base64 字符串上限，挡住超大请求
+const AVATAR_TYPES = {
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+}
+
+/** 按文件头识别图片类型（不信任前端传的格式） */
+function sniffAvatarExt(buf) {
+  if (!buf || buf.length < 12) return ''
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg'
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png'
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp'
+  return ''
+}
+
+/**
+ * 上传头像（小程序 → 云函数中转 → 自建 MinIO → 返回公网 URL）
+ * 小程序正式版不能直传 http://IP:9000（域名白名单 + HTTPS 限制），所以由云函数服务端签名 PUT。
+ * 入参：{ fileBase64 }（小程序压缩后的头像，约 30-100KB）
+ */
+async function userAvatarUpload(payload, user) {
+  const cfg = oss.getConfig()
+  if (!cfg) return fail(503, '对象存储未配置，暂时无法上传头像')
+  const raw = String((payload && payload.fileBase64) || '').trim()
+  const b64 = raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '')
+  if (!b64) return fail(400, '缺少图片数据')
+  if (b64.length > AVATAR_BASE64_MAX) return fail(413, '图片太大，请换一张再试')
+  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(b64)) return fail(400, '图片数据不合法')
+  const buf = Buffer.from(b64, 'base64')
+  if (!buf.length) return fail(400, '图片数据不合法')
+  if (buf.length > AVATAR_MAX_BYTES) return fail(413, '图片太大，请换一张再试')
+  const ext = sniffAvatarExt(buf)
+  if (!ext) return fail(400, '仅支持 JPG / PNG / WEBP 图片')
+
+  const uid = String(user._id || user._openid || 'user')
+  const hash = crypto.createHash('sha1').update(uid).digest('hex').slice(0, 12)
+  const rand = Math.floor(Math.random() * 46656).toString(36)
+  const key = `avatars/${hash}_${now().toString(36)}${rand}.${ext}`
+  try {
+    await oss.putObject(cfg, key, buf, AVATAR_TYPES[ext])
+  } catch (e) {
+    return fail(502, '头像上传失败，请稍后重试')
+  }
+  const avatarUrl = `${cfg.publicBase}/${key}`
+  await db.collection(C.USERS).doc(user._id).update({ data: { avatarUrl, updatedAt: now() } })
+
+  // 旧头像是本 OSS avatars/ 下的对象就顺手删掉，避免文件越积越多（失败不影响本次结果）
+  const old = String(user.avatarUrl || '')
+  const prefix = `${cfg.publicBase}/avatars/`
+  if (old.indexOf(prefix) === 0) {
+    const oldKey = old.slice(cfg.publicBase.length + 1)
+    if (oldKey && oldKey !== key) oss.deleteObject(cfg, oldKey).catch(() => {})
+  }
+  return ok(profileView(Object.assign({}, user, { avatarUrl })))
+}
+
+/**
+ * 保存用户昵称（2027-01-01）：前端 input type="nickname" 选用微信昵称或手动输入
+ * → 存到 users.nickName。校验：去控制字符、合并空白、去首尾空格；1-20 个字符（按码点计，兼容 emoji）。
+ */
+async function userNicknameSet(payload, user) {
+  const raw = String((payload && payload.nickName) || '')
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim()
+  if (!name) return fail(400, '昵称不能为空')
+  if (Array.from(name).length > 20) return fail(400, '昵称最多 20 个字')
+  await db.collection(C.USERS).doc(user._id).update({
+    data: { nickName: name, nicknameUpdatedAt: now(), updatedAt: now() },
+  })
+  return ok(profileView(Object.assign({}, user, { nickName: name })))
 }
 
 /* ------------------------------ 目录 ------------------------------ */
@@ -4698,13 +4782,15 @@ async function memberAnalyticsReport(payload, user) {
 
 const ROUTES = {
   // 云函数版本探针（公开只读）：小程序端用来核对线上 api 是否已部署到最新
-  'sys.version': () => ok({ version: '20261231.3', routes: Object.keys(ROUTES).length, time: now() }),
+  'sys.version': () => ok({ version: '20270101.2', routes: Object.keys(ROUTES).length, time: now() }),
   'auth.login': auth(authLogin),
   'auth.phone': auth(authPhone),
   'auth.bindPhone': auth(authBindPhone),
   'user.profile': auth(userProfile),
   'user.plates.set': auth(userPlatesSet),
   'user.avatar.set': auth(userAvatarSet),
+  'user.avatar.upload': auth(userAvatarUpload),
+  'user.nickname.set': auth(userNicknameSet),
   'catalog.get': catalogGet,
   'home.summary': auth(homeSummary),
   'order.list': auth(orderList),

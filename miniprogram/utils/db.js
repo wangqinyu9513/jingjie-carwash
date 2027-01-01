@@ -315,27 +315,91 @@ async function savePlates(plates, carNo) {
   return store.savePlates('u_demo_001', plates, carNo)
 }
 
+/** 保存用户昵称：云端存 users.nickName（user.nickname.set）；本地演示更新本地资料 */
+async function saveNickname(nickName) {
+  const name = String(nickName || '').trim()
+  if (!name) throw new Error('昵称不能为空')
+  if (Array.from(name).length > 20) throw new Error('昵称最多 20 个字')
+  if (isCloud()) {
+    return call('api', { action: 'user.nickname.set', payload: { nickName: name } })
+  }
+  return store.saveNickname('u_demo_001', name)
+}
+
+/** 读取本地图片为 base64（云函数中转上传自建 OSS 用） */
+function readImageBase64(filePath) {
+  return new Promise((resolve, reject) => {
+    if (!wx.getFileSystemManager) {
+      reject(new Error('当前微信版本过低，无法读取图片'))
+      return
+    }
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success: (r) => resolve(String((r && r.data) || '')),
+      fail: () => reject(new Error('读取图片失败，请重试')),
+    })
+  })
+}
+
+/** 头像压缩：宽 360px、质量 75（chooseAvatar 原图可能较大；压缩失败就用原图） */
+function compressAvatar(filePath) {
+  return new Promise((resolve) => {
+    if (!wx.compressImage) {
+      resolve(filePath)
+      return
+    }
+    wx.compressImage({
+      src: filePath,
+      quality: 75,
+      compressedWidth: 360,
+      success: (r) => resolve((r && r.tempFilePath) || filePath),
+      fail: () => resolve(filePath),
+    })
+  })
+}
+
 /**
- * 保存用户头像：先把临时图片传到云存储，再把 fileID 存到用户档案。
- * 本地模式：直接把临时路径存起来（重启失效属正常）。
+ * 保存用户头像（2027-01-01 方案 A：自建 MinIO）
+ *   cloud 模式：压缩 → base64 → 云函数 user.avatar.upload 中转上传到自建 OSS（返回公网 URL）；
+ *              自建 OSS 未配置 / 上传失败时，回退原微信云存储（wx.cloud.uploadFile + user.avatar.set）。
+ *   local 模式：直接把临时路径存起来（重启失效属正常）。
  */
 async function saveAvatar(tempPath) {
   const path = String(tempPath || '').trim()
   if (!path) throw new Error('头像地址不能为空')
-  let url = path
-  if (isCloud()) {
-    ensureCloud()
+  if (!isCloud()) return store.saveAvatar('u_demo_001', path)
+  ensureCloud()
+
+  // 1）主路径：云函数中转上传到自建 OSS（服务端签名 PUT 到 MinIO，不受小程序域名/IP 限制）
+  let ossErr = null
+  try {
+    const src = await compressAvatar(path)
+    const b64 = await readImageBase64(src)
+    if (b64) {
+      try {
+        return await call('api', { action: 'user.avatar.upload', payload: { fileBase64: b64 } })
+      } catch (err) {
+        ossErr = err
+      }
+    } else {
+      ossErr = new Error('读取图片失败，请重试')
+    }
+  } catch (err) {
+    ossErr = err
+  }
+
+  // 2）回退路径：微信云存储
+  try {
     const ext = (path.match(/\.(\w+)$/) || [, 'png'])[1]
     const r = await wx.cloud.uploadFile({
       cloudPath: `avatar/${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}.${ext}`,
       filePath: path,
     })
-    url = r.fileID
+    return await call('api', { action: 'user.avatar.set', payload: { avatarUrl: r.fileID } })
+  } catch (err) {
+    throw ossErr || err
   }
-  if (isCloud()) {
-    return call('api', { action: 'user.avatar.set', payload: { avatarUrl: url } })
-  }
-  return store.saveAvatar('u_demo_001', url)
 }
 
 /** 店主上传服务说明里的图片：云端进云存储返回 fileID，本地演示返回临时路径 */
@@ -900,6 +964,7 @@ module.exports = {
   recharge,
   uploadPhotos,
   saveAvatar,
+  saveNickname,
   uploadServiceImage,
   fileUrl,
   markMessagesRead,

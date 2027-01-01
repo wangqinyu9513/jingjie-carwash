@@ -398,3 +398,30 @@
   .bay { height: 80rpx; }
   .fee-tip { height: 40rpx; margin-top: 6rpx; }
 }
+
+/* 2027-01-01：会员卡头像改用 button open-type="chooseAvatar"，重置 button 默认样式。
+   微信内置样式 button:not([size="mini"]) 默认 width:184px / margin:auto / padding:0 14px，
+   权重比普通类选择器高，之前没写 !important 导致头像被撑成巨大的一团 —— 必须全部压过。 */
+button.member__ava {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 90rpx !important;
+  height: 90rpx !important;
+  min-width: 0 !important;
+  margin: 0 22rpx 0 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  box-sizing: border-box !important;
+  line-height: 1 !important;
+  overflow: visible !important;
+  background: radial-gradient(circle at 50% 40%, #FFE3BE, #F7B467) !important;
+  box-shadow: 0 0 0 5rpx #FDEBD3 !important;
+}
+button.member__ava::after { border: none !important; display: none; }
+
+/* 矮屏会员卡头像同步缩小（必须放在文件末尾：与上面的 button.member__ava 同权重，后写覆盖） */
+@media (max-height: 720px) {
+  button.member__ava { width: 82rpx !important; height: 82rpx !important; }
+}

@@ -49,7 +49,7 @@ Page({
       const members = (list || []).map((u) => ({
         id: u.id,
         nickName: u.nickName || '未命名用户',
-        avatarText: (u.nickName || '净').slice(0, 1),
+        avatarText: (u.nickName || '塔').slice(0, 1),
         contactText: u.phone ? util.maskPhone(u.phone) : '未绑定手机号',
         carText: u.carNo ? u.carNo : '未绑定车牌',
         balance: Number(u.balance || 0),

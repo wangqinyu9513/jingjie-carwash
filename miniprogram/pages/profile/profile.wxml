@@ -4,12 +4,17 @@
   <view class="page-hero">
     <view class="page-hero__ring"></view>
     <view class="profile-head">
-      <view class="avatar" bindtap="onAvatarTap">
+      <!-- 2027-01-01：改用官方头像填写能力 button open-type="chooseAvatar"（微信头像 / 相册 / 拍照） -->
+      <button class="avatar" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar" bindtap="onAvatarTap" hover-class="none" aria-label="更换头像">
         <image class="avatar__img" wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill"></image>
         <text wx:else>{{avatarText}}</text>
-      </view>
+        <view class="avatar__edit">换</view>
+      </button>
       <view class="flex1">
-        <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '塔塔车会员') : '未登录'}}</view>
+        <view class="profile-head__name-row">
+          <view class="profile-head__name">{{isLoggedIn ? (user.nickName || '塔塔车会员') : '未登录'}}</view>
+          <view class="profile-head__edit" wx:if="{{isLoggedIn}}" catchtap="onEditProfile">编辑昵称</view>
+        </view>
         <view class="profile-head__sub" wx:if="{{isLoggedIn}}">
           {{user.carNo ? user.carNo : '未绑定车牌'}}
         </view>
@@ -17,6 +22,15 @@
       </view>
       <view class="profile-head__btn" bindtap="onLogin">{{isLoggedIn ? '切换' : '登录'}}</view>
     </view>
+  </view>
+
+  <!-- 隐私保护指引授权（2027-01-01）：未同意前头像/昵称等用户信息能力会失败，先引导同意 -->
+  <view class="privacy-card" wx:if="{{needPrivacy}}">
+    <view class="privacy-card__text">
+      更换头像、修改昵称前，请先阅读并同意
+      <navigator class="privacy-card__link" open-type="openPrivacyContract">《用户隐私保护指引》</navigator>
+    </view>
+    <view class="privacy-card__btn" bindtap="onAgreePrivacy">同意</view>
   </view>
 
   <!-- 资产：余额合并为「钱包总余额」，点进去看钱包（储值 + 赠送 + 明细） -->
@@ -111,4 +125,28 @@
   <view class="btn-ghost logout" wx:if="{{isLoggedIn}}" bindtap="onLogout">退出登录</view>
 
   <view class="t-tiny version">塔塔车 v1.0.0 · {{dataSourceText}}</view>
+
+  <!-- 修改昵称弹层（2027-01-01）：input type="nickname" 键盘上方可直接选用微信昵称 -->
+  <view class="prof-mask" wx:if="{{editOpen}}" bindtap="onEditClose">
+    <view class="prof-sheet" catchtap="noop">
+      <view class="prof-sheet__title">修改昵称</view>
+      <form bindsubmit="onSaveNick">
+        <input
+          class="prof-input"
+          name="nickName"
+          type="nickname"
+          value="{{nickDraft}}"
+          maxlength="20"
+          placeholder="点击输入框可选择微信昵称，也可手动输入"
+          bindinput="onNickInput"
+          bindblur="onNickInput"
+        />
+        <view class="prof-sheet__tip">昵称 1-20 个字，保存后门店和订单会显示新昵称</view>
+        <view class="prof-sheet__actions">
+          <view class="btn-ghost prof-sheet__btn" bindtap="onEditClose">取消</view>
+          <button class="btn-primary prof-sheet__btn prof-sheet__submit" form-type="submit" hover-class="none">{{savingNick ? '保存中…' : '保存'}}</button>
+        </view>
+      </form>
+    </view>
+  </view>
 </view>

@@ -1258,6 +1258,119 @@ async function main() {
   assert(profAfter.code === 0 && profAfter.data.avatarUrl === 'cloud://env-1/avatar/1.png', 'user.profile 返回 avatarUrl')
   assert(coll('users').get('u_user').avatarUrl === 'cloud://env-1/avatar/1.png', '头像地址写入 users.avatarUrl')
 
+  section('【15c】用户昵称：user.nickname.set 保存、去空白、长度校验（2027-01-01）')
+  currentOpenid = 'oid_user'
+  const nkEmpty = await api.main({ action: 'user.nickname.set', payload: { nickName: '   ' } })
+  assert(nkEmpty.code === 400 && /不能为空/.test(nkEmpty.message || ''), '空昵称被拒（400）', nkEmpty.code + ' ' + nkEmpty.message)
+  const nkLong = await api.main({ action: 'user.nickname.set', payload: { nickName: '一二三四五六七八九十一二三四五六七八九十一' } })
+  assert(nkLong.code === 400 && /20/.test(nkLong.message || ''), '超过 20 个字的昵称被拒（400）', nkLong.code + ' ' + nkLong.message)
+  const nkOk = await api.main({ action: 'user.nickname.set', payload: { nickName: '  车神   小王  ' } })
+  assert(nkOk.code === 0 && nkOk.data.nickName === '车神 小王', '昵称保存成功：合并连续空白并去首尾空格', JSON.stringify(nkOk).slice(0, 160))
+  const nkProf = await api.main({ action: 'user.profile', payload: {} })
+  assert(nkProf.code === 0 && nkProf.data.nickName === '车神 小王', 'user.profile 返回新昵称', JSON.stringify(nkProf.data))
+  assert(coll('users').get('u_user').nickName === '车神 小王', '昵称写入 users.nickName')
+  const nkEmoji = await api.main({ action: 'user.nickname.set', payload: { nickName: '🚗'.repeat(20) } })
+  assert(nkEmoji.code === 0, '20 个 emoji 昵称按码点计长度允许保存', nkEmoji.code + ' ' + nkEmoji.message)
+  const nkEmojiLong = await api.main({ action: 'user.nickname.set', payload: { nickName: '🚗'.repeat(21) } })
+  assert(nkEmojiLong.code === 400, '21 个 emoji 昵称被拒（按码点计 21 字）', nkEmojiLong.code + ' ' + nkEmojiLong.message)
+  // 恢复原昵称，避免影响后续用例（随后 seed() 也会重置）
+  await api.main({ action: 'user.nickname.set', payload: { nickName: '用户老王' } })
+
+  section('【15d】头像上传自建 OSS：user.avatar.upload 中转 MinIO（签名请求、类型识别、大小限制、失败处理）')
+  const httpMod = require('http')
+  const cryptoMod = require('crypto')
+  const realHttpRequest = httpMod.request
+  const realOssEnv = {
+    OSS_ENDPOINT: process.env.OSS_ENDPOINT,
+    OSS_BUCKET: process.env.OSS_BUCKET,
+    OSS_ACCESS_KEY: process.env.OSS_ACCESS_KEY,
+    OSS_SECRET_KEY: process.env.OSS_SECRET_KEY,
+    OSS_PUBLIC_BASE: process.env.OSS_PUBLIC_BASE,
+  }
+  Object.keys(realOssEnv).forEach((k) => { delete process.env[k] })
+  currentOpenid = 'oid_user'
+  const jpegHead = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]), Buffer.alloc(64, 7)])
+  const avNoOss = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: jpegHead.toString('base64') } })
+  assert(avNoOss.code === 503 && /未配置/.test(avNoOss.message || ''), '未配置 OSS 环境变量时返回 503（对象存储未配置）', avNoOss.code + ' ' + avNoOss.message)
+
+  process.env.OSS_ENDPOINT = 'http://oss.test:9000'
+  process.env.OSS_BUCKET = 'tatache'
+  process.env.OSS_ACCESS_KEY = 'test-ak'
+  process.env.OSS_SECRET_KEY = 'test-sk'
+  const ossCalls = []
+  let ossStatus = 200
+  httpMod.request = (options, cb) => {
+    const rec = { options, chunks: [] }
+    const req = {
+      on(ev, fn) { if (ev === 'error') req._onerr = fn; if (ev === 'timeout') req._ontimeout = fn; return req },
+      write(buf) { rec.chunks.push(Buffer.isBuffer(buf) ? buf : Buffer.from(buf)) },
+      destroy(err) { if (req._onerr) req._onerr(err || new Error('destroyed')) },
+      end() {
+        rec.body = Buffer.concat(rec.chunks)
+        ossCalls.push(rec)
+        process.nextTick(() => {
+          const res = {
+            statusCode: ossStatus,
+            headers: { etag: '"etag-test"' },
+            on(ev, fn) {
+              if (ev === 'data') fn(Buffer.from(ossStatus >= 300 ? '<Error><Code>InternalError</Code></Error>' : ''))
+              if (ev === 'end') fn()
+            },
+          }
+          cb(res)
+        })
+      },
+    }
+    return req
+  }
+
+  const avUpOkBadB64 = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: 'not-base64!!' } })
+  assert(avUpOkBadB64.code === 400 && /图片数据不合法/.test(avUpOkBadB64.message || ''), '非法 base64 被拒（400）', avUpOkBadB64.code + ' ' + avUpOkBadB64.message)
+  const avUpOkNotImg = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64') } })
+  assert(avUpOkNotImg.code === 400 && /仅支持 JPG/.test(avUpOkNotImg.message || ''), '非 JPG/PNG/WEBP 文件头被拒（400，挡掉 SVG/HTML）', avUpOkNotImg.code + ' ' + avUpOkNotImg.message)
+  const avUpOkEmpty = await api.main({ action: 'user.avatar.upload', payload: {} })
+  assert(avUpOkEmpty.code === 400, '缺少图片数据被拒（400）', avUpOkEmpty.code + ' ' + avUpOkEmpty.message)
+  const avUpOkBig = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: jpegHead.toString('base64') + 'A'.repeat(1600 * 1024) } })
+  assert(avUpOkBig.code === 413, '超大图片被拒（413）', avUpOkBig.code + ' ' + avUpOkBig.message)
+
+  ossCalls.length = 0
+  ossStatus = 200
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { avatarUrl: 'http://oss.test:9000/tatache/avatars/old.jpg' }))
+  const avUpOk = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: jpegHead.toString('base64') } })
+  const avUrl = avUpOk.data.avatarUrl || ''
+  assert(avUpOk.code === 0 && avUrl.indexOf('http://oss.test:9000/tatache/avatars/') === 0 && /^[0-9a-f]{12}_[0-9a-z]+\.jpg$/.test(avUrl.slice('http://oss.test:9000/tatache/avatars/'.length)), '上传成功返回自建 OSS 公网 URL（用户哈希前缀 + .jpg）', JSON.stringify(avUpOk).slice(0, 200))
+  assert(coll('users').get('u_user').avatarUrl === avUpOk.data.avatarUrl, 'users.avatarUrl 写入 OSS 地址')
+  const putCall = ossCalls.find((c) => c.options.method === 'PUT')
+  assert(putCall && putCall.options.hostname === 'oss.test' && putCall.options.port === 9000 && putCall.options.path.indexOf('/tatache/avatars/') === 0 && /\.jpg$/.test(putCall.options.path), '向 MinIO 发起 path-style PUT（/tatache/avatars/xxx.jpg）', putCall && JSON.stringify(putCall.options.path))
+  const hdrs = (putCall && putCall.options.headers) || {}
+  assert(/^AWS4-HMAC-SHA256 Credential=test-ak\/\d{8}\/us-east-1\/s3\/aws4_request, SignedHeaders=/.test(hdrs.Authorization || ''), '请求带 AWS SigV4 签名 Authorization', (hdrs.Authorization || '').slice(0, 90))
+  assert(hdrs['content-type'] === 'image/jpeg' && hdrs['content-length'] === String(jpegHead.length) && hdrs['x-amz-content-sha256'] === cryptoMod.createHash('sha256').update(jpegHead).digest('hex'), 'Content-Type / Content-Length / x-amz-content-sha256 正确', JSON.stringify({ ct: hdrs['content-type'], cl: hdrs['content-length'] }))
+  assert(putCall && Buffer.compare(putCall.body, jpegHead) === 0, 'PUT 请求体与图片字节一致')
+
+  await new Promise((r) => setTimeout(r, 15))
+  const delCall = ossCalls.find((c) => c.options.method === 'DELETE')
+  assert(delCall && delCall.options.path === '/tatache/avatars/old.jpg', '旧头像对象异步 DELETE 清理', delCall && delCall.options.path)
+
+  const avUpSetOss = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: avUpOk.data.avatarUrl } })
+  assert(avUpSetOss.code === 0, 'user.avatar.set 接受本站 OSS 头像地址', avUpSetOss.code + ' ' + avUpSetOss.message)
+  const avUpSetOther = await api.main({ action: 'user.avatar.set', payload: { avatarUrl: 'http://evil.test/x.jpg' } })
+  assert(avUpSetOther.code === 400, 'user.avatar.set 拒绝非本站 http 地址', avUpSetOther.code + ' ' + avUpSetOther.message)
+
+  ossStatus = 500
+  const avFail = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: jpegHead.toString('base64') } })
+  assert(avFail.code === 502 && /上传失败/.test(avFail.message || ''), 'OSS 返回 500 时上传失败返回 502', avFail.code + ' ' + avFail.message)
+
+  ossStatus = 200
+  const pngHead = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]), Buffer.alloc(32, 1)])
+  const avPng = await api.main({ action: 'user.avatar.upload', payload: { fileBase64: 'data:image/png;base64,' + pngHead.toString('base64') } })
+  assert(avPng.code === 0 && /\.png$/.test(avPng.data.avatarUrl || ''), 'PNG 按文件头识别并带 data:image 前缀也能上传', JSON.stringify(avPng).slice(0, 160))
+  const putPng = ossCalls.filter((c) => c.options.method === 'PUT').pop()
+  assert(putPng && putPng.options.headers['content-type'] === 'image/png', 'PNG 上传 Content-Type=image/png')
+
+  httpMod.request = realHttpRequest
+  Object.keys(realOssEnv).forEach((k) => { if (realOssEnv[k] === undefined) delete process.env[k]; else process.env[k] = realOssEnv[k] })
+  coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { avatarUrl: 'cloud://env-1/avatar/1.png' }))
+
   section('【16】备份导出接口 backup.export：令牌校验、分页、增量、集合白名单、不产生审计/访问记录')
   seed()
   process.env.BACKUP_TOKEN = 'test-backup-token'
@@ -1540,7 +1653,7 @@ async function main() {
   currentOpenid = 'oid_user'
   coll('users').set('u_user', Object.assign({}, coll('users').get('u_user'), { phone: '13800001234' }))
   const ver = await api.main({ action: 'sys.version', payload: {} })
-  assert(ver.code === 0 && ver.data.version === '20261231.3' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
+  assert(ver.code === 0 && ver.data.version === '20270101.2' && ver.data.routes >= 60, 'sys.version 返回线上云函数版本与路由数', JSON.stringify(ver.data))
   const cancelRoute = await api.main({ action: 'admin.booking.cancel', payload: { bookingId: 'no_such' } })
   assert(cancelRoute.code === 403, 'admin.booking.cancel 路由存在（普通用户 403，而非未知接口）', cancelRoute.code + ' ' + cancelRoute.message)
   const rpSaveRoute = await api.main({ action: 'admin.recharge.plans.save', payload: { plans: [{ amount: 100, gift: 10 }] } })
