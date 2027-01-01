@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-净界洗车 · 门禁 MQTT 桥接服务（简易版）
+塔塔洗车 · 门禁 MQTT 桥接服务（简易版）
 
 职责（只做三件事，保持可替换）：
   1. 给小程序云函数暴露 HTTP 接口：POST /api/door/open（Header: X-Gate-Token 鉴权）

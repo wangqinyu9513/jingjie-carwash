@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-净界洗车 · 云开发数据 → 云服务器 MySQL 定时备份服务
+塔塔洗车 · 云开发数据 → 云服务器 MySQL 定时备份服务
 
 流程（每 BACKUP_INTERVAL_HOURS 小时跑一轮，默认 12 小时）：
   1. 通过云开发 HTTP 网关（tcb gateway route → 云函数 api 的 action=backup.export）

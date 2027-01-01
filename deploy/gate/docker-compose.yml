@@ -1,4 +1,4 @@
-# 净界洗车 · 门禁 MQTT 桥接（简易版）
+# 塔塔洗车 · 门禁 MQTT 桥接（简易版）
 # 部署目录（服务器）：/opt/jingjie-gate
 # 启动：docker compose up -d --build
 # 端口：1883（MQTT Broker，设备连）/ 50000（HTTP 桥接，云函数调）

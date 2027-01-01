@@ -66,7 +66,7 @@ if [ "$HAS_GH" = "1" ]; then
   else
     echo "  创建仓库 ${USER_NAME}/${REPO_NAME}"
     # 不加 --add-readme，避免远程多一个提交造成历史分叉
-    gh repo create "${USER_NAME}/${REPO_NAME}" --public --description "净界自助洗车 · 微信小程序" || true
+    gh repo create "${USER_NAME}/${REPO_NAME}" --public --description "塔塔车 · 微信小程序" || true
   fi
 else
   echo "  请先在 https://github.com/new 手动创建空仓库 ${REPO_NAME}（不要勾选 README）"

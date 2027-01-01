@@ -58,7 +58,7 @@ App({
       try {
         store.read()
       } catch (e) {
-        console.warn('[净界] 初始化本地数据失败', e)
+        console.warn('[塔塔] 初始化本地数据失败', e)
       }
     } else if (wx.cloud) {
       try {
@@ -67,11 +67,11 @@ App({
         if (this.globalData.cloudEnv) {
           opt.env = this.globalData.cloudEnv
         } else {
-          console.warn('[净界] 未配置 cloudEnv，将使用默认云环境；多环境时请显式填写')
+          console.warn('[塔塔] 未配置 cloudEnv，将使用默认云环境；多环境时请显式填写')
         }
         wx.cloud.init(opt)
       } catch (e) {
-        console.error('[净界] 云开发初始化失败，请检查是否已在开发者工具中开通云开发环境', e)
+        console.error('[塔塔] 云开发初始化失败，请检查是否已在开发者工具中开通云开发环境', e)
       }
     }
 
@@ -81,7 +81,7 @@ App({
       try {
         require('./utils/staff').fetchRole().catch(() => {})
       } catch (e) {
-        console.warn('[净界] 预取门店角色失败', e)
+        console.warn('[塔塔] 预取门店角色失败', e)
       }
     }
 
@@ -98,7 +98,7 @@ App({
           this.globalData.userId = s.userId
           this.globalData.isLoggedIn = true
         })
-        .catch((e) => console.warn('[净界] 静默登录失败（可手动进「我的」登录）', e))
+        .catch((e) => console.warn('[塔塔] 静默登录失败（可手动进「我的」登录）', e))
     }
   },
 
@@ -108,7 +108,7 @@ App({
   },
 
   onError(err) {
-    console.error('[净界] 未捕获异常', err)
+    console.error('[塔塔] 未捕获异常', err)
   },
 
   /** 记录访问（fire-and-forget，失败不打扰用户） */
@@ -127,7 +127,7 @@ App({
         require('./utils/store').recordVisitLocal()
       }
     } catch (e) {
-      console.warn('[净界] 访问上报失败', e)
+      console.warn('[塔塔] 访问上报失败', e)
     }
   },
 })
